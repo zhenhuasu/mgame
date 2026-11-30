@@ -143,6 +143,99 @@ func (RankBoard) EnumDescriptor() ([]byte, []int) {
 	return fileDescriptor_743bb58a714d8b7d, []int{3}
 }
 
+// 任务状态
+type TaskStatus int32
+
+const (
+	TaskStatus_TASK_STATUS_IN_PROGRESS TaskStatus = 0
+	TaskStatus_TASK_STATUS_COMPLETED   TaskStatus = 1
+	TaskStatus_TASK_STATUS_REWARDED    TaskStatus = 2
+)
+
+var TaskStatus_name = map[int32]string{
+	0: "TASK_STATUS_IN_PROGRESS",
+	1: "TASK_STATUS_COMPLETED",
+	2: "TASK_STATUS_REWARDED",
+}
+
+var TaskStatus_value = map[string]int32{
+	"TASK_STATUS_IN_PROGRESS": 0,
+	"TASK_STATUS_COMPLETED":   1,
+	"TASK_STATUS_REWARDED":    2,
+}
+
+func (x TaskStatus) String() string {
+	return proto.EnumName(TaskStatus_name, int32(x))
+}
+
+func (TaskStatus) EnumDescriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{4}
+}
+
+// 任务变化类型（实时推送用）
+type TaskChange int32
+
+const (
+	TaskChange_TASK_CHANGE_NONE      TaskChange = 0
+	TaskChange_TASK_CHANGE_UNLOCKED  TaskChange = 1
+	TaskChange_TASK_CHANGE_PROGRESS  TaskChange = 2
+	TaskChange_TASK_CHANGE_COMPLETED TaskChange = 3
+	TaskChange_TASK_CHANGE_REWARDED  TaskChange = 4
+)
+
+var TaskChange_name = map[int32]string{
+	0: "TASK_CHANGE_NONE",
+	1: "TASK_CHANGE_UNLOCKED",
+	2: "TASK_CHANGE_PROGRESS",
+	3: "TASK_CHANGE_COMPLETED",
+	4: "TASK_CHANGE_REWARDED",
+}
+
+var TaskChange_value = map[string]int32{
+	"TASK_CHANGE_NONE":      0,
+	"TASK_CHANGE_UNLOCKED":  1,
+	"TASK_CHANGE_PROGRESS":  2,
+	"TASK_CHANGE_COMPLETED": 3,
+	"TASK_CHANGE_REWARDED":  4,
+}
+
+func (x TaskChange) String() string {
+	return proto.EnumName(TaskChange_name, int32(x))
+}
+
+func (TaskChange) EnumDescriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{5}
+}
+
+// 任务奖励类型（道具系统预留）
+type TaskRewardType int32
+
+const (
+	TaskRewardType_TASK_REWARD_TYPE_NONE     TaskRewardType = 0
+	TaskRewardType_TASK_REWARD_TYPE_ITEM     TaskRewardType = 1
+	TaskRewardType_TASK_REWARD_TYPE_CURRENCY TaskRewardType = 2
+)
+
+var TaskRewardType_name = map[int32]string{
+	0: "TASK_REWARD_TYPE_NONE",
+	1: "TASK_REWARD_TYPE_ITEM",
+	2: "TASK_REWARD_TYPE_CURRENCY",
+}
+
+var TaskRewardType_value = map[string]int32{
+	"TASK_REWARD_TYPE_NONE":     0,
+	"TASK_REWARD_TYPE_ITEM":     1,
+	"TASK_REWARD_TYPE_CURRENCY": 2,
+}
+
+func (x TaskRewardType) String() string {
+	return proto.EnumName(TaskRewardType_name, int32(x))
+}
+
+func (TaskRewardType) EnumDescriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{6}
+}
+
 // 客户端心跳/回环测试
 type PingReq struct {
 	Timestamp int64 `protobuf:"varint,1,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
@@ -2973,11 +3066,807 @@ func (m *RankListAck) GetTotal() int32 {
 	return 0
 }
 
+// 任务奖励（类型 + 道具/货币 ID + 数量）
+type TaskReward struct {
+	Type  TaskRewardType `protobuf:"varint,1,opt,name=type,proto3,enum=gate.TaskRewardType" json:"type,omitempty"`
+	Id    int64          `protobuf:"varint,2,opt,name=id,proto3" json:"id,omitempty"`
+	Count int64          `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`
+}
+
+func (m *TaskReward) Reset()         { *m = TaskReward{} }
+func (m *TaskReward) String() string { return proto.CompactTextString(m) }
+func (*TaskReward) ProtoMessage()    {}
+func (*TaskReward) Descriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{51}
+}
+func (m *TaskReward) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *TaskReward) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_TaskReward.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *TaskReward) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_TaskReward.Merge(m, src)
+}
+func (m *TaskReward) XXX_Size() int {
+	return m.Size()
+}
+func (m *TaskReward) XXX_DiscardUnknown() {
+	xxx_messageInfo_TaskReward.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_TaskReward proto.InternalMessageInfo
+
+func (m *TaskReward) GetType() TaskRewardType {
+	if m != nil {
+		return m.Type
+	}
+	return TaskRewardType_TASK_REWARD_TYPE_NONE
+}
+
+func (m *TaskReward) GetId() int64 {
+	if m != nil {
+		return m.Id
+	}
+	return 0
+}
+
+func (m *TaskReward) GetCount() int64 {
+	if m != nil {
+		return m.Count
+	}
+	return 0
+}
+
+// 角色任务（定义 + 当前进度）
+type TaskInfo struct {
+	TaskId   string        `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	Name     string        `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Desc     string        `protobuf:"bytes,3,opt,name=desc,proto3" json:"desc,omitempty"`
+	Progress int64         `protobuf:"varint,4,opt,name=progress,proto3" json:"progress,omitempty"`
+	Target   int64         `protobuf:"varint,5,opt,name=target,proto3" json:"target,omitempty"`
+	Status   TaskStatus    `protobuf:"varint,6,opt,name=status,proto3,enum=gate.TaskStatus" json:"status,omitempty"`
+	Rewards  []*TaskReward `protobuf:"bytes,7,rep,name=rewards,proto3" json:"rewards,omitempty"`
+}
+
+func (m *TaskInfo) Reset()         { *m = TaskInfo{} }
+func (m *TaskInfo) String() string { return proto.CompactTextString(m) }
+func (*TaskInfo) ProtoMessage()    {}
+func (*TaskInfo) Descriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{52}
+}
+func (m *TaskInfo) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *TaskInfo) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_TaskInfo.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *TaskInfo) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_TaskInfo.Merge(m, src)
+}
+func (m *TaskInfo) XXX_Size() int {
+	return m.Size()
+}
+func (m *TaskInfo) XXX_DiscardUnknown() {
+	xxx_messageInfo_TaskInfo.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_TaskInfo proto.InternalMessageInfo
+
+func (m *TaskInfo) GetTaskId() string {
+	if m != nil {
+		return m.TaskId
+	}
+	return ""
+}
+
+func (m *TaskInfo) GetName() string {
+	if m != nil {
+		return m.Name
+	}
+	return ""
+}
+
+func (m *TaskInfo) GetDesc() string {
+	if m != nil {
+		return m.Desc
+	}
+	return ""
+}
+
+func (m *TaskInfo) GetProgress() int64 {
+	if m != nil {
+		return m.Progress
+	}
+	return 0
+}
+
+func (m *TaskInfo) GetTarget() int64 {
+	if m != nil {
+		return m.Target
+	}
+	return 0
+}
+
+func (m *TaskInfo) GetStatus() TaskStatus {
+	if m != nil {
+		return m.Status
+	}
+	return TaskStatus_TASK_STATUS_IN_PROGRESS
+}
+
+func (m *TaskInfo) GetRewards() []*TaskReward {
+	if m != nil {
+		return m.Rewards
+	}
+	return nil
+}
+
+type TaskListReq struct {
+}
+
+func (m *TaskListReq) Reset()         { *m = TaskListReq{} }
+func (m *TaskListReq) String() string { return proto.CompactTextString(m) }
+func (*TaskListReq) ProtoMessage()    {}
+func (*TaskListReq) Descriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{53}
+}
+func (m *TaskListReq) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *TaskListReq) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_TaskListReq.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *TaskListReq) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_TaskListReq.Merge(m, src)
+}
+func (m *TaskListReq) XXX_Size() int {
+	return m.Size()
+}
+func (m *TaskListReq) XXX_DiscardUnknown() {
+	xxx_messageInfo_TaskListReq.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_TaskListReq proto.InternalMessageInfo
+
+type TaskListAck struct {
+	Code   int32       `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	Reason string      `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	Tasks  []*TaskInfo `protobuf:"bytes,3,rep,name=tasks,proto3" json:"tasks,omitempty"`
+}
+
+func (m *TaskListAck) Reset()         { *m = TaskListAck{} }
+func (m *TaskListAck) String() string { return proto.CompactTextString(m) }
+func (*TaskListAck) ProtoMessage()    {}
+func (*TaskListAck) Descriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{54}
+}
+func (m *TaskListAck) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *TaskListAck) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_TaskListAck.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *TaskListAck) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_TaskListAck.Merge(m, src)
+}
+func (m *TaskListAck) XXX_Size() int {
+	return m.Size()
+}
+func (m *TaskListAck) XXX_DiscardUnknown() {
+	xxx_messageInfo_TaskListAck.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_TaskListAck proto.InternalMessageInfo
+
+func (m *TaskListAck) GetCode() int32 {
+	if m != nil {
+		return m.Code
+	}
+	return 0
+}
+
+func (m *TaskListAck) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *TaskListAck) GetTasks() []*TaskInfo {
+	if m != nil {
+		return m.Tasks
+	}
+	return nil
+}
+
+type ClaimTaskRewardReq struct {
+	TaskId string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+}
+
+func (m *ClaimTaskRewardReq) Reset()         { *m = ClaimTaskRewardReq{} }
+func (m *ClaimTaskRewardReq) String() string { return proto.CompactTextString(m) }
+func (*ClaimTaskRewardReq) ProtoMessage()    {}
+func (*ClaimTaskRewardReq) Descriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{55}
+}
+func (m *ClaimTaskRewardReq) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *ClaimTaskRewardReq) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_ClaimTaskRewardReq.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *ClaimTaskRewardReq) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_ClaimTaskRewardReq.Merge(m, src)
+}
+func (m *ClaimTaskRewardReq) XXX_Size() int {
+	return m.Size()
+}
+func (m *ClaimTaskRewardReq) XXX_DiscardUnknown() {
+	xxx_messageInfo_ClaimTaskRewardReq.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_ClaimTaskRewardReq proto.InternalMessageInfo
+
+func (m *ClaimTaskRewardReq) GetTaskId() string {
+	if m != nil {
+		return m.TaskId
+	}
+	return ""
+}
+
+type ClaimTaskRewardAck struct {
+	Code    int32         `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	Reason  string        `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	Task    *TaskInfo     `protobuf:"bytes,3,opt,name=task,proto3" json:"task,omitempty"`
+	Rewards []*TaskReward `protobuf:"bytes,4,rep,name=rewards,proto3" json:"rewards,omitempty"`
+}
+
+func (m *ClaimTaskRewardAck) Reset()         { *m = ClaimTaskRewardAck{} }
+func (m *ClaimTaskRewardAck) String() string { return proto.CompactTextString(m) }
+func (*ClaimTaskRewardAck) ProtoMessage()    {}
+func (*ClaimTaskRewardAck) Descriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{56}
+}
+func (m *ClaimTaskRewardAck) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *ClaimTaskRewardAck) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_ClaimTaskRewardAck.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *ClaimTaskRewardAck) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_ClaimTaskRewardAck.Merge(m, src)
+}
+func (m *ClaimTaskRewardAck) XXX_Size() int {
+	return m.Size()
+}
+func (m *ClaimTaskRewardAck) XXX_DiscardUnknown() {
+	xxx_messageInfo_ClaimTaskRewardAck.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_ClaimTaskRewardAck proto.InternalMessageInfo
+
+func (m *ClaimTaskRewardAck) GetCode() int32 {
+	if m != nil {
+		return m.Code
+	}
+	return 0
+}
+
+func (m *ClaimTaskRewardAck) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *ClaimTaskRewardAck) GetTask() *TaskInfo {
+	if m != nil {
+		return m.Task
+	}
+	return nil
+}
+
+func (m *ClaimTaskRewardAck) GetRewards() []*TaskReward {
+	if m != nil {
+		return m.Rewards
+	}
+	return nil
+}
+
+// 任务实时变化通知（进度/完成/解锁/领取）
+type TaskUpdateNtf struct {
+	Task   *TaskInfo  `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	Change TaskChange `protobuf:"varint,2,opt,name=change,proto3,enum=gate.TaskChange" json:"change,omitempty"`
+}
+
+func (m *TaskUpdateNtf) Reset()         { *m = TaskUpdateNtf{} }
+func (m *TaskUpdateNtf) String() string { return proto.CompactTextString(m) }
+func (*TaskUpdateNtf) ProtoMessage()    {}
+func (*TaskUpdateNtf) Descriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{57}
+}
+func (m *TaskUpdateNtf) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *TaskUpdateNtf) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_TaskUpdateNtf.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *TaskUpdateNtf) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_TaskUpdateNtf.Merge(m, src)
+}
+func (m *TaskUpdateNtf) XXX_Size() int {
+	return m.Size()
+}
+func (m *TaskUpdateNtf) XXX_DiscardUnknown() {
+	xxx_messageInfo_TaskUpdateNtf.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_TaskUpdateNtf proto.InternalMessageInfo
+
+func (m *TaskUpdateNtf) GetTask() *TaskInfo {
+	if m != nil {
+		return m.Task
+	}
+	return nil
+}
+
+func (m *TaskUpdateNtf) GetChange() TaskChange {
+	if m != nil {
+		return m.Change
+	}
+	return TaskChange_TASK_CHANGE_NONE
+}
+
+// 道具信息（定义 + 持有数量）
+type ItemInfo struct {
+	ItemId int64  `protobuf:"varint,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	Name   string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Desc   string `protobuf:"bytes,3,opt,name=desc,proto3" json:"desc,omitempty"`
+	Type   string `protobuf:"bytes,4,opt,name=type,proto3" json:"type,omitempty"`
+	Count  int64  `protobuf:"varint,5,opt,name=count,proto3" json:"count,omitempty"`
+	Usable bool   `protobuf:"varint,6,opt,name=usable,proto3" json:"usable,omitempty"`
+}
+
+func (m *ItemInfo) Reset()         { *m = ItemInfo{} }
+func (m *ItemInfo) String() string { return proto.CompactTextString(m) }
+func (*ItemInfo) ProtoMessage()    {}
+func (*ItemInfo) Descriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{58}
+}
+func (m *ItemInfo) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *ItemInfo) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_ItemInfo.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *ItemInfo) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_ItemInfo.Merge(m, src)
+}
+func (m *ItemInfo) XXX_Size() int {
+	return m.Size()
+}
+func (m *ItemInfo) XXX_DiscardUnknown() {
+	xxx_messageInfo_ItemInfo.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_ItemInfo proto.InternalMessageInfo
+
+func (m *ItemInfo) GetItemId() int64 {
+	if m != nil {
+		return m.ItemId
+	}
+	return 0
+}
+
+func (m *ItemInfo) GetName() string {
+	if m != nil {
+		return m.Name
+	}
+	return ""
+}
+
+func (m *ItemInfo) GetDesc() string {
+	if m != nil {
+		return m.Desc
+	}
+	return ""
+}
+
+func (m *ItemInfo) GetType() string {
+	if m != nil {
+		return m.Type
+	}
+	return ""
+}
+
+func (m *ItemInfo) GetCount() int64 {
+	if m != nil {
+		return m.Count
+	}
+	return 0
+}
+
+func (m *ItemInfo) GetUsable() bool {
+	if m != nil {
+		return m.Usable
+	}
+	return false
+}
+
+// 货币钱包
+type CurrencyInfo struct {
+	CurrencyId int64 `protobuf:"varint,1,opt,name=currency_id,json=currencyId,proto3" json:"currency_id,omitempty"`
+	Count      int64 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+}
+
+func (m *CurrencyInfo) Reset()         { *m = CurrencyInfo{} }
+func (m *CurrencyInfo) String() string { return proto.CompactTextString(m) }
+func (*CurrencyInfo) ProtoMessage()    {}
+func (*CurrencyInfo) Descriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{59}
+}
+func (m *CurrencyInfo) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *CurrencyInfo) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_CurrencyInfo.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *CurrencyInfo) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_CurrencyInfo.Merge(m, src)
+}
+func (m *CurrencyInfo) XXX_Size() int {
+	return m.Size()
+}
+func (m *CurrencyInfo) XXX_DiscardUnknown() {
+	xxx_messageInfo_CurrencyInfo.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_CurrencyInfo proto.InternalMessageInfo
+
+func (m *CurrencyInfo) GetCurrencyId() int64 {
+	if m != nil {
+		return m.CurrencyId
+	}
+	return 0
+}
+
+func (m *CurrencyInfo) GetCount() int64 {
+	if m != nil {
+		return m.Count
+	}
+	return 0
+}
+
+type ItemListReq struct {
+}
+
+func (m *ItemListReq) Reset()         { *m = ItemListReq{} }
+func (m *ItemListReq) String() string { return proto.CompactTextString(m) }
+func (*ItemListReq) ProtoMessage()    {}
+func (*ItemListReq) Descriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{60}
+}
+func (m *ItemListReq) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *ItemListReq) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_ItemListReq.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *ItemListReq) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_ItemListReq.Merge(m, src)
+}
+func (m *ItemListReq) XXX_Size() int {
+	return m.Size()
+}
+func (m *ItemListReq) XXX_DiscardUnknown() {
+	xxx_messageInfo_ItemListReq.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_ItemListReq proto.InternalMessageInfo
+
+type ItemListAck struct {
+	Code       int32           `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	Reason     string          `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	Items      []*ItemInfo     `protobuf:"bytes,3,rep,name=items,proto3" json:"items,omitempty"`
+	Currencies []*CurrencyInfo `protobuf:"bytes,4,rep,name=currencies,proto3" json:"currencies,omitempty"`
+}
+
+func (m *ItemListAck) Reset()         { *m = ItemListAck{} }
+func (m *ItemListAck) String() string { return proto.CompactTextString(m) }
+func (*ItemListAck) ProtoMessage()    {}
+func (*ItemListAck) Descriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{61}
+}
+func (m *ItemListAck) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *ItemListAck) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_ItemListAck.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *ItemListAck) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_ItemListAck.Merge(m, src)
+}
+func (m *ItemListAck) XXX_Size() int {
+	return m.Size()
+}
+func (m *ItemListAck) XXX_DiscardUnknown() {
+	xxx_messageInfo_ItemListAck.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_ItemListAck proto.InternalMessageInfo
+
+func (m *ItemListAck) GetCode() int32 {
+	if m != nil {
+		return m.Code
+	}
+	return 0
+}
+
+func (m *ItemListAck) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *ItemListAck) GetItems() []*ItemInfo {
+	if m != nil {
+		return m.Items
+	}
+	return nil
+}
+
+func (m *ItemListAck) GetCurrencies() []*CurrencyInfo {
+	if m != nil {
+		return m.Currencies
+	}
+	return nil
+}
+
+type UseItemReq struct {
+	ItemId int64 `protobuf:"varint,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	Count  int64 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+}
+
+func (m *UseItemReq) Reset()         { *m = UseItemReq{} }
+func (m *UseItemReq) String() string { return proto.CompactTextString(m) }
+func (*UseItemReq) ProtoMessage()    {}
+func (*UseItemReq) Descriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{62}
+}
+func (m *UseItemReq) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *UseItemReq) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_UseItemReq.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *UseItemReq) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_UseItemReq.Merge(m, src)
+}
+func (m *UseItemReq) XXX_Size() int {
+	return m.Size()
+}
+func (m *UseItemReq) XXX_DiscardUnknown() {
+	xxx_messageInfo_UseItemReq.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_UseItemReq proto.InternalMessageInfo
+
+func (m *UseItemReq) GetItemId() int64 {
+	if m != nil {
+		return m.ItemId
+	}
+	return 0
+}
+
+func (m *UseItemReq) GetCount() int64 {
+	if m != nil {
+		return m.Count
+	}
+	return 0
+}
+
+type UseItemAck struct {
+	Code      int32  `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	Reason    string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	ItemId    int64  `protobuf:"varint,3,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	Remaining int64  `protobuf:"varint,4,opt,name=remaining,proto3" json:"remaining,omitempty"`
+	GainedExp int64  `protobuf:"varint,5,opt,name=gained_exp,json=gainedExp,proto3" json:"gained_exp,omitempty"`
+	NewLevel  int32  `protobuf:"varint,6,opt,name=new_level,json=newLevel,proto3" json:"new_level,omitempty"`
+}
+
+func (m *UseItemAck) Reset()         { *m = UseItemAck{} }
+func (m *UseItemAck) String() string { return proto.CompactTextString(m) }
+func (*UseItemAck) ProtoMessage()    {}
+func (*UseItemAck) Descriptor() ([]byte, []int) {
+	return fileDescriptor_743bb58a714d8b7d, []int{63}
+}
+func (m *UseItemAck) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *UseItemAck) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_UseItemAck.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *UseItemAck) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_UseItemAck.Merge(m, src)
+}
+func (m *UseItemAck) XXX_Size() int {
+	return m.Size()
+}
+func (m *UseItemAck) XXX_DiscardUnknown() {
+	xxx_messageInfo_UseItemAck.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_UseItemAck proto.InternalMessageInfo
+
+func (m *UseItemAck) GetCode() int32 {
+	if m != nil {
+		return m.Code
+	}
+	return 0
+}
+
+func (m *UseItemAck) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *UseItemAck) GetItemId() int64 {
+	if m != nil {
+		return m.ItemId
+	}
+	return 0
+}
+
+func (m *UseItemAck) GetRemaining() int64 {
+	if m != nil {
+		return m.Remaining
+	}
+	return 0
+}
+
+func (m *UseItemAck) GetGainedExp() int64 {
+	if m != nil {
+		return m.GainedExp
+	}
+	return 0
+}
+
+func (m *UseItemAck) GetNewLevel() int32 {
+	if m != nil {
+		return m.NewLevel
+	}
+	return 0
+}
+
 func init() {
 	proto.RegisterEnum("gate.GuildPosition", GuildPosition_name, GuildPosition_value)
 	proto.RegisterEnum("gate.GuildJoinMode", GuildJoinMode_name, GuildJoinMode_value)
 	proto.RegisterEnum("gate.GuildEventKind", GuildEventKind_name, GuildEventKind_value)
 	proto.RegisterEnum("gate.RankBoard", RankBoard_name, RankBoard_value)
+	proto.RegisterEnum("gate.TaskStatus", TaskStatus_name, TaskStatus_value)
+	proto.RegisterEnum("gate.TaskChange", TaskChange_name, TaskChange_value)
+	proto.RegisterEnum("gate.TaskRewardType", TaskRewardType_name, TaskRewardType_value)
 	proto.RegisterType((*PingReq)(nil), "gate.PingReq")
 	proto.RegisterType((*PingAck)(nil), "gate.PingAck")
 	proto.RegisterType((*RoleInfo)(nil), "gate.RoleInfo")
@@ -3029,106 +3918,152 @@ func init() {
 	proto.RegisterType((*RankEntry)(nil), "gate.RankEntry")
 	proto.RegisterType((*RankListReq)(nil), "gate.RankListReq")
 	proto.RegisterType((*RankListAck)(nil), "gate.RankListAck")
+	proto.RegisterType((*TaskReward)(nil), "gate.TaskReward")
+	proto.RegisterType((*TaskInfo)(nil), "gate.TaskInfo")
+	proto.RegisterType((*TaskListReq)(nil), "gate.TaskListReq")
+	proto.RegisterType((*TaskListAck)(nil), "gate.TaskListAck")
+	proto.RegisterType((*ClaimTaskRewardReq)(nil), "gate.ClaimTaskRewardReq")
+	proto.RegisterType((*ClaimTaskRewardAck)(nil), "gate.ClaimTaskRewardAck")
+	proto.RegisterType((*TaskUpdateNtf)(nil), "gate.TaskUpdateNtf")
+	proto.RegisterType((*ItemInfo)(nil), "gate.ItemInfo")
+	proto.RegisterType((*CurrencyInfo)(nil), "gate.CurrencyInfo")
+	proto.RegisterType((*ItemListReq)(nil), "gate.ItemListReq")
+	proto.RegisterType((*ItemListAck)(nil), "gate.ItemListAck")
+	proto.RegisterType((*UseItemReq)(nil), "gate.UseItemReq")
+	proto.RegisterType((*UseItemAck)(nil), "gate.UseItemAck")
 }
 
 func init() { proto.RegisterFile("gate.proto", fileDescriptor_743bb58a714d8b7d) }
 
 var fileDescriptor_743bb58a714d8b7d = []byte{
-	// 1496 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xc4, 0x58, 0xdf, 0x72, 0xdb, 0xc4,
-	0x1a, 0x8f, 0xfc, 0x27, 0xb6, 0xbf, 0x24, 0xb6, 0xaa, 0xba, 0xa9, 0x7b, 0xce, 0x69, 0x26, 0xd5,
-	0x69, 0x4e, 0xd2, 0x1c, 0x68, 0x98, 0x72, 0xc1, 0x30, 0x2d, 0xb4, 0x76, 0xac, 0x66, 0xdc, 0x38,
-	0x72, 0x66, 0x13, 0xc2, 0xc0, 0x05, 0x42, 0x91, 0xd6, 0xae, 0x1a, 0x5b, 0xeb, 0x4a, 0xeb, 0x94,
-	0xc0, 0x33, 0x74, 0xa6, 0x5c, 0xf0, 0x02, 0xbc, 0x01, 0x6f, 0xc1, 0x15, 0xd3, 0x4b, 0x6e, 0x98,
-	0x61, 0x9a, 0x17, 0x61, 0x76, 0x57, 0x6b, 0x4b, 0x69, 0xe2, 0x22, 0x86, 0x0c, 0x77, 0xfb, 0xfd,
-	0xd9, 0xfd, 0x7e, 0xdf, 0xdf, 0x5d, 0x09, 0xa0, 0x67, 0x53, 0x7c, 0x77, 0x18, 0x10, 0x4a, 0xb4,
-	0x1c, 0x5b, 0xeb, 0xab, 0x50, 0xd8, 0xf5, 0xfc, 0x1e, 0xc2, 0xcf, 0xb5, 0xff, 0x40, 0x89, 0x7a,
-	0x03, 0x1c, 0x52, 0x7b, 0x30, 0xac, 0x29, 0xcb, 0xca, 0x5a, 0x16, 0x4d, 0x18, 0xfa, 0x63, 0xa1,
-	0x58, 0x77, 0x8e, 0xa6, 0x2b, 0x6a, 0x37, 0x01, 0x42, 0x1c, 0x86, 0x1e, 0xf1, 0x2d, 0xcf, 0xad,
-	0x65, 0x84, 0x38, 0xe2, 0xb4, 0x5c, 0xfd, 0xa5, 0x02, 0x45, 0x44, 0xfa, 0xb8, 0xe5, 0x77, 0x89,
-	0x76, 0x1d, 0x0a, 0x01, 0xe9, 0x63, 0xa6, 0x28, 0xce, 0x99, 0x65, 0x64, 0xcb, 0xd5, 0x34, 0xc8,
-	0xf9, 0xf6, 0x00, 0xf3, 0xed, 0x25, 0xc4, 0xd7, 0x5a, 0x15, 0xf2, 0x7d, 0x7c, 0x8c, 0xfb, 0xb5,
-	0xec, 0xb2, 0xb2, 0x96, 0x47, 0x82, 0xd0, 0x16, 0x61, 0xd6, 0x3e, 0xb6, 0xa9, 0x1d, 0xd4, 0x72,
-	0x5c, 0x37, 0xa2, 0x34, 0x15, 0xb2, 0xf8, 0x9b, 0x61, 0x2d, 0xcf, 0x8f, 0x65, 0x4b, 0xb6, 0x7f,
-	0x48, 0x5e, 0xe0, 0xa0, 0x36, 0xcb, 0x79, 0x82, 0xd0, 0xbb, 0x50, 0x6c, 0x93, 0x9e, 0xe7, 0xb3,
-	0x08, 0xd4, 0xa0, 0x60, 0x3b, 0x0e, 0x19, 0xf9, 0x94, 0xc3, 0x29, 0x21, 0x49, 0xb2, 0xd3, 0x46,
-	0x63, 0x6f, 0xd8, 0x92, 0x9d, 0x46, 0xc9, 0x11, 0xf6, 0x39, 0x9a, 0x12, 0x12, 0x04, 0x3b, 0xe1,
-	0x18, 0x07, 0xcc, 0xd5, 0x08, 0x8e, 0x24, 0x75, 0x3f, 0xb2, 0xc3, 0x02, 0xa8, 0x41, 0xce, 0x21,
-	0x2e, 0xe6, 0x46, 0xf2, 0x88, 0xaf, 0x99, 0x1f, 0x01, 0xb6, 0x43, 0xe2, 0x47, 0x3e, 0x47, 0x94,
-	0xb4, 0x9c, 0x9d, 0x58, 0xbe, 0x0d, 0x79, 0x16, 0xa5, 0xb0, 0x96, 0x5b, 0xce, 0xae, 0xcd, 0xdd,
-	0x2b, 0xdf, 0xe5, 0x49, 0x95, 0x31, 0x45, 0x42, 0xa8, 0xcf, 0x41, 0xa9, 0x4d, 0x7a, 0x64, 0x44,
-	0x11, 0x7e, 0xae, 0x7f, 0x24, 0x89, 0x94, 0xd6, 0xf5, 0xff, 0xc2, 0xc2, 0x66, 0x80, 0x6d, 0x8a,
-	0xd9, 0xf1, 0x2c, 0x44, 0x32, 0x31, 0xca, 0x24, 0x31, 0xba, 0x15, 0x57, 0x4a, 0xeb, 0x9f, 0x0e,
-	0x39, 0x06, 0x98, 0x3b, 0xf8, 0xb6, 0x33, 0x5c, 0xa6, 0xaf, 0xc2, 0xbc, 0xe1, 0x53, 0x1c, 0x6c,
-	0xd9, 0x03, 0x0e, 0xe2, 0xa2, 0xb2, 0xd1, 0xbf, 0x8a, 0x29, 0x5e, 0x06, 0x90, 0x5b, 0x50, 0xd8,
-	0xf6, 0x9c, 0x23, 0x93, 0x76, 0x63, 0xc7, 0x28, 0x89, 0x88, 0xad, 0x40, 0xc9, 0x24, 0xd4, 0xeb,
-	0x9e, 0x30, 0xa5, 0x1a, 0x14, 0x1c, 0xe2, 0x53, 0x3c, 0x29, 0xa8, 0x88, 0xd4, 0x1f, 0xc0, 0x7c,
-	0x23, 0x20, 0xb6, 0xeb, 0xd8, 0x21, 0x8d, 0xe2, 0x3a, 0xf2, 0xdc, 0xb0, 0xa6, 0x2c, 0x67, 0xd7,
-	0xb2, 0x88, 0xaf, 0xe3, 0xbb, 0x33, 0xc9, 0xdd, 0xb7, 0x63, 0xbb, 0x99, 0x9f, 0x55, 0xc8, 0x4f,
-	0xca, 0x36, 0x8f, 0x04, 0xa1, 0x9f, 0x2a, 0x50, 0xda, 0x1a, 0x79, 0x7d, 0x97, 0xf7, 0xda, 0x0d,
-	0x28, 0xf6, 0x18, 0x31, 0x89, 0x5a, 0x81, 0xd3, 0x17, 0x74, 0xdb, 0x6d, 0x28, 0xf7, 0xb1, 0xed,
-	0xe2, 0xc0, 0x92, 0xa1, 0x16, 0x25, 0x38, 0x2f, 0xb8, 0x48, 0xf4, 0xe9, 0x22, 0xcc, 0xfa, 0x84,
-	0x7a, 0x0e, 0x96, 0xdd, 0x27, 0xa8, 0x49, 0xaf, 0xe6, 0xe3, 0xbd, 0x7a, 0x0b, 0xe6, 0x07, 0x78,
-	0x70, 0x88, 0x03, 0x4b, 0xa0, 0x9d, 0xe5, 0xc2, 0x39, 0xc1, 0xdb, 0xe4, 0x8d, 0xf6, 0x01, 0x94,
-	0x9e, 0x11, 0xcf, 0xb7, 0x06, 0x2c, 0x6d, 0x85, 0x65, 0x65, 0xad, 0x7c, 0xef, 0xaa, 0x48, 0x05,
-	0xf7, 0xe4, 0x09, 0xf1, 0xfc, 0x1d, 0xe2, 0x62, 0x54, 0x7c, 0x16, 0xad, 0xf4, 0x1f, 0x15, 0xa8,
-	0x70, 0xd9, 0x0e, 0x3f, 0xe6, 0xef, 0x9a, 0x2b, 0x1b, 0x50, 0x1c, 0x92, 0xd0, 0xa3, 0xb2, 0x95,
-	0x93, 0x38, 0x76, 0x23, 0x11, 0x1a, 0x2b, 0x69, 0xff, 0x16, 0xc8, 0xb1, 0x6b, 0xd9, 0x34, 0x1a,
-	0x3b, 0x45, 0xc1, 0xa8, 0x53, 0xfd, 0x27, 0x09, 0xb2, 0xe5, 0x1f, 0x7b, 0x14, 0xbf, 0x2b, 0x21,
-	0x37, 0x01, 0x84, 0x28, 0x06, 0xb6, 0xc4, 0x39, 0x26, 0x43, 0x7c, 0x13, 0xc0, 0xe3, 0xe7, 0xb8,
-	0xd6, 0xe1, 0x49, 0x94, 0x97, 0x52, 0xc4, 0x69, 0x9c, 0x68, 0xff, 0x83, 0xca, 0x44, 0x2c, 0x8e,
-	0x10, 0xd9, 0x59, 0x18, 0xeb, 0xc8, 0x63, 0x1c, 0xde, 0xb7, 0x31, 0xc8, 0xa5, 0x88, 0x53, 0x67,
-	0x45, 0x56, 0x16, 0x6d, 0xcd, 0x81, 0x5f, 0xd4, 0xfc, 0x4e, 0x42, 0x2b, 0x6d, 0xd3, 0xad, 0x40,
-	0x9e, 0xbb, 0x15, 0x75, 0x5d, 0x25, 0x16, 0x62, 0x31, 0xcc, 0xb8, 0x54, 0xbf, 0x03, 0xf3, 0x2c,
-	0xf3, 0x63, 0x20, 0x17, 0x87, 0x4e, 0xb7, 0x63, 0xaa, 0x97, 0x84, 0xa6, 0x02, 0x0b, 0x6d, 0x6c,
-	0x1f, 0x8f, 0xe3, 0xa2, 0xdf, 0x8f, 0x33, 0xd2, 0x8e, 0xd8, 0xf7, 0x41, 0x63, 0x33, 0x25, 0x56,
-	0xc2, 0x53, 0x47, 0xdc, 0xa3, 0xb7, 0xd4, 0xd3, 0x1a, 0x7c, 0x0f, 0xae, 0xec, 0x07, 0xb6, 0x1f,
-	0x76, 0x71, 0xd0, 0x16, 0xbd, 0x3c, 0xcd, 0xde, 0xc3, 0xb3, 0xda, 0x69, 0xcd, 0xfd, 0x1f, 0xae,
-	0xec, 0x61, 0xca, 0xf1, 0x9a, 0x7c, 0x38, 0x30, 0x73, 0x93, 0xb9, 0xa1, 0xc4, 0xe7, 0x06, 0xb3,
-	0x96, 0x54, 0x4e, 0x6b, 0xed, 0x63, 0x28, 0xef, 0x61, 0x3a, 0x1e, 0x13, 0xf8, 0xb9, 0xb6, 0x0a,
-	0xb9, 0x81, 0xdc, 0x7d, 0xc1, 0x30, 0xe1, 0x0a, 0xfa, 0x83, 0xc4, 0xd6, 0xb4, 0x86, 0xbf, 0x86,
-	0xea, 0x1e, 0xa6, 0x22, 0x23, 0xe3, 0xe9, 0x30, 0x25, 0xb0, 0x89, 0x01, 0x93, 0xf9, 0x13, 0x03,
-	0x46, 0x6f, 0x9c, 0x63, 0x21, 0x2d, 0xca, 0x2b, 0x50, 0x69, 0x7a, 0xe1, 0xa1, 0xed, 0xbb, 0xe3,
-	0xe2, 0xfd, 0x24, 0xc9, 0x4a, 0x5f, 0x4d, 0x95, 0xad, 0x28, 0x63, 0xbc, 0x47, 0xa6, 0x77, 0xe7,
-	0x0f, 0x4a, 0x52, 0xfd, 0x72, 0x3a, 0x54, 0xdb, 0x80, 0x82, 0xb8, 0x54, 0xe4, 0x23, 0xe9, 0x5a,
-	0x4c, 0x71, 0x72, 0x4f, 0x20, 0xa9, 0xc5, 0x5b, 0xda, 0x0b, 0x05, 0xae, 0x90, 0x45, 0xc5, 0x8d,
-	0x33, 0xd2, 0xa2, 0x5c, 0x85, 0x59, 0x8e, 0x23, 0xac, 0x65, 0xb9, 0xf5, 0xb7, 0x60, 0x46, 0x62,
-	0xfd, 0x53, 0xa8, 0x88, 0x0b, 0xe1, 0xdd, 0x8d, 0x7f, 0xde, 0xd5, 0xc5, 0x72, 0x17, 0xdf, 0x9f,
-	0x36, 0x77, 0x2a, 0x94, 0x99, 0x93, 0xe2, 0x08, 0xee, 0xf6, 0x20, 0xc1, 0x49, 0xeb, 0xf7, 0x06,
-	0x14, 0xc4, 0x0d, 0x23, 0x1d, 0xbf, 0x96, 0x70, 0x5c, 0xde, 0x7c, 0x48, 0x6a, 0xe9, 0x06, 0xa8,
-	0x08, 0x87, 0x43, 0xe2, 0x47, 0xd2, 0xe9, 0xd5, 0xc3, 0xdf, 0xfa, 0x8e, 0x83, 0x87, 0xe2, 0x3d,
-	0x54, 0x44, 0x11, 0xa5, 0xe3, 0x33, 0xc7, 0x5c, 0xd2, 0xdc, 0xff, 0x5e, 0x81, 0x72, 0xcc, 0x15,
-	0xf6, 0xc0, 0xfb, 0xa7, 0xef, 0x70, 0xfd, 0x17, 0x05, 0x16, 0x38, 0x26, 0xe3, 0x18, 0xfb, 0x94,
-	0x41, 0x5a, 0x83, 0xdc, 0x91, 0xe7, 0xbb, 0xd1, 0xbc, 0xab, 0xc6, 0x7c, 0xe1, 0x2a, 0xdb, 0x9e,
-	0xef, 0x22, 0xae, 0x91, 0x00, 0x9f, 0x99, 0x06, 0x3e, 0x7b, 0x16, 0x7c, 0xea, 0xc7, 0xd1, 0x1a,
-	0xa8, 0x64, 0x88, 0x03, 0x9b, 0x92, 0xc9, 0x7b, 0x52, 0x3c, 0x38, 0xca, 0x92, 0x2f, 0x5e, 0x94,
-	0xfa, 0x2b, 0x05, 0x4a, 0xc8, 0xf6, 0x8f, 0x0c, 0x9f, 0x06, 0x27, 0x2c, 0x8b, 0x81, 0xed, 0x1f,
-	0xc9, 0x2c, 0xb2, 0x75, 0xbc, 0x43, 0x32, 0xe7, 0x76, 0x48, 0x36, 0xf6, 0xb8, 0xbb, 0xe8, 0xf3,
-	0xf0, 0xfc, 0x07, 0x6a, 0x15, 0xf2, 0xa1, 0x43, 0x02, 0x2c, 0x3f, 0x11, 0x39, 0xa1, 0x7f, 0x07,
-	0x73, 0x0c, 0x11, 0x6b, 0x0c, 0x56, 0xa0, 0x2b, 0x90, 0x3f, 0x24, 0x76, 0x20, 0x23, 0x1c, 0x55,
-	0x0b, 0xd3, 0x68, 0x30, 0x36, 0x12, 0x52, 0x66, 0x99, 0x74, 0xbb, 0x21, 0x16, 0xc5, 0x9a, 0x47,
-	0x11, 0xc5, 0x2d, 0x7b, 0x03, 0x8f, 0x8e, 0x9f, 0x9b, 0x8c, 0x88, 0x3b, 0x95, 0x4b, 0xdc, 0xbf,
-	0xbf, 0x29, 0x13, 0xeb, 0x7f, 0xa1, 0xae, 0x05, 0xd2, 0xec, 0x54, 0xa4, 0x77, 0xa0, 0x80, 0x7d,
-	0x1a, 0x78, 0xe3, 0x4f, 0xca, 0x98, 0x22, 0x4f, 0x03, 0x92, 0x72, 0xf6, 0xc8, 0x0d, 0x71, 0xbf,
-	0x6b, 0xf1, 0xa4, 0x88, 0xd0, 0x15, 0x19, 0x83, 0xa9, 0x8a, 0x2f, 0xff, 0x7e, 0xd7, 0x8a, 0x87,
-	0x90, 0xab, 0xef, 0x31, 0x86, 0xf8, 0x62, 0xa6, 0x76, 0x9f, 0x3f, 0xeb, 0xf3, 0x48, 0x10, 0xeb,
-	0x2f, 0xa2, 0xfa, 0x95, 0x45, 0xa3, 0x5d, 0x87, 0xab, 0x5b, 0x9f, 0xb5, 0xda, 0x4d, 0x6b, 0xb7,
-	0xb3, 0xd7, 0xda, 0x6f, 0x75, 0x4c, 0xcb, 0xec, 0x98, 0x86, 0x3a, 0xa3, 0xdd, 0x80, 0x6b, 0x67,
-	0x04, 0x6d, 0xa3, 0xde, 0x34, 0x90, 0xaa, 0x9c, 0xb3, 0xe7, 0xa0, 0xb5, 0x69, 0xa8, 0x99, 0x73,
-	0xf6, 0xec, 0x18, 0x3b, 0x0d, 0x03, 0xa9, 0xd9, 0xf5, 0x47, 0x91, 0x61, 0x79, 0xe1, 0x6b, 0x57,
-	0xa1, 0x22, 0x74, 0x9f, 0x74, 0x5a, 0xa6, 0xd5, 0xd9, 0x35, 0x4c, 0x75, 0x46, 0xfb, 0x17, 0x2c,
-	0xc6, 0x98, 0x2d, 0xf3, 0xa0, 0xb5, 0x6f, 0x58, 0x1d, 0xb3, 0xfd, 0x85, 0xaa, 0xac, 0xbf, 0x94,
-	0xf3, 0x60, 0xdc, 0x58, 0x5a, 0x15, 0x54, 0xa1, 0x6e, 0x1c, 0x18, 0xe6, 0xbe, 0x44, 0xbe, 0x08,
-	0x5a, 0x9c, 0xbb, 0xdd, 0xda, 0xdc, 0x36, 0x9a, 0xaa, 0x32, 0x41, 0x27, 0xf8, 0xcd, 0xd6, 0x5e,
-	0xa3, 0x6e, 0x36, 0x8d, 0xa6, 0x9a, 0xd1, 0x6a, 0x50, 0x8d, 0x8b, 0xf6, 0x51, 0xdd, 0xdc, 0x7b,
-	0xcc, 0x70, 0x9f, 0x95, 0x48, 0xc7, 0xd4, 0xdc, 0x7a, 0x5b, 0x74, 0x0e, 0xcf, 0x2d, 0xf3, 0x06,
-	0xd5, 0xcd, 0x6d, 0xab, 0xd1, 0xa9, 0xa3, 0xa6, 0x04, 0x52, 0x05, 0x35, 0xc6, 0xdc, 0xed, 0x7c,
-	0xce, 0xa3, 0x97, 0xe4, 0xb6, 0x8d, 0x03, 0xa3, 0xad, 0x66, 0x1a, 0x0f, 0x7f, 0x7e, 0xb3, 0xa4,
-	0xbc, 0x7e, 0xb3, 0xa4, 0xfc, 0xfe, 0x66, 0x49, 0x79, 0x75, 0xba, 0x34, 0xf3, 0xfa, 0x74, 0x69,
-	0xe6, 0xd7, 0xd3, 0xa5, 0x99, 0x2f, 0x57, 0x7a, 0x1e, 0x7d, 0x3a, 0x3a, 0xbc, 0xeb, 0x90, 0xc1,
-	0xc6, 0xb7, 0x4f, 0xb1, 0xff, 0x74, 0x64, 0x87, 0xa3, 0x8d, 0x41, 0xcf, 0x1e, 0xe0, 0x0d, 0xfe,
-	0x6f, 0xe9, 0x3e, 0x2b, 0x9f, 0xc3, 0x59, 0xbe, 0xfe, 0xf0, 0x8f, 0x00, 0x00, 0x00, 0xff, 0xff,
-	0xaa, 0x55, 0xd6, 0xc4, 0x75, 0x12, 0x00, 0x00,
+	// 2028 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xc4, 0x59, 0x5d, 0x6f, 0x1b, 0x59,
+	0x19, 0xce, 0xf8, 0xdb, 0x6f, 0x12, 0x67, 0x3a, 0x4d, 0x5b, 0x77, 0x77, 0x1b, 0xb2, 0x43, 0x4b,
+	0xbd, 0x01, 0x1a, 0x54, 0x2e, 0x10, 0xea, 0xc2, 0xae, 0xe3, 0xcc, 0x06, 0x6f, 0x9c, 0x71, 0x74,
+	0xec, 0x74, 0x55, 0x04, 0x3b, 0x4c, 0xc6, 0x27, 0xee, 0x6c, 0xec, 0x19, 0x77, 0xe6, 0x38, 0xd9,
+	0xc0, 0x4f, 0x40, 0x2b, 0x2d, 0x42, 0xfc, 0x01, 0x6e, 0xb9, 0xe2, 0x5f, 0x70, 0x85, 0x7a, 0x83,
+	0xc4, 0x0d, 0x12, 0x6a, 0xff, 0x08, 0x3a, 0x5f, 0x33, 0x67, 0x9c, 0xc4, 0xc5, 0x15, 0x15, 0x77,
+	0xf3, 0x7e, 0x9c, 0xf3, 0x3e, 0xef, 0xe7, 0x39, 0xc7, 0x06, 0x18, 0xba, 0x04, 0x3f, 0x9a, 0x44,
+	0x21, 0x09, 0x8d, 0x02, 0xfd, 0x36, 0x1f, 0x42, 0xf9, 0xd0, 0x0f, 0x86, 0x08, 0xbf, 0x30, 0x3e,
+	0x80, 0x2a, 0xf1, 0xc7, 0x38, 0x26, 0xee, 0x78, 0x52, 0xd7, 0x36, 0xb5, 0x46, 0x1e, 0xa5, 0x0c,
+	0xf3, 0x33, 0xae, 0xd8, 0xf4, 0x4e, 0xe7, 0x2b, 0x1a, 0xf7, 0x00, 0x62, 0x1c, 0xc7, 0x7e, 0x18,
+	0x38, 0xfe, 0xa0, 0x9e, 0xe3, 0x62, 0xc1, 0x69, 0x0f, 0xcc, 0x6f, 0x34, 0xa8, 0xa0, 0x70, 0x84,
+	0xdb, 0xc1, 0x49, 0x68, 0xdc, 0x81, 0x72, 0x14, 0x8e, 0x30, 0x55, 0xe4, 0xfb, 0x94, 0x28, 0xd9,
+	0x1e, 0x18, 0x06, 0x14, 0x02, 0x77, 0x8c, 0xd9, 0xf2, 0x2a, 0x62, 0xdf, 0xc6, 0x3a, 0x14, 0x47,
+	0xf8, 0x0c, 0x8f, 0xea, 0xf9, 0x4d, 0xad, 0x51, 0x44, 0x9c, 0x30, 0x6e, 0x43, 0xc9, 0x3d, 0x73,
+	0x89, 0x1b, 0xd5, 0x0b, 0x4c, 0x57, 0x50, 0x86, 0x0e, 0x79, 0xfc, 0xf5, 0xa4, 0x5e, 0x64, 0xdb,
+	0xd2, 0x4f, 0xba, 0x7e, 0x12, 0x9e, 0xe3, 0xa8, 0x5e, 0x62, 0x3c, 0x4e, 0x98, 0x27, 0x50, 0xe9,
+	0x84, 0x43, 0x3f, 0xa0, 0x11, 0xa8, 0x43, 0xd9, 0xf5, 0xbc, 0x70, 0x1a, 0x10, 0x06, 0xa7, 0x8a,
+	0x24, 0x49, 0x77, 0x9b, 0x26, 0xde, 0xd0, 0x4f, 0xba, 0x1b, 0x09, 0x4f, 0x71, 0xc0, 0xd0, 0x54,
+	0x11, 0x27, 0xe8, 0x0e, 0x67, 0x38, 0xa2, 0xae, 0x0a, 0x38, 0x92, 0x34, 0x03, 0x61, 0x87, 0x06,
+	0xd0, 0x80, 0x82, 0x17, 0x0e, 0x30, 0x33, 0x52, 0x44, 0xec, 0x9b, 0xfa, 0x11, 0x61, 0x37, 0x0e,
+	0x03, 0xe1, 0xb3, 0xa0, 0xa4, 0xe5, 0x7c, 0x6a, 0xf9, 0x3e, 0x14, 0x69, 0x94, 0xe2, 0x7a, 0x61,
+	0x33, 0xdf, 0x58, 0x7e, 0x5c, 0x7b, 0xc4, 0x92, 0x2a, 0x63, 0x8a, 0xb8, 0xd0, 0x5c, 0x86, 0x6a,
+	0x27, 0x1c, 0x86, 0x53, 0x82, 0xf0, 0x0b, 0xf3, 0x27, 0x92, 0x58, 0xd0, 0xba, 0xf9, 0x5d, 0x58,
+	0x6d, 0x45, 0xd8, 0x25, 0x98, 0x6e, 0x4f, 0x43, 0x24, 0x13, 0xa3, 0xa5, 0x89, 0x31, 0x1d, 0x55,
+	0x69, 0x51, 0xff, 0x4c, 0x28, 0x50, 0xc0, 0xcc, 0xc1, 0xcb, 0xce, 0x30, 0x99, 0xf9, 0x10, 0x56,
+	0xac, 0x80, 0xe0, 0x68, 0xcf, 0x1d, 0x33, 0x10, 0xd7, 0x95, 0x8d, 0xf9, 0xa5, 0xa2, 0xf8, 0x2e,
+	0x80, 0x7c, 0x08, 0xe5, 0x7d, 0xdf, 0x3b, 0xb5, 0xc9, 0x89, 0xb2, 0x8d, 0x96, 0x89, 0xd8, 0x03,
+	0xa8, 0xda, 0x21, 0xf1, 0x4f, 0x2e, 0xa8, 0x52, 0x1d, 0xca, 0x5e, 0x18, 0x10, 0x9c, 0x16, 0x94,
+	0x20, 0xcd, 0x8f, 0x61, 0x65, 0x27, 0x0a, 0xdd, 0x81, 0xe7, 0xc6, 0x44, 0xc4, 0x75, 0xea, 0x0f,
+	0xe2, 0xba, 0xb6, 0x99, 0x6f, 0xe4, 0x11, 0xfb, 0x56, 0x57, 0xe7, 0xb2, 0xab, 0xef, 0x2b, 0xab,
+	0xa9, 0x9f, 0xeb, 0x50, 0x4c, 0xcb, 0xb6, 0x88, 0x38, 0x61, 0xbe, 0xd6, 0xa0, 0xba, 0x37, 0xf5,
+	0x47, 0x03, 0xd6, 0x6b, 0x77, 0xa1, 0x32, 0xa4, 0x44, 0x1a, 0xb5, 0x32, 0xa3, 0xaf, 0xe9, 0xb6,
+	0xfb, 0x50, 0x1b, 0x61, 0x77, 0x80, 0x23, 0x47, 0x86, 0x9a, 0x97, 0xe0, 0x0a, 0xe7, 0x22, 0xde,
+	0xa7, 0xb7, 0xa1, 0x14, 0x84, 0xc4, 0xf7, 0xb0, 0xec, 0x3e, 0x4e, 0xa5, 0xbd, 0x5a, 0x54, 0x7b,
+	0xf5, 0x43, 0x58, 0x19, 0xe3, 0xf1, 0x31, 0x8e, 0x1c, 0x8e, 0xb6, 0xc4, 0x84, 0xcb, 0x9c, 0xd7,
+	0x62, 0x8d, 0xf6, 0x23, 0xa8, 0x7e, 0x15, 0xfa, 0x81, 0x33, 0xa6, 0x69, 0x2b, 0x6f, 0x6a, 0x8d,
+	0xda, 0xe3, 0x9b, 0x3c, 0x15, 0xcc, 0x93, 0xcf, 0x43, 0x3f, 0x38, 0x08, 0x07, 0x18, 0x55, 0xbe,
+	0x12, 0x5f, 0xe6, 0x9f, 0x35, 0x58, 0x63, 0xb2, 0x03, 0xb6, 0xcd, 0xff, 0x6a, 0xae, 0x6c, 0x43,
+	0x65, 0x12, 0xc6, 0x3e, 0x91, 0xad, 0x9c, 0xc5, 0x71, 0x28, 0x44, 0x28, 0x51, 0x32, 0xde, 0xe7,
+	0xc8, 0xf1, 0xc0, 0x71, 0x89, 0x18, 0x3b, 0x15, 0xce, 0x68, 0x12, 0xf3, 0xaf, 0x12, 0x64, 0x3b,
+	0x38, 0xf3, 0x09, 0x7e, 0x53, 0x42, 0xee, 0x01, 0x70, 0x91, 0x02, 0xb6, 0xca, 0x38, 0x36, 0x45,
+	0x7c, 0x0f, 0xc0, 0x67, 0xfb, 0x0c, 0x9c, 0xe3, 0x0b, 0x91, 0x97, 0xaa, 0xe0, 0xec, 0x5c, 0x18,
+	0xdf, 0x83, 0xb5, 0x54, 0xcc, 0xb7, 0xe0, 0xd9, 0x59, 0x4d, 0x74, 0xe4, 0x36, 0x1e, 0xeb, 0x5b,
+	0x05, 0x72, 0x55, 0x70, 0x9a, 0xb4, 0xc8, 0x6a, 0xbc, 0xad, 0x19, 0xf0, 0xeb, 0x9a, 0xdf, 0xcb,
+	0x68, 0x2d, 0xda, 0x74, 0x0f, 0xa0, 0xc8, 0xdc, 0x12, 0x5d, 0xb7, 0xa6, 0x84, 0x98, 0x0f, 0x33,
+	0x26, 0x35, 0x3f, 0x82, 0x15, 0x9a, 0xf9, 0x04, 0xc8, 0xf5, 0xa1, 0x33, 0x5d, 0x45, 0xf5, 0x1d,
+	0xa1, 0x59, 0x83, 0xd5, 0x0e, 0x76, 0xcf, 0x92, 0xb8, 0x98, 0x4f, 0x54, 0xc6, 0xa2, 0x23, 0xf6,
+	0x87, 0x60, 0xd0, 0x99, 0xa2, 0x94, 0xf0, 0xdc, 0x11, 0xf7, 0xe9, 0x25, 0xf5, 0x45, 0x0d, 0xfe,
+	0x00, 0x6e, 0xf4, 0x23, 0x37, 0x88, 0x4f, 0x70, 0xd4, 0xe1, 0xbd, 0x3c, 0xcf, 0xde, 0x27, 0xb3,
+	0xda, 0x8b, 0x9a, 0xfb, 0x3e, 0xdc, 0xe8, 0x61, 0xc2, 0xf0, 0xda, 0x6c, 0x38, 0x50, 0x73, 0xe9,
+	0xdc, 0xd0, 0xd4, 0xb9, 0x41, 0xad, 0x65, 0x95, 0x17, 0xb5, 0xf6, 0x53, 0xa8, 0xf5, 0x30, 0x49,
+	0xc6, 0x04, 0x7e, 0x61, 0x3c, 0x84, 0xc2, 0x58, 0xae, 0xbe, 0x66, 0x98, 0x30, 0x05, 0xf3, 0xe3,
+	0xcc, 0xd2, 0x45, 0x0d, 0xff, 0x06, 0xd6, 0x7b, 0x98, 0xf0, 0x8c, 0x24, 0xd3, 0x61, 0x4e, 0x60,
+	0x33, 0x03, 0x26, 0xf7, 0x5f, 0x0c, 0x18, 0x73, 0xe7, 0x0a, 0x0b, 0x8b, 0xa2, 0xbc, 0x01, 0x6b,
+	0xbb, 0x7e, 0x7c, 0xec, 0x06, 0x83, 0xa4, 0x78, 0x7f, 0x96, 0x65, 0x2d, 0x5e, 0x4d, 0x6b, 0x7b,
+	0x22, 0x63, 0xac, 0x47, 0xe6, 0x77, 0xe7, 0x9f, 0xb4, 0xac, 0xfa, 0xbb, 0xe9, 0x50, 0x63, 0x1b,
+	0xca, 0xfc, 0x50, 0x91, 0x97, 0xa4, 0x5b, 0x8a, 0x62, 0x7a, 0x4e, 0x20, 0xa9, 0xc5, 0x5a, 0xda,
+	0x8f, 0x39, 0xae, 0x98, 0x46, 0x65, 0xa0, 0x32, 0x16, 0x45, 0xf9, 0x10, 0x4a, 0x0c, 0x47, 0x5c,
+	0xcf, 0x33, 0xeb, 0x97, 0x60, 0x0a, 0xb1, 0xf9, 0x73, 0x58, 0xe3, 0x07, 0xc2, 0x9b, 0x1b, 0xff,
+	0xaa, 0xa3, 0x8b, 0xe6, 0x4e, 0x5d, 0xbf, 0x68, 0xee, 0x74, 0xa8, 0x51, 0x27, 0xf9, 0x16, 0xcc,
+	0xed, 0x71, 0x86, 0xb3, 0xa8, 0xdf, 0xdb, 0x50, 0xe6, 0x27, 0x8c, 0x74, 0xfc, 0x56, 0xc6, 0x71,
+	0x79, 0xf2, 0x21, 0xa9, 0x65, 0x5a, 0xa0, 0x23, 0x1c, 0x4f, 0xc2, 0x40, 0x48, 0xe7, 0x57, 0x0f,
+	0xbb, 0xeb, 0x7b, 0x1e, 0x9e, 0xf0, 0xfb, 0x50, 0x05, 0x09, 0xca, 0xc4, 0x33, 0xdb, 0xbc, 0xa3,
+	0xb9, 0xff, 0x07, 0x0d, 0x6a, 0x8a, 0x2b, 0xf4, 0x82, 0xf7, 0xff, 0x3e, 0xc3, 0xcd, 0xbf, 0x6b,
+	0xb0, 0xca, 0x30, 0x59, 0x67, 0x38, 0x20, 0x14, 0x52, 0x03, 0x0a, 0xa7, 0x7e, 0x30, 0x10, 0xf3,
+	0x6e, 0x5d, 0xf1, 0x85, 0xa9, 0xec, 0xfb, 0xc1, 0x00, 0x31, 0x8d, 0x0c, 0xf8, 0xdc, 0x3c, 0xf0,
+	0xf9, 0x59, 0xf0, 0x0b, 0x5f, 0x8e, 0x1a, 0xa0, 0x87, 0x13, 0x1c, 0xb9, 0x24, 0x4c, 0xef, 0x93,
+	0xfc, 0xc2, 0x51, 0x93, 0x7c, 0x7e, 0xa3, 0x34, 0xbf, 0xd5, 0xa0, 0x8a, 0xdc, 0xe0, 0xd4, 0x0a,
+	0x48, 0x74, 0x41, 0xb3, 0x18, 0xb9, 0xc1, 0xa9, 0xcc, 0x22, 0xfd, 0x56, 0x3b, 0x24, 0x77, 0x65,
+	0x87, 0xe4, 0x95, 0xcb, 0xdd, 0x75, 0xcf, 0xc3, 0xab, 0x2f, 0xa8, 0xeb, 0x50, 0x8c, 0xbd, 0x30,
+	0xc2, 0xf2, 0x89, 0xc8, 0x08, 0xf3, 0x77, 0xb0, 0x4c, 0x11, 0xd1, 0xc6, 0xa0, 0x05, 0xfa, 0x00,
+	0x8a, 0xc7, 0xa1, 0x1b, 0xc9, 0x08, 0x8b, 0x6a, 0xa1, 0x1a, 0x3b, 0x94, 0x8d, 0xb8, 0x94, 0x5a,
+	0x0e, 0x4f, 0x4e, 0x62, 0xcc, 0x8b, 0xb5, 0x88, 0x04, 0xc5, 0x2c, 0xfb, 0x63, 0x9f, 0x24, 0xd7,
+	0x4d, 0x4a, 0xa8, 0x4e, 0x15, 0x32, 0xe7, 0xef, 0xbf, 0xb4, 0xd4, 0xfa, 0x5b, 0xd4, 0x35, 0x47,
+	0x9a, 0x9f, 0x8b, 0xf4, 0x23, 0x28, 0xe3, 0x80, 0x44, 0x7e, 0xf2, 0xa4, 0x54, 0x14, 0x59, 0x1a,
+	0x90, 0x94, 0xd3, 0x4b, 0x6e, 0x8c, 0x47, 0x27, 0x0e, 0x4b, 0x0a, 0x0f, 0x5d, 0x85, 0x32, 0xa8,
+	0x2a, 0x7f, 0xf9, 0x8f, 0x4e, 0x1c, 0x35, 0x84, 0x4c, 0xbd, 0x47, 0x19, 0xfc, 0xc5, 0x4c, 0xdc,
+	0x11, 0xbb, 0xd6, 0x17, 0x11, 0x27, 0xcc, 0x5f, 0x01, 0xf4, 0xdd, 0xf8, 0x14, 0xe1, 0x73, 0x0a,
+	0xa5, 0x01, 0x05, 0x72, 0x31, 0xc1, 0xd9, 0xe2, 0x4d, 0xe5, 0xfd, 0x8b, 0x09, 0x46, 0x4c, 0xc3,
+	0xa8, 0x41, 0x2e, 0x29, 0x80, 0x1c, 0x7f, 0x8f, 0xf3, 0x47, 0x05, 0x6f, 0x25, 0xf1, 0x04, 0xfa,
+	0x87, 0x06, 0x15, 0xba, 0x5c, 0xbe, 0x0a, 0x88, 0x1b, 0x9f, 0xca, 0x5e, 0xad, 0xa2, 0x12, 0x25,
+	0xaf, 0x79, 0x15, 0x18, 0x50, 0x18, 0xe0, 0xd8, 0x93, 0xc5, 0x44, 0xbf, 0x8d, 0xf7, 0xa0, 0x32,
+	0x89, 0xc2, 0x61, 0x84, 0xe3, 0x58, 0x64, 0x29, 0xa1, 0x69, 0x0e, 0x88, 0x1b, 0x0d, 0xb1, 0xbc,
+	0x48, 0x0b, 0xca, 0x68, 0x40, 0x29, 0x26, 0x2e, 0x99, 0xc6, 0x2c, 0x20, 0xb5, 0xc7, 0x7a, 0xea,
+	0x53, 0x8f, 0xf1, 0x91, 0x90, 0x1b, 0x5b, 0x50, 0x8e, 0x98, 0x97, 0x71, 0xbd, 0xcc, 0xd2, 0xa0,
+	0xcf, 0xba, 0x8f, 0xa4, 0x82, 0xb9, 0x0a, 0xcb, 0x94, 0x2d, 0x4a, 0xd2, 0x74, 0x52, 0x72, 0xd1,
+	0x1a, 0xb9, 0x0f, 0x45, 0x1a, 0x05, 0x39, 0xb1, 0x6b, 0xa9, 0x4d, 0x3e, 0xfa, 0x98, 0x90, 0x5e,
+	0x52, 0x5b, 0x23, 0xd7, 0x1f, 0x2b, 0x58, 0xf8, 0x59, 0x75, 0x65, 0x40, 0x69, 0x13, 0xcf, 0xea,
+	0xbf, 0xc5, 0x73, 0x9c, 0x6e, 0x96, 0x7d, 0x8e, 0x27, 0xb0, 0x98, 0x4c, 0x8d, 0x58, 0xe1, 0x4d,
+	0x11, 0xfb, 0x35, 0xac, 0x52, 0xf6, 0xd1, 0x64, 0xe0, 0xf2, 0xd1, 0x2d, 0x0d, 0x68, 0x73, 0x0c,
+	0x34, 0xa0, 0xe4, 0x3d, 0x77, 0x83, 0x21, 0x16, 0x37, 0x34, 0x65, 0xff, 0x16, 0xe3, 0x23, 0x21,
+	0x67, 0x3f, 0x6b, 0xb5, 0x09, 0x1e, 0xcb, 0x42, 0xf3, 0x09, 0x1e, 0x2b, 0x67, 0x38, 0x25, 0x17,
+	0x28, 0x34, 0x43, 0xb4, 0x01, 0x9f, 0x59, 0xbc, 0xe0, 0x93, 0x02, 0x2f, 0x2a, 0x05, 0x4e, 0xc3,
+	0x37, 0x8d, 0xdd, 0xe3, 0x11, 0xef, 0xb7, 0x0a, 0x12, 0x94, 0x69, 0xc1, 0x4a, 0x6b, 0x1a, 0x45,
+	0x38, 0xf0, 0x2e, 0x18, 0xa4, 0xef, 0xc0, 0xb2, 0x27, 0xe8, 0x14, 0x16, 0x48, 0x56, 0x5b, 0xe9,
+	0x9f, 0x9c, 0xda, 0x3f, 0xab, 0xb0, 0x4c, 0xbd, 0x92, 0x75, 0xf6, 0x47, 0x2d, 0xa5, 0xdf, 0xa2,
+	0xd0, 0x68, 0x14, 0x66, 0x0a, 0x4d, 0xc6, 0x0c, 0x71, 0xa1, 0xf1, 0x18, 0x24, 0xa8, 0x74, 0x1c,
+	0x19, 0x5c, 0x55, 0xf5, 0x07, 0x29, 0x5a, 0xe6, 0x13, 0x80, 0xa3, 0x18, 0xd3, 0x9d, 0x44, 0x51,
+	0x5e, 0x1d, 0xfc, 0xab, 0x3d, 0xfc, 0x8b, 0x96, 0xac, 0x5e, 0xd4, 0x23, 0xc5, 0x52, 0x3e, 0x63,
+	0xe9, 0x03, 0xa8, 0x46, 0x78, 0xec, 0xfa, 0x81, 0x1f, 0x0c, 0xc5, 0xa0, 0x48, 0x19, 0xec, 0x6c,
+	0x75, 0xd9, 0x0f, 0x05, 0xe9, 0x0f, 0x94, 0x55, 0xce, 0xb1, 0xbe, 0x9e, 0xd0, 0x11, 0x1b, 0xe0,
+	0x73, 0x87, 0x9f, 0x4e, 0xfc, 0x17, 0x92, 0x4a, 0x80, 0xcf, 0x3b, 0x94, 0xde, 0x3a, 0x17, 0xa7,
+	0xbd, 0x3c, 0x62, 0x8d, 0x3b, 0x70, 0x73, 0xef, 0xa8, 0xdd, 0xd9, 0x75, 0x0e, 0xbb, 0xbd, 0x76,
+	0xbf, 0xdd, 0xb5, 0x1d, 0xbb, 0x6b, 0x5b, 0xfa, 0x92, 0x71, 0x17, 0x6e, 0xcd, 0x08, 0x3a, 0x56,
+	0x73, 0xd7, 0x42, 0xba, 0x76, 0xc5, 0x9a, 0xa7, 0xed, 0x96, 0xa5, 0xe7, 0xae, 0x58, 0x73, 0x60,
+	0x1d, 0xec, 0x58, 0x48, 0xcf, 0x6f, 0x7d, 0x2a, 0x0c, 0xcb, 0xe7, 0x91, 0x71, 0x13, 0xd6, 0xb8,
+	0xee, 0xe7, 0xdd, 0xb6, 0xed, 0x74, 0x0f, 0x2d, 0x5b, 0x5f, 0x32, 0xde, 0x83, 0xdb, 0x0a, 0xb3,
+	0x6d, 0x3f, 0x6d, 0xf7, 0x2d, 0xa7, 0x6b, 0x77, 0x9e, 0xe9, 0xda, 0xd6, 0x37, 0xf2, 0xf6, 0x94,
+	0x5c, 0x43, 0x8c, 0x75, 0xd0, 0xb9, 0xba, 0xf5, 0xd4, 0xb2, 0xfb, 0x12, 0xf9, 0x6d, 0x30, 0x54,
+	0xee, 0x7e, 0xbb, 0xb5, 0x6f, 0xed, 0xea, 0x5a, 0x8a, 0x8e, 0xf3, 0x77, 0xdb, 0xbd, 0x9d, 0xa6,
+	0xbd, 0x6b, 0xed, 0xea, 0x39, 0xa3, 0x0e, 0xeb, 0xaa, 0xa8, 0x8f, 0x9a, 0x76, 0xef, 0x33, 0x8a,
+	0x7b, 0x56, 0x22, 0x1d, 0xd3, 0x0b, 0x5b, 0x1d, 0x7e, 0xcf, 0x60, 0x27, 0x21, 0xf5, 0x06, 0x35,
+	0xed, 0x7d, 0x67, 0xa7, 0xdb, 0x44, 0xbb, 0x12, 0xc8, 0x3a, 0xe8, 0x0a, 0xf3, 0xb0, 0xfb, 0x05,
+	0x8b, 0x5e, 0x96, 0xdb, 0xb1, 0x9e, 0x5a, 0x1d, 0x3d, 0xb7, 0xf5, 0x25, 0x3f, 0xc6, 0xf8, 0x48,
+	0x37, 0xde, 0x87, 0x3b, 0xfd, 0x66, 0x6f, 0xdf, 0xe9, 0xf5, 0x9b, 0xfd, 0xa3, 0x9e, 0xd3, 0xb6,
+	0x9d, 0x43, 0xd4, 0xdd, 0x43, 0x56, 0xaf, 0xc7, 0x33, 0xa3, 0x0a, 0x5b, 0xdd, 0x83, 0xc3, 0x8e,
+	0xd5, 0x67, 0x2e, 0xd6, 0x61, 0x5d, 0x15, 0x21, 0xeb, 0x8b, 0x26, 0x62, 0x1e, 0x6e, 0xfd, 0x5e,
+	0xe3, 0x06, 0xf8, 0xd8, 0xa1, 0x20, 0x98, 0x62, 0xeb, 0x17, 0x4d, 0x7b, 0xcf, 0x92, 0x80, 0xe5,
+	0x72, 0xc1, 0x3d, 0xb2, 0x3b, 0x5d, 0x11, 0xbb, 0x19, 0x49, 0x82, 0x26, 0x97, 0xa0, 0x11, 0x92,
+	0x14, 0x4d, 0x7e, 0x76, 0x51, 0x82, 0xa6, 0xb0, 0x85, 0xa1, 0x96, 0x3d, 0x94, 0x93, 0x6d, 0xb8,
+	0x92, 0xd3, 0x7f, 0x76, 0x68, 0x29, 0x95, 0x78, 0x49, 0xd4, 0xee, 0x5b, 0x07, 0xba, 0x66, 0xdc,
+	0x83, 0xbb, 0x97, 0x44, 0xad, 0x23, 0x84, 0x2c, 0xbb, 0xf5, 0x4c, 0xcf, 0xed, 0x7c, 0xf2, 0xb7,
+	0x57, 0x1b, 0xda, 0xcb, 0x57, 0x1b, 0xda, 0xbf, 0x5f, 0x6d, 0x68, 0xdf, 0xbe, 0xde, 0x58, 0x7a,
+	0xf9, 0x7a, 0x63, 0xe9, 0x9f, 0xaf, 0x37, 0x96, 0x7e, 0xf9, 0x60, 0xe8, 0x93, 0xe7, 0xd3, 0xe3,
+	0x47, 0x5e, 0x38, 0xde, 0xfe, 0xed, 0x73, 0x1c, 0x3c, 0x9f, 0xba, 0xf1, 0x74, 0x7b, 0x3c, 0x74,
+	0xc7, 0x78, 0x9b, 0xfd, 0xbd, 0xf1, 0x84, 0x8e, 0x8c, 0xe3, 0x12, 0xfb, 0xfe, 0xf1, 0x7f, 0x02,
+	0x00, 0x00, 0xff, 0xff, 0x22, 0xaa, 0x2e, 0xfd, 0xf8, 0x18, 0x00, 0x00,
 }
 
 func (m *PingReq) Marshal() (dAtA []byte, err error) {
@@ -5107,6 +6042,591 @@ func (m *RankListAck) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *TaskReward) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *TaskReward) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *TaskReward) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Count != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Count))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Id != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Id))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Type != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Type))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *TaskInfo) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *TaskInfo) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *TaskInfo) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Rewards) > 0 {
+		for iNdEx := len(m.Rewards) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.Rewards[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintGate(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x3a
+		}
+	}
+	if m.Status != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Status))
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.Target != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Target))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.Progress != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Progress))
+		i--
+		dAtA[i] = 0x20
+	}
+	if len(m.Desc) > 0 {
+		i -= len(m.Desc)
+		copy(dAtA[i:], m.Desc)
+		i = encodeVarintGate(dAtA, i, uint64(len(m.Desc)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Name) > 0 {
+		i -= len(m.Name)
+		copy(dAtA[i:], m.Name)
+		i = encodeVarintGate(dAtA, i, uint64(len(m.Name)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.TaskId) > 0 {
+		i -= len(m.TaskId)
+		copy(dAtA[i:], m.TaskId)
+		i = encodeVarintGate(dAtA, i, uint64(len(m.TaskId)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *TaskListReq) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *TaskListReq) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *TaskListReq) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	return len(dAtA) - i, nil
+}
+
+func (m *TaskListAck) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *TaskListAck) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *TaskListAck) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Tasks) > 0 {
+		for iNdEx := len(m.Tasks) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.Tasks[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintGate(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x1a
+		}
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintGate(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Code != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Code))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ClaimTaskRewardReq) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ClaimTaskRewardReq) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *ClaimTaskRewardReq) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.TaskId) > 0 {
+		i -= len(m.TaskId)
+		copy(dAtA[i:], m.TaskId)
+		i = encodeVarintGate(dAtA, i, uint64(len(m.TaskId)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ClaimTaskRewardAck) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ClaimTaskRewardAck) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *ClaimTaskRewardAck) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Rewards) > 0 {
+		for iNdEx := len(m.Rewards) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.Rewards[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintGate(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x22
+		}
+	}
+	if m.Task != nil {
+		{
+			size, err := m.Task.MarshalToSizedBuffer(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = encodeVarintGate(dAtA, i, uint64(size))
+		}
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintGate(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Code != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Code))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *TaskUpdateNtf) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *TaskUpdateNtf) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *TaskUpdateNtf) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Change != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Change))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Task != nil {
+		{
+			size, err := m.Task.MarshalToSizedBuffer(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = encodeVarintGate(dAtA, i, uint64(size))
+		}
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ItemInfo) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ItemInfo) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *ItemInfo) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Usable {
+		i--
+		if m.Usable {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.Count != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Count))
+		i--
+		dAtA[i] = 0x28
+	}
+	if len(m.Type) > 0 {
+		i -= len(m.Type)
+		copy(dAtA[i:], m.Type)
+		i = encodeVarintGate(dAtA, i, uint64(len(m.Type)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Desc) > 0 {
+		i -= len(m.Desc)
+		copy(dAtA[i:], m.Desc)
+		i = encodeVarintGate(dAtA, i, uint64(len(m.Desc)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Name) > 0 {
+		i -= len(m.Name)
+		copy(dAtA[i:], m.Name)
+		i = encodeVarintGate(dAtA, i, uint64(len(m.Name)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.ItemId != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.ItemId))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *CurrencyInfo) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CurrencyInfo) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *CurrencyInfo) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Count != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Count))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.CurrencyId != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.CurrencyId))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ItemListReq) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ItemListReq) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *ItemListReq) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	return len(dAtA) - i, nil
+}
+
+func (m *ItemListAck) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ItemListAck) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *ItemListAck) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Currencies) > 0 {
+		for iNdEx := len(m.Currencies) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.Currencies[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintGate(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x22
+		}
+	}
+	if len(m.Items) > 0 {
+		for iNdEx := len(m.Items) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.Items[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintGate(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x1a
+		}
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintGate(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Code != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Code))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *UseItemReq) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *UseItemReq) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *UseItemReq) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Count != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Count))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.ItemId != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.ItemId))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *UseItemAck) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *UseItemAck) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *UseItemAck) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.NewLevel != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.NewLevel))
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.GainedExp != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.GainedExp))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.Remaining != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Remaining))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.ItemId != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.ItemId))
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintGate(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Code != 0 {
+		i = encodeVarintGate(dAtA, i, uint64(m.Code))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func encodeVarintGate(dAtA []byte, offset int, v uint64) int {
 	offset -= sovGate(v)
 	base := offset
@@ -6008,6 +7528,271 @@ func (m *RankListAck) Size() (n int) {
 	}
 	if m.Total != 0 {
 		n += 1 + sovGate(uint64(m.Total))
+	}
+	return n
+}
+
+func (m *TaskReward) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Type != 0 {
+		n += 1 + sovGate(uint64(m.Type))
+	}
+	if m.Id != 0 {
+		n += 1 + sovGate(uint64(m.Id))
+	}
+	if m.Count != 0 {
+		n += 1 + sovGate(uint64(m.Count))
+	}
+	return n
+}
+
+func (m *TaskInfo) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.TaskId)
+	if l > 0 {
+		n += 1 + l + sovGate(uint64(l))
+	}
+	l = len(m.Name)
+	if l > 0 {
+		n += 1 + l + sovGate(uint64(l))
+	}
+	l = len(m.Desc)
+	if l > 0 {
+		n += 1 + l + sovGate(uint64(l))
+	}
+	if m.Progress != 0 {
+		n += 1 + sovGate(uint64(m.Progress))
+	}
+	if m.Target != 0 {
+		n += 1 + sovGate(uint64(m.Target))
+	}
+	if m.Status != 0 {
+		n += 1 + sovGate(uint64(m.Status))
+	}
+	if len(m.Rewards) > 0 {
+		for _, e := range m.Rewards {
+			l = e.Size()
+			n += 1 + l + sovGate(uint64(l))
+		}
+	}
+	return n
+}
+
+func (m *TaskListReq) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	return n
+}
+
+func (m *TaskListAck) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Code != 0 {
+		n += 1 + sovGate(uint64(m.Code))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovGate(uint64(l))
+	}
+	if len(m.Tasks) > 0 {
+		for _, e := range m.Tasks {
+			l = e.Size()
+			n += 1 + l + sovGate(uint64(l))
+		}
+	}
+	return n
+}
+
+func (m *ClaimTaskRewardReq) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.TaskId)
+	if l > 0 {
+		n += 1 + l + sovGate(uint64(l))
+	}
+	return n
+}
+
+func (m *ClaimTaskRewardAck) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Code != 0 {
+		n += 1 + sovGate(uint64(m.Code))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovGate(uint64(l))
+	}
+	if m.Task != nil {
+		l = m.Task.Size()
+		n += 1 + l + sovGate(uint64(l))
+	}
+	if len(m.Rewards) > 0 {
+		for _, e := range m.Rewards {
+			l = e.Size()
+			n += 1 + l + sovGate(uint64(l))
+		}
+	}
+	return n
+}
+
+func (m *TaskUpdateNtf) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Task != nil {
+		l = m.Task.Size()
+		n += 1 + l + sovGate(uint64(l))
+	}
+	if m.Change != 0 {
+		n += 1 + sovGate(uint64(m.Change))
+	}
+	return n
+}
+
+func (m *ItemInfo) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.ItemId != 0 {
+		n += 1 + sovGate(uint64(m.ItemId))
+	}
+	l = len(m.Name)
+	if l > 0 {
+		n += 1 + l + sovGate(uint64(l))
+	}
+	l = len(m.Desc)
+	if l > 0 {
+		n += 1 + l + sovGate(uint64(l))
+	}
+	l = len(m.Type)
+	if l > 0 {
+		n += 1 + l + sovGate(uint64(l))
+	}
+	if m.Count != 0 {
+		n += 1 + sovGate(uint64(m.Count))
+	}
+	if m.Usable {
+		n += 2
+	}
+	return n
+}
+
+func (m *CurrencyInfo) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.CurrencyId != 0 {
+		n += 1 + sovGate(uint64(m.CurrencyId))
+	}
+	if m.Count != 0 {
+		n += 1 + sovGate(uint64(m.Count))
+	}
+	return n
+}
+
+func (m *ItemListReq) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	return n
+}
+
+func (m *ItemListAck) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Code != 0 {
+		n += 1 + sovGate(uint64(m.Code))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovGate(uint64(l))
+	}
+	if len(m.Items) > 0 {
+		for _, e := range m.Items {
+			l = e.Size()
+			n += 1 + l + sovGate(uint64(l))
+		}
+	}
+	if len(m.Currencies) > 0 {
+		for _, e := range m.Currencies {
+			l = e.Size()
+			n += 1 + l + sovGate(uint64(l))
+		}
+	}
+	return n
+}
+
+func (m *UseItemReq) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.ItemId != 0 {
+		n += 1 + sovGate(uint64(m.ItemId))
+	}
+	if m.Count != 0 {
+		n += 1 + sovGate(uint64(m.Count))
+	}
+	return n
+}
+
+func (m *UseItemAck) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Code != 0 {
+		n += 1 + sovGate(uint64(m.Code))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovGate(uint64(l))
+	}
+	if m.ItemId != 0 {
+		n += 1 + sovGate(uint64(m.ItemId))
+	}
+	if m.Remaining != 0 {
+		n += 1 + sovGate(uint64(m.Remaining))
+	}
+	if m.GainedExp != 0 {
+		n += 1 + sovGate(uint64(m.GainedExp))
+	}
+	if m.NewLevel != 0 {
+		n += 1 + sovGate(uint64(m.NewLevel))
 	}
 	return n
 }
@@ -11648,6 +13433,1669 @@ func (m *RankListAck) Unmarshal(dAtA []byte) error {
 				b := dAtA[iNdEx]
 				iNdEx++
 				m.Total |= int32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGate(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGate
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *TaskReward) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGate
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: TaskReward: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: TaskReward: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Type", wireType)
+			}
+			m.Type = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Type |= TaskRewardType(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Id", wireType)
+			}
+			m.Id = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Id |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Count", wireType)
+			}
+			m.Count = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Count |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGate(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGate
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *TaskInfo) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGate
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: TaskInfo: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: TaskInfo: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TaskId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.TaskId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Name", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Name = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Desc", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Desc = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Progress", wireType)
+			}
+			m.Progress = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Progress |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Target", wireType)
+			}
+			m.Target = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Target |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Status", wireType)
+			}
+			m.Status = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Status |= TaskStatus(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Rewards", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Rewards = append(m.Rewards, &TaskReward{})
+			if err := m.Rewards[len(m.Rewards)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGate(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGate
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *TaskListReq) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGate
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: TaskListReq: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: TaskListReq: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGate(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGate
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *TaskListAck) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGate
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: TaskListAck: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: TaskListAck: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Code", wireType)
+			}
+			m.Code = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Code |= int32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Tasks", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Tasks = append(m.Tasks, &TaskInfo{})
+			if err := m.Tasks[len(m.Tasks)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGate(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGate
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *ClaimTaskRewardReq) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGate
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ClaimTaskRewardReq: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ClaimTaskRewardReq: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TaskId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.TaskId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGate(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGate
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *ClaimTaskRewardAck) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGate
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ClaimTaskRewardAck: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ClaimTaskRewardAck: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Code", wireType)
+			}
+			m.Code = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Code |= int32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Task", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			if m.Task == nil {
+				m.Task = &TaskInfo{}
+			}
+			if err := m.Task.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Rewards", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Rewards = append(m.Rewards, &TaskReward{})
+			if err := m.Rewards[len(m.Rewards)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGate(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGate
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *TaskUpdateNtf) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGate
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: TaskUpdateNtf: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: TaskUpdateNtf: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Task", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			if m.Task == nil {
+				m.Task = &TaskInfo{}
+			}
+			if err := m.Task.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Change", wireType)
+			}
+			m.Change = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Change |= TaskChange(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGate(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGate
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *ItemInfo) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGate
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ItemInfo: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ItemInfo: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ItemId", wireType)
+			}
+			m.ItemId = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.ItemId |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Name", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Name = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Desc", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Desc = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Type", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Type = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Count", wireType)
+			}
+			m.Count = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Count |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Usable", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.Usable = bool(v != 0)
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGate(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGate
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *CurrencyInfo) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGate
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CurrencyInfo: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CurrencyInfo: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CurrencyId", wireType)
+			}
+			m.CurrencyId = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.CurrencyId |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Count", wireType)
+			}
+			m.Count = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Count |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGate(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGate
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *ItemListReq) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGate
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ItemListReq: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ItemListReq: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGate(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGate
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *ItemListAck) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGate
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ItemListAck: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ItemListAck: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Code", wireType)
+			}
+			m.Code = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Code |= int32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Items", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Items = append(m.Items, &ItemInfo{})
+			if err := m.Items[len(m.Items)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Currencies", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Currencies = append(m.Currencies, &CurrencyInfo{})
+			if err := m.Currencies[len(m.Currencies)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGate(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGate
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *UseItemReq) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGate
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: UseItemReq: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: UseItemReq: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ItemId", wireType)
+			}
+			m.ItemId = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.ItemId |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Count", wireType)
+			}
+			m.Count = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Count |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := skipGate(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthGate
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *UseItemAck) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowGate
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: UseItemAck: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: UseItemAck: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Code", wireType)
+			}
+			m.Code = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Code |= int32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthGate
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthGate
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ItemId", wireType)
+			}
+			m.ItemId = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.ItemId |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Remaining", wireType)
+			}
+			m.Remaining = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Remaining |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field GainedExp", wireType)
+			}
+			m.GainedExp = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.GainedExp |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NewLevel", wireType)
+			}
+			m.NewLevel = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGate
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.NewLevel |= int32(b&0x7F) << shift
 				if b < 0x80 {
 					break
 				}

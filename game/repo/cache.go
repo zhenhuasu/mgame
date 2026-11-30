@@ -92,6 +92,16 @@ func (c *cached) UpdateRole(ctx context.Context, role *model.Role) error {
 	return c.inner.UpdateRole(ctx, role)
 }
 
+// UpdateRoleTasks 直通内层（任务进度不缓存）
+func (c *cached) UpdateRoleTasks(ctx context.Context, role *model.Role) error {
+	return c.inner.UpdateRoleTasks(ctx, role)
+}
+
+// UpdateRoleInventory 直通内层（道具/货币不缓存）
+func (c *cached) UpdateRoleInventory(ctx context.Context, role *model.Role) error {
+	return c.inner.UpdateRoleInventory(ctx, role)
+}
+
 // EnsureIndexes 直通内层
 func (c *cached) EnsureIndexes(ctx context.Context) error { return c.inner.EnsureIndexes(ctx) }
 

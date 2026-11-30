@@ -1,0 +1,153 @@
+package service
+
+import (
+	"context"
+	"testing"
+
+	"github.com/zhenhuasu/mgame/game/model"
+)
+
+func newItemTestManager(t *testing.T, role *model.Role, defs []ItemDef) (*UserManager, *fakeUserRepo) {
+	t.Helper()
+	r := &fakeUserRepo{role: role}
+	m := NewUserManager(r, nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
+	m.users[1] = &OnlineUser{UID: 1, Account: "a", User: &model.User{Account: "a", OnlineRole: role}}
+	e, err := NewItemEngine(defs, NewExpItemEffect(m.GainExp))
+	if err != nil {
+		t.Fatalf("new item engine: %v", err)
+	}
+	m.SetItemEngine(e)
+	m.SetTaskRewardGranter(m)
+	return m, r
+}
+
+func TestNewItemEngineRejectsInvalidDefs(t *testing.T) {
+	eff := NewExpItemEffect(func(context.Context, int64, int64) (*model.Role, int, error) {
+		return &model.Role{}, 0, nil
+	})
+	cases := map[string][]ItemDef{
+		"zero id":        {{ID: 0}},
+		"duplicate id":   {{ID: 1}, {ID: 1}},
+		"usable no type": {{ID: 1, Usable: true, EffectValue: 1}},
+		"unknown type":   {{ID: 1, Usable: true, EffectType: "buff", EffectValue: 1}},
+		"zero value":     {{ID: 1, Usable: true, EffectType: "exp"}},
+	}
+	for name, defs := range cases {
+		if _, err := NewItemEngine(defs, eff); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+	}
+	if _, err := NewItemEngine(nil, eff, eff); err == nil {
+		t.Errorf("duplicate effect: expected error")
+	}
+}
+
+func TestUseItemExpLevelsUpAndPersists(t *testing.T) {
+	role := &model.Role{ID: 7, Account: "a", Name: "r", Level: 1, Items: []model.RoleItem{{ItemID: 1001, Count: 2}}}
+	m, r := newItemTestManager(t, role, []ItemDef{
+		{ID: 1001, Name: "exp", Usable: true, EffectType: "exp", EffectValue: 500},
+	})
+
+	res, err := m.UseItem(context.Background(), 1, 1001, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Remaining != 1 || res.GainedExp != 500 || res.NewLevel != 3 {
+		t.Fatalf("res remaining=%d exp=%d level=%d", res.Remaining, res.GainedExp, res.NewLevel)
+	}
+	if r.role.Level != 3 || len(r.role.Items) != 1 || r.role.Items[0].Count != 1 {
+		t.Fatalf("persisted level=%d items=%+v", r.role.Level, r.role.Items)
+	}
+
+	res, err = m.UseItem(context.Background(), 1, 1001, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Remaining != 0 || len(r.role.Items) != 0 {
+		t.Fatalf("after last use remaining=%d items=%+v", res.Remaining, r.role.Items)
+	}
+}
+
+func TestUseItemErrors(t *testing.T) {
+	role := &model.Role{ID: 7, Account: "a", Items: []model.RoleItem{{ItemID: 1002, Count: 1}}}
+	m, _ := newItemTestManager(t, role, []ItemDef{
+		{ID: 1001, Usable: true, EffectType: "exp", EffectValue: 100},
+		{ID: 1002, Usable: false},
+	})
+
+	if _, err := m.UseItem(context.Background(), 1, 9999, 1); err != ErrItemUnknown {
+		t.Fatalf("unknown: %v", err)
+	}
+	if _, err := m.UseItem(context.Background(), 1, 1002, 1); err != ErrItemNotUsable {
+		t.Fatalf("not usable: %v", err)
+	}
+	if _, err := m.UseItem(context.Background(), 1, 1001, 1); err != ErrGoodsNotEnough {
+		t.Fatalf("not enough: %v", err)
+	}
+	if _, err := m.UseItem(context.Background(), 2, 1001, 1); err == nil {
+		t.Fatalf("offline: expected error")
+	}
+}
+
+func TestGrantTaskRewardBatchesInventory(t *testing.T) {
+	role := &model.Role{ID: 7, Account: "a"}
+	m, r := newItemTestManager(t, role, []ItemDef{{ID: 1001, Name: "exp"}})
+
+	rewards := []model.TaskReward{
+		{Type: model.GoodsItem, ID: 1001, Count: 3},
+		{Type: model.GoodsCurrency, ID: 1, Count: 100},
+	}
+	if err := m.GrantTaskReward(context.Background(), 1, role, TaskDef{}, rewards); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.role.Items) != 1 || r.role.Items[0].Count != 3 {
+		t.Fatalf("items=%+v", r.role.Items)
+	}
+	if len(r.role.Currencies) != 1 || r.role.Currencies[0].Count != 100 {
+		t.Fatalf("currencies=%+v", r.role.Currencies)
+	}
+
+	if err := m.GrantTaskReward(context.Background(), 1, role, TaskDef{}, []model.TaskReward{
+		{Type: model.GoodsItem, ID: 9999, Count: 1},
+	}); err == nil {
+		t.Fatalf("unknown reward item: expected error")
+	}
+	if len(r.role.Items) != 1 || r.role.Items[0].Count != 3 {
+		t.Fatalf("rollback items=%+v", r.role.Items)
+	}
+}
+
+func TestClaimTaskRewardGrantsInventory(t *testing.T) {
+	role := &model.Role{ID: 7, Account: "a", Level: 1}
+	m, r := newItemTestManager(t, role, []ItemDef{{ID: 1001, Name: "exp"}})
+	te, err := NewTaskEngine([]TaskDef{{
+		ID: "t1", Name: "t1", ConditionType: "level", Target: 1,
+		Rewards: []model.TaskReward{
+			{Type: model.GoodsItem, ID: 1001, Count: 2},
+			{Type: model.GoodsCurrency, ID: 1, Count: 50},
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetTaskEngine(te)
+	if err := m.syncTasks(context.Background(), 1, role, false); err != nil {
+		t.Fatal(err)
+	}
+
+	view, rewards, err := m.ClaimTaskReward(context.Background(), 1, "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view == nil || view.Task.Status != model.TaskRewarded || len(rewards) != 2 {
+		t.Fatalf("view=%+v rewards=%+v", view, rewards)
+	}
+	if len(r.role.Items) != 1 || r.role.Items[0].Count != 2 ||
+		len(r.role.Currencies) != 1 || r.role.Currencies[0].Count != 50 {
+		t.Fatalf("items=%+v currencies=%+v", r.role.Items, r.role.Currencies)
+	}
+
+	if _, _, err := m.ClaimTaskReward(context.Background(), 1, "t1"); err == nil {
+		t.Fatalf("duplicate claim: expected error")
+	}
+}

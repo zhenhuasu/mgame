@@ -33,6 +33,16 @@ func (f *fakeUserRepo) UpdateRole(_ context.Context, role *model.Role) error {
 	f.role = &cp
 	return nil
 }
+func (f *fakeUserRepo) UpdateRoleTasks(_ context.Context, role *model.Role) error {
+	cp := *role
+	f.role = &cp
+	return nil
+}
+func (f *fakeUserRepo) UpdateRoleInventory(_ context.Context, role *model.Role) error {
+	cp := *role
+	f.role = &cp
+	return nil
+}
 func (f *fakeUserRepo) EnsureIndexes(context.Context) error { return nil }
 
 type fakeNotifier struct {

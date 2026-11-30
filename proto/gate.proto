@@ -309,3 +309,108 @@ message RankListAck {
   int64 self_score = 6;
   int32 total = 7;
 }
+
+// ---------- 任务 ----------
+
+// 任务状态
+enum TaskStatus {
+  TASK_STATUS_IN_PROGRESS = 0; // 进行中
+  TASK_STATUS_COMPLETED = 1;   // 已完成（可领奖）
+  TASK_STATUS_REWARDED = 2;    // 已领取
+}
+
+// 任务变化类型（实时推送用）
+enum TaskChange {
+  TASK_CHANGE_NONE = 0;
+  TASK_CHANGE_UNLOCKED = 1;  // 新任务解锁
+  TASK_CHANGE_PROGRESS = 2;  // 进度更新
+  TASK_CHANGE_COMPLETED = 3; // 任务完成
+  TASK_CHANGE_REWARDED = 4;  // 奖励已领取
+}
+
+// 任务奖励类型（道具系统预留）
+enum TaskRewardType {
+  TASK_REWARD_TYPE_NONE = 0;
+  TASK_REWARD_TYPE_ITEM = 1;     // 道具
+  TASK_REWARD_TYPE_CURRENCY = 2; // 货币
+}
+
+// 任务奖励（类型 + 道具/货币 ID + 数量）
+message TaskReward {
+  TaskRewardType type = 1;
+  int64 id = 2;
+  int64 count = 3;
+}
+
+// 角色任务（定义 + 当前进度）
+message TaskInfo {
+  string task_id = 1;
+  string name = 2;
+  string desc = 3;
+  int64 progress = 4;
+  int64 target = 5;
+  TaskStatus status = 6;
+  repeated TaskReward rewards = 7;
+}
+
+message TaskListReq {}
+message TaskListAck {
+  int32 code = 1;
+  string reason = 2;
+  repeated TaskInfo tasks = 3;
+}
+
+message ClaimTaskRewardReq {
+  string task_id = 1;
+}
+message ClaimTaskRewardAck {
+  int32 code = 1;
+  string reason = 2;
+  TaskInfo task = 3;
+  repeated TaskReward rewards = 4; // 本次发放的奖励（道具系统预留）
+}
+
+// 任务实时变化通知（进度/完成/解锁/领取）
+message TaskUpdateNtf {
+  TaskInfo task = 1;
+  TaskChange change = 2;
+}
+
+// ---------- 道具/背包 ----------
+
+// 道具信息（定义 + 持有数量）
+message ItemInfo {
+  int64 item_id = 1;
+  string name = 2;
+  string desc = 3;
+  string type = 4; // 分类：consumable/material/...
+  int64 count = 5;
+  bool usable = 6;
+}
+
+// 货币钱包
+message CurrencyInfo {
+  int64 currency_id = 1;
+  int64 count = 2;
+}
+
+message ItemListReq {}
+message ItemListAck {
+  int32 code = 1;
+  string reason = 2;
+  repeated ItemInfo items = 3;
+  repeated CurrencyInfo currencies = 4;
+}
+
+message UseItemReq {
+  int64 item_id = 1;
+  int64 count = 2; // <=0 按 1 处理
+}
+message UseItemAck {
+  int32 code = 1;
+  string reason = 2;
+  int64 item_id = 3;
+  int64 remaining = 4;  // 使用后剩余数量
+  int64 gained_exp = 5; // exp 效果实际获得经验
+  int32 new_level = 6;
+}

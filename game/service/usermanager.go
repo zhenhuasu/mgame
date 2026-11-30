@@ -32,6 +32,16 @@ type ProgressNotifier interface {
 	RoleProgressChanged(uid int64, role *model.Role, levelUps int)
 }
 
+// TaskNotifier 任务变化实时推送（handler 实现）
+type TaskNotifier interface {
+	TaskChanged(uid int64, ev TaskChangeEvent)
+}
+
+// TaskCompletionHook 任务完成事件钩子（后续任务/成就系统等扩展点）
+type TaskCompletionHook interface {
+	TaskCompleted(uid int64, role *model.Role, ev TaskChangeEvent)
+}
+
 // UserManager 在线用户管理 + 角色业务（依赖仓储与全局 ID 生成）
 type UserManager struct {
 	repo           repo.UserRepo
@@ -39,6 +49,11 @@ type UserManager struct {
 	autoCreateRole bool
 	rules          RoleRules
 	notifier       ProgressNotifier
+	taskEngine     *TaskEngine
+	taskNotifier   TaskNotifier
+	taskHooks      []TaskCompletionHook
+	rewardGranter  TaskRewardGranter
+	itemEngine     *ItemEngine
 	users          map[int64]*OnlineUser // uid → 在线用户
 }
 
@@ -55,10 +70,153 @@ func NewUserManager(r repo.UserRepo, idgen *RoleIDGen, autoCreateRole bool, rule
 
 func (m *UserManager) SetProgressNotifier(n ProgressNotifier) { m.notifier = n }
 
+// SetTaskEngine 注入任务引擎（nil = 不启用任务系统）
+func (m *UserManager) SetTaskEngine(e *TaskEngine) { m.taskEngine = e }
+
+// SetTaskNotifier 注入任务实时推送
+func (m *UserManager) SetTaskNotifier(n TaskNotifier) { m.taskNotifier = n }
+
+// SetTaskRewardGranter 注入任务奖励发放实现（道具系统预留；nil = 仅日志）
+func (m *UserManager) SetTaskRewardGranter(g TaskRewardGranter) { m.rewardGranter = g }
+
+// AddTaskCompletionHook 注册任务完成钩子（成就/后续任务等）
+func (m *UserManager) AddTaskCompletionHook(h TaskCompletionHook) {
+	if h != nil {
+		m.taskHooks = append(m.taskHooks, h)
+	}
+}
+
 func (m *UserManager) notifyProgress(uid int64, role *model.Role, levelUps int) {
 	if m.notifier != nil {
 		m.notifier.RoleProgressChanged(uid, role, levelUps)
 	}
+}
+
+// syncTasks 补齐/初始化任务并持久化；notify=false 用于 EnterGame（客户端随后拉列表）
+func (m *UserManager) syncTasks(ctx context.Context, uid int64, role *model.Role, notify bool) error {
+	if m.taskEngine == nil {
+		return nil
+	}
+	prev := cloneTasks(role.Tasks)
+	events := m.taskEngine.Sync(role)
+	if len(events) == 0 {
+		return nil
+	}
+	if err := m.repo.UpdateRoleTasks(ctx, role); err != nil {
+		role.Tasks = prev
+		return err
+	}
+	m.dispatchTaskEvents(uid, role, events, notify)
+	return nil
+}
+
+// applyTaskEvent 按事件推进任务进度（如升级）
+func (m *UserManager) applyTaskEvent(ctx context.Context, uid int64, role *model.Role, ev TaskEvent, notify bool) error {
+	if m.taskEngine == nil {
+		return nil
+	}
+	prev := cloneTasks(role.Tasks)
+	events := m.taskEngine.Apply(role, ev)
+	if len(events) == 0 {
+		return nil
+	}
+	if err := m.repo.UpdateRoleTasks(ctx, role); err != nil {
+		role.Tasks = prev
+		return err
+	}
+	m.dispatchTaskEvents(uid, role, events, notify)
+	return nil
+}
+
+func cloneTasks(tasks []model.RoleTask) []model.RoleTask {
+	if tasks == nil {
+		return nil
+	}
+	out := make([]model.RoleTask, len(tasks))
+	copy(out, tasks)
+	return out
+}
+
+// dispatchTaskEvents 推送变化并触发完成钩子（完成事件不受 notify 影响）
+func (m *UserManager) dispatchTaskEvents(uid int64, role *model.Role, events []TaskChangeEvent, notify bool) {
+	for _, ev := range events {
+		if notify && m.taskNotifier != nil {
+			m.taskNotifier.TaskChanged(uid, ev)
+		}
+		if ev.Change != TaskChangeCompleted {
+			continue
+		}
+		log.Infof("task completed uid=%d role=%d task=%s", uid, role.ID, ev.Def.ID)
+		for _, h := range m.taskHooks {
+			h.TaskCompleted(uid, role, ev)
+		}
+	}
+}
+
+// ListTasks 返回角色任务列表（先同步以补齐配置新增任务）
+func (m *UserManager) ListTasks(ctx context.Context, uid int64) ([]TaskView, error) {
+	ou, ok := m.users[uid]
+	if !ok || ou.User.OnlineRole == nil {
+		return nil, repo.ErrNotOnline
+	}
+	if m.taskEngine == nil {
+		return nil, nil
+	}
+	role := ou.User.OnlineRole
+	if err := m.syncTasks(ctx, uid, role, true); err != nil {
+		return nil, err
+	}
+	return m.taskEngine.Views(role), nil
+}
+
+// ClaimTaskReward 领取任务奖励（仅已完成可领）。
+// 先落“已领取”防重复，再发奖；发奖失败回滚已领取状态并返回错误。
+func (m *UserManager) ClaimTaskReward(ctx context.Context, uid int64, taskID string) (*TaskView, []model.TaskReward, error) {
+	ou, ok := m.users[uid]
+	if !ok || ou.User.OnlineRole == nil {
+		return nil, nil, repo.ErrNotOnline
+	}
+	if m.taskEngine == nil {
+		return nil, nil, fmt.Errorf("task system disabled")
+	}
+	role := ou.User.OnlineRole
+	prev := cloneTasks(role.Tasks)
+	ev, err := m.taskEngine.Reward(role, taskID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := m.repo.UpdateRoleTasks(ctx, role); err != nil {
+		role.Tasks = prev
+		return nil, nil, err
+	}
+
+	rewards := ev.Def.Rewards
+	if m.rewardGranter == nil {
+		log.Infof("task reward reserved uid=%d task=%s rewards=%d", uid, taskID, len(rewards))
+	} else if gerr := m.rewardGranter.GrantTaskReward(ctx, uid, role, ev.Def, rewards); gerr != nil {
+		role.Tasks = prev
+		if rerr := m.repo.UpdateRoleTasks(ctx, role); rerr != nil {
+			log.Errorf("rollback task reward uid=%d task=%s: %v", uid, taskID, rerr)
+		}
+		return nil, nil, gerr
+	}
+
+	m.dispatchTaskEvents(uid, role, []TaskChangeEvent{ev}, true)
+	view := m.taskView(role, taskID)
+	return view, rewards, nil
+}
+
+func (m *UserManager) taskView(role *model.Role, taskID string) *TaskView {
+	def, ok := m.taskEngine.Def(taskID)
+	if !ok {
+		return nil
+	}
+	for _, t := range role.Tasks {
+		if t.TaskID == taskID {
+			return &TaskView{Def: def, Task: t}
+		}
+	}
+	return &TaskView{Def: def, Task: model.RoleTask{TaskID: taskID, Status: model.TaskInProgress}}
 }
 
 // Login 加载/创建账号并刷新登录信息，登记在线。
@@ -190,6 +348,9 @@ func (m *UserManager) EnterGame(ctx context.Context, uid int64, roleID int64) (*
 			return nil, err
 		}
 		ou.User.OnlineRole = role
+		if err := m.syncTasks(ctx, uid, role, false); err != nil {
+			log.Warnf("sync tasks uid=%d role=%d: %v", uid, role.ID, err)
+		}
 		m.notifyProgress(uid, role, 0)
 		return role, nil
 	}
@@ -203,6 +364,9 @@ func (m *UserManager) EnterGame(ctx context.Context, uid int64, roleID int64) (*
 		return nil, fmt.Errorf("role %d not found", roleID)
 	}
 	ou.User.OnlineRole = role
+	if err := m.syncTasks(ctx, uid, role, false); err != nil {
+		log.Warnf("sync tasks uid=%d role=%d: %v", uid, role.ID, err)
+	}
 	m.notifyProgress(uid, role, 0)
 	return role, nil
 }
@@ -248,6 +412,9 @@ func (m *UserManager) GainExp(ctx context.Context, uid int64, amount int64) (*mo
 	*role = updated
 	if levelUps > 0 {
 		m.notifyProgress(uid, role, levelUps)
+		if err := m.applyTaskEvent(ctx, uid, role, TaskEvent{Kind: TaskEventLevel, Value: int64(role.Level)}, true); err != nil {
+			log.Warnf("apply task level event uid=%d role=%d: %v", uid, role.ID, err)
+		}
 	}
 	return role, levelUps, nil
 }

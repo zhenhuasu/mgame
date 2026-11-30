@@ -34,6 +34,10 @@ type UserRepo interface {
 	CreateRole(ctx context.Context, role *model.Role) error
 	// UpdateRole 更新角色成长字段（按 role_id + account 限定归属）
 	UpdateRole(ctx context.Context, role *model.Role) error
+	// UpdateRoleTasks 仅更新角色任务进度（内嵌 roles.tasks，按 role_id + account 限定归属）
+	UpdateRoleTasks(ctx context.Context, role *model.Role) error
+	// UpdateRoleInventory 仅更新角色道具与货币（内嵌 roles.items/currencies）
+	UpdateRoleInventory(ctx context.Context, role *model.Role) error
 	// EnsureIndexes 创建唯一索引，失败返回 error（启动时调用一次）
 	EnsureIndexes(ctx context.Context) error
 }

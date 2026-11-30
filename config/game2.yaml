@@ -44,3 +44,36 @@ role:
   expBase: 100
   powerPerLevel: 100
   maxLevel: 100
+
+# 任务（V1 条件：level；prevTaskId 为前置任务，完成后解锁）
+task:
+  tasks:
+    - id: level_1
+      name: 踏上旅途
+      desc: 角色达到 1 级
+      condition: { type: level, target: 1 }
+      rewards:
+        - { type: item, id: 1001, count: 5 }
+        - { type: currency, id: 1, count: 100 }
+    - id: level_5
+      name: 初出茅庐
+      desc: 角色达到 5 级
+      condition: { type: level, target: 5 }
+      rewards:
+        - { type: item, id: 1002, count: 1 }
+      prevTaskId: level_1
+    - id: level_10
+      name: 渐入佳境
+      desc: 角色达到 10 级
+      condition: { type: level, target: 10 }
+      rewards:
+        - { type: item, id: 1003, count: 1 }
+        - { type: currency, id: 1, count: 500 }
+      prevTaskId: level_5
+
+# 道具表（背包/使用效果；usable 需配 effectType=exp + effectValue）
+item:
+  items:
+    - { id: 1001, name: 经验药水, desc: 使用后获得 500 经验, type: consumable, usable: true, effectType: exp, effectValue: 500 }
+    - { id: 1002, name: 强化石, desc: 强化装备的材料, type: material, usable: false }
+    - { id: 1003, name: 高级经验药水, desc: 使用后获得 5000 经验, type: consumable, usable: true, effectType: exp, effectValue: 5000 }

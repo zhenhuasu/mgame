@@ -17,6 +17,8 @@ func registerForwardHandlers(h *Handler) {
 	h.registerAuthed(&pb.HelloReq{}, h.onHello)
 	h.registerAuthed(&pb.CreateRoleReq{}, h.onCreateRole)
 	h.registerAuthed(&pb.EnterGameReq{}, h.onEnterGame)
+	registerTaskHandlers(h)
+	registerItemHandlers(h)
 	registerGuildHandlers(h)
 }
 

@@ -23,4 +23,10 @@ type Role struct {
 	Avatar  string `json:"avatar"`
 	Exp     int64  `json:"exp"`
 	Power   int64  `json:"power"`
+	// Tasks 角色任务进度（内嵌 roles 文档，仅 LoadRole 加载；登录列表不加载）
+	Tasks []RoleTask `json:"tasks,omitempty"`
+	// Items 角色道具（内嵌 roles 文档，仅 LoadRole 加载）
+	Items []RoleItem `json:"items,omitempty"`
+	// Currencies 角色货币钱包（内嵌 roles 文档，仅 LoadRole 加载）
+	Currencies []RoleCurrency `json:"currencies,omitempty"`
 }

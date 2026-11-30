@@ -58,6 +58,11 @@ func main() {
 	rankBoard := flag.String("rank-board", "power", "榜单: power|level")
 	rankOffset := flag.Int("rank-offset", 0, "榜单偏移")
 	rankLimit := flag.Int("rank-limit", 20, "榜单条数")
+	taskOp := flag.String("task", "", "任务操作: list|claim")
+	taskID := flag.String("task-id", "", "任务 id（claim 用）")
+	itemOp := flag.String("item", "", "道具操作: list|use")
+	itemID := flag.Int64("item-id", 0, "道具 id（use 用）")
+	itemCount := flag.Int64("item-count", 1, "使用数量（use 用）")
 	flag.Parse()
 
 	queue := cellnet.NewEventQueue()
@@ -134,6 +139,20 @@ func main() {
 
 		case *pb.RankListAck:
 			events <- evt{"ranklistack", msg}
+
+		case *pb.TaskListAck:
+			events <- evt{"tasklistack", msg}
+		case *pb.ClaimTaskRewardAck:
+			events <- evt{"claimtaskack", msg}
+		case *pb.TaskUpdateNtf:
+			log.Infof("TaskUpdateNtf task=%s change=%d progress=%d/%d status=%s",
+				msg.Task.TaskId, msg.Change, msg.Task.Progress, msg.Task.Target, taskStatusName(msg.Task.Status))
+			events <- evt{"taskupdatentf", msg}
+
+		case *pb.ItemListAck:
+			events <- evt{"itemlistack", msg}
+		case *pb.UseItemAck:
+			events <- evt{"useitemack", msg}
 
 		case *pb.GuildInviteNtf:
 			log.Infof("GuildInviteNtf guild=%d %q by=%d(%q)", msg.GuildId, msg.GuildName, msg.InvitedBy, msg.InvitedByName)
@@ -283,6 +302,16 @@ func main() {
 	// 3.55 排行榜查询（进入游戏后）
 	if *rankOp != "" {
 		runRank(conn, *rankOp, *rankBoard, *rankOffset, *rankLimit, currentRole, waitFor, exit)
+	}
+
+	// 3.57 任务操作（进入游戏后）
+	if *taskOp != "" {
+		runTask(conn, *taskOp, *taskID, waitFor, exit)
+	}
+
+	// 3.58 道具操作（进入游戏后）
+	if *itemOp != "" {
+		runItem(conn, *itemOp, *itemID, *itemCount, waitFor, exit)
 	}
 
 	// 3.6 公会操作（进入游戏后）

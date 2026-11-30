@@ -14,6 +14,7 @@ import (
 	"github.com/zhenhuasu/mgame/core/registry"
 	"github.com/zhenhuasu/mgame/game/guildclient"
 	"github.com/zhenhuasu/mgame/game/handler"
+	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/network"
 	"github.com/zhenhuasu/mgame/game/rankclient"
 	"github.com/zhenhuasu/mgame/game/repo"
@@ -79,6 +80,53 @@ func main() {
 			MaxLevel:      cfg.Role.MaxLevel,
 		})
 
+	// 任务引擎：定义来自配置，条件类型非法时启动失败
+	taskDefs := make([]service.TaskDef, 0, len(cfg.Task.Tasks))
+	for _, t := range cfg.Task.Tasks {
+		rewards := make([]model.TaskReward, 0, len(t.Rewards))
+		for _, r := range t.Rewards {
+			rt, ok := service.ParseRewardType(r.Type)
+			if !ok {
+				log.Fatalf("task %q unsupported reward type %q", t.ID, r.Type)
+			}
+			rewards = append(rewards, model.TaskReward{Type: rt, ID: r.ID, Count: r.Count})
+		}
+		taskDefs = append(taskDefs, service.TaskDef{
+			ID:            t.ID,
+			Name:          t.Name,
+			Desc:          t.Desc,
+			ConditionType: t.Condition.Type,
+			Target:        t.Condition.Target,
+			Rewards:       rewards,
+			PrevTaskID:    t.PrevTaskID,
+		})
+	}
+	taskEngine, err := service.NewTaskEngine(taskDefs)
+	if err != nil {
+		log.Fatalf("task engine: %v", err)
+	}
+	mgr.SetTaskEngine(taskEngine)
+
+	// 道具引擎：定义来自配置，效果类型非法时启动失败
+	itemDefs := make([]service.ItemDef, 0, len(cfg.Item.Items))
+	for _, it := range cfg.Item.Items {
+		itemDefs = append(itemDefs, service.ItemDef{
+			ID:          it.ID,
+			Name:        it.Name,
+			Desc:        it.Desc,
+			Type:        it.Type,
+			Usable:      it.Usable,
+			EffectType:  it.EffectType,
+			EffectValue: it.EffectValue,
+		})
+	}
+	itemEngine, err := service.NewItemEngine(itemDefs, service.NewExpItemEffect(mgr.GainExp))
+	if err != nil {
+		log.Fatalf("item engine: %v", err)
+	}
+	mgr.SetItemEngine(itemEngine)
+	mgr.SetTaskRewardGranter(mgr)
+
 	// guild 连接池：registry 启用时按注册中心发现 guild，否则静态 GuildServers
 	var gdis discover.Discovery = discover.Static(cfg.GuildServers)
 	if reg := net.Registry(); reg != nil {
@@ -96,6 +144,7 @@ func main() {
 
 	h := handler.New(mgr, cfg.GateSecret, gpool, rpool)
 	mgr.SetProgressNotifier(h)
+	mgr.SetTaskNotifier(h)
 	gpool.SetForwarder(h)
 	rpool.SetForwarder(h)
 	gpool.Start(ctx)
