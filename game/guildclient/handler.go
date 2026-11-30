@@ -15,6 +15,7 @@ func registerHandlers(g *Pool) {
 	net.Register(&pb.RegisterAck{}, g.onRegisterAck)
 	net.Register(&pb.GuildS2C{}, g.onGuildS2C)
 	net.Register(&pb.GuildNotify{}, g.onGuildNotify)
+	net.Register(&pb.GuildMembershipNotify{}, g.onGuildMembership)
 }
 
 // onConnected guild 连接建立/重连。peer 名即 guild 地址。
@@ -79,4 +80,16 @@ func (g *Pool) onGuildNotify(ev cellnet.Event) {
 		return
 	}
 	fwd.NotifyGuild(msg.RoleId, msg.MsgId, msg.Payload)
+}
+
+// onGuildMembership guild 成员变化 → 持久化角色 guild_id 并同步 chat 房间
+func (g *Pool) onGuildMembership(ev cellnet.Event) {
+	msg := ev.Message().(*pb.GuildMembershipNotify)
+	g.mu.Lock()
+	fwd := g.fwd
+	g.mu.Unlock()
+	if fwd == nil {
+		return
+	}
+	fwd.GuildMembershipChanged(msg.RoleId, msg.OldGuildId, msg.NewGuildId)
 }

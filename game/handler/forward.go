@@ -20,6 +20,7 @@ func registerForwardHandlers(h *Handler) {
 	registerTaskHandlers(h)
 	registerItemHandlers(h)
 	registerGuildHandlers(h)
+	registerChatHandlers(h)
 }
 
 // onHello 演示消息
@@ -62,6 +63,9 @@ func (h *Handler) onEnterGame(ev cellnet.Event, rc svcproc.TransmitContext) {
 	}
 	log.Infof("enter game uid=%d role_id=%d name=%q", rc.UID, role.ID, role.Name)
 	h.replyForwardS2C(ev.Session(), rc.UID, &pb.EnterGameAck{Code: 0, Role: toRoleInfo1(role)})
+	if h.chat != nil && !h.chat.SyncGuild(role.ID, 0, role.GuildID) {
+		log.Warnf("chat guild sync on enter role=%d guild=%d: chat unavailable", role.ID, role.GuildID)
+	}
 }
 
 // replyForwardS2C 编码业务回包并经 ForwardS2C 返回给客户端

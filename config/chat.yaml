@@ -1,0 +1,33 @@
+# 聊天服务配置
+listen: "127.0.0.1:8905"
+logLevel: debug
+
+# game↔chat 共享密钥（RegisterChat HMAC）；空=不校验，仅联调
+chatSecret: "dev-chat-secret"
+
+# 实例标识与对外可达地址（注册到 etcd 用，空 = 自动生成 / 回退 listen）
+chatId: ""
+advertise: ""
+# 服务注册与发现（etcd）；endpoints 空 = 不注册
+registry:
+  endpoints: [] # 如 ["127.0.0.1:2379"]
+  prefix: ""    # 空 = /mgame
+  ttl: 10       # 租约秒数
+
+# MongoDB（chat_messages/chat_reads 唯一持久层）；uri 空 = 启动失败
+mongo:
+  uri: "mongodb://127.0.0.1:27017"
+  database: "mgame"
+
+# Redis（全局 seq、公会房间、role→guild）；addr 空 = 启动失败
+redis:
+  addr: "127.0.0.1:6379"
+  password: ""
+  db: 0
+
+# 聊天业务参数
+chat:
+  maxContentLen: 500   # 单条消息最大字符数
+  defaultHistory: 20   # 历史默认条数
+  maxHistory: 100      # 历史最大条数
+  retentionDays: 30    # 消息保留天数（Mongo TTL）；0 = 不清理

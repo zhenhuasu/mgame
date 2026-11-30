@@ -37,6 +37,7 @@ type roleDoc struct {
 	Avatar     string            `bson:"avatar"`
 	Exp        int64             `bson:"exp"`
 	Power      int64             `bson:"power"`
+	GuildID    int64             `bson:"guild_id"`
 	Tasks      []roleTaskDoc     `bson:"tasks,omitempty"`
 	Items      []roleItemDoc     `bson:"items,omitempty"`
 	Currencies []roleCurrencyDoc `bson:"currencies,omitempty"`
@@ -184,7 +185,7 @@ func (r *mongoRepo) LoadRole(ctx context.Context, account string, roleID int64) 
 	}
 	return &model.Role{
 		ID: doc.RoleID, Account: doc.Account, Name: doc.Name, Level: doc.Level,
-		Avatar: doc.Avatar, Exp: doc.Exp, Power: doc.Power,
+		Avatar: doc.Avatar, Exp: doc.Exp, Power: doc.Power, GuildID: doc.GuildID,
 		Tasks:      toRoleTasks(doc.Tasks),
 		Items:      toRoleItems(doc.Items),
 		Currencies: toRoleCurrencies(doc.Currencies),
@@ -252,6 +253,7 @@ func (r *mongoRepo) CreateRole(ctx context.Context, role *model.Role) error {
 		Avatar:    role.Avatar,
 		Exp:       role.Exp,
 		Power:     role.Power,
+		GuildID:   role.GuildID,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	})
@@ -285,6 +287,21 @@ func (r *mongoRepo) UpdateRole(ctx context.Context, role *model.Role) error {
 	}
 	if res.MatchedCount == 0 {
 		return fmt.Errorf("role %d not found", role.ID)
+	}
+	return nil
+}
+
+// UpdateRoleGuild 仅更新 guild_id（按 role_id，不要求角色在线/加载）
+func (r *mongoRepo) UpdateRoleGuild(ctx context.Context, roleID, guildID int64) error {
+	res, err := dbmongo.UpdateOne(ctx, r.roles,
+		bson.M{"role_id": roleID},
+		bson.M{"$set": bson.M{"guild_id": guildID, "updated_at": time.Now()}},
+	)
+	if err != nil {
+		return fmt.Errorf("update role guild %d: %w", roleID, err)
+	}
+	if res.MatchedCount == 0 {
+		return fmt.Errorf("role %d not found", roleID)
 	}
 	return nil
 }

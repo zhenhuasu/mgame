@@ -33,6 +33,10 @@ type Game struct {
 	RankServers []string `yaml:"rankServers"`
 	// game↔rank 共享密钥（RegisterRank HMAC；空 = 不校验，仅联调）
 	RankSecret string `yaml:"rankSecret"`
+	// chat 服务地址列表（未启用注册中心时静态连接；空 = 无聊天服务）
+	ChatServers []string `yaml:"chatServers"`
+	// game↔chat 共享密钥（RegisterChat HMAC；空 = 不校验，仅联调）
+	ChatSecret string `yaml:"chatSecret"`
 	// 角色成长参数
 	Role RoleData `yaml:"role"`
 	// 任务定义（V1 条件：level）

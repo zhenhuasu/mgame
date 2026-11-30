@@ -63,6 +63,13 @@ func main() {
 	itemOp := flag.String("item", "", "道具操作: list|use")
 	itemID := flag.Int64("item-id", 0, "道具 id（use 用）")
 	itemCount := flag.Int64("item-count", 1, "使用数量（use 用）")
+	chatOp := flag.String("chat", "", "聊天操作: world|guild|private|history|read")
+	chatContent := flag.String("chat-content", "hello", "聊天内容")
+	chatTo := flag.Int64("chat-to", 0, "私聊/历史/已读的对端角色 id")
+	chatChannel := flag.String("chat-channel", "world", "历史/已读频道: world|guild|private")
+	chatAfter := flag.Int64("chat-after", 0, "历史起点 seq，>0 取之后；0=最近")
+	chatLimit := flag.Int("chat-limit", 20, "历史条数")
+	chatSeq := flag.Int64("chat-seq", 0, "已读推进到的 seq")
 	flag.Parse()
 
 	queue := cellnet.NewEventQueue()
@@ -153,6 +160,19 @@ func main() {
 			events <- evt{"itemlistack", msg}
 		case *pb.UseItemAck:
 			events <- evt{"useitemack", msg}
+
+		case *pb.ChatSendAck:
+			events <- evt{"chatsendack", msg}
+		case *pb.ChatHistoryAck:
+			events <- evt{"chathistoryack", msg}
+		case *pb.ChatReadAck:
+			events <- evt{"chatreadack", msg}
+		case *pb.ChatNotify:
+			if m := msg.Message; m != nil {
+				log.Infof("ChatNotify seq=%d channel=%d guild=%d from=%d(%q) to=%d content=%q",
+					m.Seq, m.Channel, m.GuildId, m.FromRoleId, m.FromName, m.ToRoleId, m.Content)
+			}
+			events <- evt{"chatnotify", msg}
 
 		case *pb.GuildInviteNtf:
 			log.Infof("GuildInviteNtf guild=%d %q by=%d(%q)", msg.GuildId, msg.GuildName, msg.InvitedBy, msg.InvitedByName)
@@ -312,6 +332,14 @@ func main() {
 	// 3.58 道具操作（进入游戏后）
 	if *itemOp != "" {
 		runItem(conn, *itemOp, *itemID, *itemCount, waitFor, exit)
+	}
+
+	// 3.59 聊天操作（进入游戏后）
+	if *chatOp != "" {
+		runChat(conn, chatOpts{
+			op: *chatOp, content: *chatContent, to: *chatTo,
+			channel: *chatChannel, after: *chatAfter, limit: int32(*chatLimit), seq: *chatSeq,
+		}, waitFor, exit)
 	}
 
 	// 3.6 公会操作（进入游戏后）

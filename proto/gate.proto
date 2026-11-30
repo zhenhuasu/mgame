@@ -414,3 +414,63 @@ message UseItemAck {
   int64 gained_exp = 5; // exp 效果实际获得经验
   int32 new_level = 6;
 }
+
+// ---------- 聊天 ----------
+
+enum ChatChannel {
+  CHAT_CHANNEL_WORLD = 0;   // 世界
+  CHAT_CHANNEL_GUILD = 1;   // 联盟（公会）
+  CHAT_CHANNEL_PRIVATE = 2; // 私聊
+}
+
+message ChatMessage {
+  int64       seq          = 1; // 全局递增序号
+  ChatChannel channel      = 2;
+  int64       guild_id     = 3; // 联盟频道所属公会
+  int64       from_role_id = 4;
+  string      from_name    = 5;
+  int32       from_level   = 6;
+  int64       to_role_id   = 7; // 私聊接收方
+  string      content      = 8;
+  int64       created_at   = 9; // Unix 秒
+}
+
+message ChatSendReq {
+  ChatChannel channel     = 1;
+  int64       to_role_id  = 2; // 私聊必填
+  string      content     = 3;
+}
+message ChatSendAck {
+  int32       code   = 1;
+  string      reason = 2;
+  ChatMessage message = 3;
+}
+
+message ChatHistoryReq {
+  ChatChannel channel      = 1;
+  int64       peer_role_id = 2; // 私聊对端
+  int64       after_seq    = 3; // >0 取该序号之后；<=0 取最近 limit 条
+  int32       limit        = 4; // 0 = 默认值
+}
+message ChatHistoryAck {
+  int32                code     = 1;
+  string               reason   = 2;
+  repeated ChatMessage messages = 3;
+  int64                read_seq = 4; // 当前已读最大索引
+}
+
+message ChatReadReq {
+  ChatChannel channel      = 1;
+  int64       peer_role_id = 2;
+  int64       seq          = 3;
+}
+message ChatReadAck {
+  int32  code     = 1;
+  string reason   = 2;
+  int64  read_seq = 3;
+}
+
+// 实时新消息（世界/联盟/私聊）
+message ChatNotify {
+  ChatMessage message = 1;
+}

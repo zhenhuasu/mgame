@@ -102,6 +102,11 @@ func (c *cached) UpdateRoleInventory(ctx context.Context, role *model.Role) erro
 	return c.inner.UpdateRoleInventory(ctx, role)
 }
 
+// UpdateRoleGuild 直通内层（guild_id 不缓存）
+func (c *cached) UpdateRoleGuild(ctx context.Context, roleID, guildID int64) error {
+	return c.inner.UpdateRoleGuild(ctx, roleID, guildID)
+}
+
 // EnsureIndexes 直通内层
 func (c *cached) EnsureIndexes(ctx context.Context) error { return c.inner.EnsureIndexes(ctx) }
 

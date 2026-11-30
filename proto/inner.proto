@@ -143,3 +143,50 @@ message RankChangeNotify {
   int32 new_rank = 4;
   int64 score = 5;
 }
+
+// ---------- game↔chat 内网协议（tcp.ltv） ----------
+
+// 握手：game 连上 chat 后先发
+// hmac = base64(HMAC-SHA256(chatSecret, game_id|ts|nonce))，chatSecret 为空时留空
+message RegisterChat {
+  string game_id = 1;
+  int64  ts      = 2;
+  string nonce   = 3;
+  string hmac    = 4;
+}
+
+message RegisterChatAck {
+  int32 code = 1;
+}
+
+// 聊天回包（chat → game → ForwardS2C → gate → client）
+message ChatS2C {
+  int64  uid     = 1;
+  uint32 msg_id  = 2;
+  bytes  payload = 3;
+}
+
+// 聊天推送（chat → 所有已握手 game）
+// all=true 时广播给本进程全部在线角色；否则按 role_ids 命中在线角色
+message ChatPush {
+  bool         all             = 1;
+  repeated int64 role_ids      = 2;
+  int64        exclude_role_id = 3;
+  ChatMessage  message         = 4;
+}
+
+// 公会房间同步：old!=0 注销旧房间，new!=0 注册新房间
+message ChatGuildSync {
+  int64 role_id      = 1;
+  int64 old_guild_id = 2;
+  int64 new_guild_id = 3;
+}
+
+// ---------- guild → game 公会成员变化通知 ----------
+
+// old!=0 表示离开旧公会，new!=0 表示加入新公会
+message GuildMembershipNotify {
+  int64 role_id      = 1;
+  int64 old_guild_id = 2;
+  int64 new_guild_id = 3;
+}

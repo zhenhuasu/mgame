@@ -20,6 +20,7 @@ var log = golog.New("game.guildclient")
 type Forwarder interface {
 	ForwardGuildS2C(uid int64, msgID uint32, payload []byte)
 	NotifyGuild(roleID int64, msgID uint32, payload []byte)
+	GuildMembershipChanged(roleID, oldGuildID, newGuildID int64)
 }
 
 // Pool game→guild 连接池：每个 guild 地址一个 tcp.Connector（自动重连），

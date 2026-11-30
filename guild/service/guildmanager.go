@@ -27,6 +27,8 @@ type RoleCtx struct {
 type Notifier interface {
 	Invite(roleID int64, guildID, invitedBy int64, guildName, invitedByName string)
 	Event(roleID int64, kind int32, guildID int64, guildName string, position int32, operatorRoleID int64)
+	// Membership 公会成员变化（game 用于持久化 roles.guild_id 并同步聊天房间）
+	Membership(roleID, oldGuildID, newGuildID int64)
 }
 
 // InviteView 邀请列表项（带公会名）
@@ -66,6 +68,12 @@ func (m *GuildManager) SetNotifier(n Notifier) { m.notifier = n }
 func (m *GuildManager) notifyEvent(roleID int64, kind int32, g *model.Guild, position int32, operator int64) {
 	if m.notifier != nil {
 		m.notifier.Event(roleID, kind, g.ID, g.Name, position, operator)
+	}
+}
+
+func (m *GuildManager) notifyMembership(roleID, oldGuildID, newGuildID int64) {
+	if m.notifier != nil {
+		m.notifier.Membership(roleID, oldGuildID, newGuildID)
 	}
 }
 
@@ -118,6 +126,7 @@ func (m *GuildManager) Create(ctx context.Context, rc RoleCtx, name string) (*mo
 	if err := m.repo.Create(ctx, g, rc.Name, rc.Level, m.maxMembers); err != nil {
 		return nil, err
 	}
+	m.notifyMembership(rc.RoleID, 0, g.ID)
 	log.Infof("guild created id=%d name=%q leader=%d", g.ID, g.Name, rc.RoleID)
 	return g, nil
 }
@@ -136,6 +145,7 @@ func (m *GuildManager) Join(ctx context.Context, rc RoleCtx, guildID int64) (*mo
 	}
 	_, _ = m.repo.DeleteInvitesByRole(ctx, rc.RoleID)
 	g.MemberCount++
+	m.notifyMembership(rc.RoleID, 0, guildID)
 	log.Infof("guild join guild=%d role=%d", guildID, rc.RoleID)
 	return g, nil
 }
@@ -156,6 +166,7 @@ func (m *GuildManager) Leave(ctx context.Context, rc RoleCtx) error {
 	if !removed {
 		return repo.ErrNotInGuild
 	}
+	m.notifyMembership(rc.RoleID, mb.GuildID, 0)
 	log.Infof("guild leave guild=%d role=%d", mb.GuildID, rc.RoleID)
 	return nil
 }
@@ -197,6 +208,7 @@ func (m *GuildManager) Kick(ctx context.Context, rc RoleCtx, target int64) error
 		return err
 	}
 	m.notifyEvent(target, model.EventKicked, g, 0, rc.RoleID)
+	m.notifyMembership(target, op.GuildID, 0)
 	log.Infof("guild kick guild=%d role=%d by=%d", op.GuildID, target, rc.RoleID)
 	return nil
 }
@@ -316,6 +328,7 @@ func (m *GuildManager) Disband(ctx context.Context, rc RoleCtx) error {
 	}
 	for _, mb := range members {
 		m.notifyEvent(mb.RoleID, model.EventDisbanded, g, 0, rc.RoleID)
+		m.notifyMembership(mb.RoleID, g.ID, 0)
 	}
 	if _, err := m.repo.DeleteInvitesByGuild(ctx, g.ID); err != nil {
 		return err
@@ -450,6 +463,7 @@ func (m *GuildManager) RespondInvite(ctx context.Context, rc RoleCtx, guildID in
 	_, _ = m.repo.DeleteInvite(ctx, guildID, rc.RoleID)
 	_, _ = m.repo.DeleteInvitesByRole(ctx, rc.RoleID)
 	g.MemberCount++
+	m.notifyMembership(rc.RoleID, 0, g.ID)
 	log.Infof("guild invite accepted guild=%d role=%d", g.ID, rc.RoleID)
 	return g, nil
 }

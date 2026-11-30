@@ -307,6 +307,30 @@ func (m *UserManager) FindOnlineByRole(roleID int64) (int64, bool) {
 	return 0, false
 }
 
+// OnlineUsers 返回当前进程在线用户快照（聊天世界频道广播用）
+func (m *UserManager) OnlineUsers() []*OnlineUser {
+	out := make([]*OnlineUser, 0, len(m.users))
+	for _, ou := range m.users {
+		out = append(out, ou)
+	}
+	return out
+}
+
+// UpdateRoleGuild 持久化角色公会 ID；在线角色同时更新内存。返回是否在线。
+func (m *UserManager) UpdateRoleGuild(ctx context.Context, roleID, guildID int64) (bool, error) {
+	if err := m.repo.UpdateRoleGuild(ctx, roleID, guildID); err != nil {
+		return false, err
+	}
+	uid, ok := m.FindOnlineByRole(roleID)
+	if !ok {
+		return false, nil
+	}
+	if ou := m.users[uid]; ou != nil && ou.User.OnlineRole != nil {
+		ou.User.OnlineRole.GuildID = guildID
+	}
+	return true, nil
+}
+
 // CreateRole 创建角色：全局 ID（Redis INCR）→ 仓储插入 → 回填内存 RoleIDs。
 // name 为空回退账号名（同账号内唯一，由 Mongo 唯一索引兜底）。
 func (m *UserManager) CreateRole(ctx context.Context, uid int64, name string) (*model.Role, error) {

@@ -17,6 +17,7 @@ const (
 	ServiceGame  = "game"
 	ServiceGuild = "guild"
 	ServiceRank  = "rank"
+	ServiceChat  = "chat"
 )
 
 // Instance 注册的服务实例

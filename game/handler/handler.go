@@ -31,17 +31,19 @@ type Handler struct {
 	secret string // gate↔game 内网密钥，空 = 不校验
 	guild  GuildSender
 	rank   RankSender
+	chat   ChatSender
 
 	authed map[int64]bool // 已完成 RegisterGate 握手的 gate 会话
 }
 
 // New 创建处理单元
-func New(mgr *service.UserManager, gateSecret string, guild GuildSender, rank RankSender) *Handler {
+func New(mgr *service.UserManager, gateSecret string, guild GuildSender, rank RankSender, chat ChatSender) *Handler {
 	return &Handler{
 		mgr:    mgr,
 		secret: gateSecret,
 		guild:  guild,
 		rank:   rank,
+		chat:   chat,
 		authed: make(map[int64]bool),
 	}
 }
