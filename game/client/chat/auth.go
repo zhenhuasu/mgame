@@ -1,4 +1,4 @@
-package chatclient
+package chat
 
 import (
 	"crypto/rand"

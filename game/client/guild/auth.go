@@ -1,6 +1,5 @@
-// Package guildclient game→guild 内网：连接池、实例发现、HMAC 握手、
-// GuildS2C/GuildNotify 下行投递。
-package guildclient
+// Package guild game→guild 内网 HMAC 握手。
+package guild
 
 import (
 	"crypto/rand"

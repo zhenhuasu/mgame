@@ -12,12 +12,12 @@ import (
 	"github.com/zhenhuasu/mgame/core/net"
 	"github.com/zhenhuasu/mgame/core/redis"
 	"github.com/zhenhuasu/mgame/core/registry"
-	"github.com/zhenhuasu/mgame/game/chatclient"
-	"github.com/zhenhuasu/mgame/game/guildclient"
+	"github.com/zhenhuasu/mgame/game/client/chat"
+	"github.com/zhenhuasu/mgame/game/client/guild"
+	"github.com/zhenhuasu/mgame/game/client/rank"
 	"github.com/zhenhuasu/mgame/game/handler"
 	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/network"
-	"github.com/zhenhuasu/mgame/game/rankclient"
 	"github.com/zhenhuasu/mgame/game/repo"
 	"github.com/zhenhuasu/mgame/game/service"
 )
@@ -133,22 +133,22 @@ func main() {
 	if reg := net.Registry(); reg != nil {
 		gdis = discover.NewRegistry(reg, registry.ServiceGuild, gdis)
 	}
-	guildclient.SetSecret(cfg.GuildSecret)
-	gpool := guildclient.New(cfg.GameID, gdis)
+	guild.SetSecret(cfg.GuildSecret)
+	gpool := guild.New(cfg.GameID, gdis)
 
 	var rdis discover.Discovery = discover.Static(cfg.RankServers)
 	if reg := net.Registry(); reg != nil {
 		rdis = discover.NewRegistry(reg, registry.ServiceRank, rdis)
 	}
-	rankclient.SetSecret(cfg.RankSecret)
-	rpool := rankclient.New(cfg.GameID, rdis)
+	rank.SetSecret(cfg.RankSecret)
+	rpool := rank.New(cfg.GameID, rdis)
 
 	var cdis discover.Discovery = discover.Static(cfg.ChatServers)
 	if reg := net.Registry(); reg != nil {
 		cdis = discover.NewRegistry(reg, registry.ServiceChat, cdis)
 	}
-	chatclient.SetSecret(cfg.ChatSecret)
-	cpool := chatclient.New(cfg.GameID, cdis)
+	chat.SetSecret(cfg.ChatSecret)
+	cpool := chat.New(cfg.GameID, cdis)
 
 	h := handler.New(mgr, cfg.GateSecret, gpool, rpool, cpool)
 	mgr.SetProgressNotifier(h)

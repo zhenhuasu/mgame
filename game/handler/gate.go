@@ -19,7 +19,7 @@ func (h *Handler) onAccepted(ev cellnet.Event) {
 }
 
 // onClosed gate 断开：摘除其名下在线记录（不清在线角色）与握手状态。
-// guild Connector 断开由 guildclient 自行处理，这里按 peer 类型过滤。
+// guild Connector 断开由 game/client/guild 自行处理，这里按 peer 类型过滤。
 func (h *Handler) onClosed(ev cellnet.Event) {
 	if ev.Session().Peer().TypeName() != "tcp.Acceptor" {
 		return

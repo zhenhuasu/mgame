@@ -143,7 +143,7 @@ func errAckInviteMember(reason string) interface{} {
 	return &pb.InviteMemberAck{Code: 1, Reason: reason}
 }
 
-// ForwardGuildS2C 实现 guildclient.Forwarder：公会回包经 ForwardS2C 返回客户端
+// ForwardGuildS2C 实现 game/client/guild.Forwarder：公会回包经 ForwardS2C 返回客户端
 func (h *Handler) ForwardGuildS2C(uid int64, msgID uint32, payload []byte) {
 	ou, ok := h.mgr.Get(uid)
 	if !ok || ou.Session == nil {
@@ -153,7 +153,7 @@ func (h *Handler) ForwardGuildS2C(uid int64, msgID uint32, payload []byte) {
 	ou.Session.Send(&pb.ForwardS2C{Uid: uid, MsgId: msgID, Payload: payload})
 }
 
-// NotifyGuild 实现 guildclient.Forwarder：推送命中在线角色后转发
+// NotifyGuild 实现 game/client/guild.Forwarder：推送命中在线角色后转发
 func (h *Handler) NotifyGuild(roleID int64, msgID uint32, payload []byte) {
 	uid, ok := h.mgr.FindOnlineByRole(roleID)
 	if !ok {

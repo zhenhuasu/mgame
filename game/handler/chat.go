@@ -11,7 +11,7 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-// ChatSender game→chat 发送接口（chatclient.Pool 实现；nil = 无聊天服务）
+// ChatSender game→chat 发送接口（client/chat.Pool 实现；nil = 无聊天服务）
 type ChatSender interface {
 	SendChat(t *pb.Transmit) bool
 	SyncGuild(roleID, oldGuildID, newGuildID int64) bool
@@ -68,7 +68,7 @@ func errAckChatRead(reason string) interface{} {
 	return &pb.ChatReadAck{Code: 1, Reason: reason}
 }
 
-// ForwardChatS2C 实现 chatclient.Forwarder：聊天回包经 ForwardS2C 返回客户端
+// ForwardChatS2C 实现 game/client/chat.Forwarder：聊天回包经 ForwardS2C 返回客户端
 func (h *Handler) ForwardChatS2C(uid int64, msgID uint32, payload []byte) {
 	ou, ok := h.mgr.Get(uid)
 	if !ok || ou.Session == nil {
@@ -78,7 +78,7 @@ func (h *Handler) ForwardChatS2C(uid int64, msgID uint32, payload []byte) {
 	ou.Session.Send(&pb.ForwardS2C{Uid: uid, MsgId: msgID, Payload: payload})
 }
 
-// PushChat 实现 chatclient.Forwarder：按目标下发 ChatNotify
+// PushChat 实现 game/client/chat.Forwarder：按目标下发 ChatNotify
 func (h *Handler) PushChat(all bool, roleIDs []int64, excludeRoleID int64, msg *pb.ChatMessage) {
 	ntf := &pb.ChatNotify{Message: msg}
 	if all {
@@ -125,7 +125,7 @@ func (h *Handler) ResyncChatGuild() {
 	}
 }
 
-// GuildMembershipChanged 实现 guildclient.Forwarder：公会成员变化 → 持久化角色 guild_id → 同步 chat 房间
+// GuildMembershipChanged 实现 game/client/guild.Forwarder：公会成员变化 → 持久化角色 guild_id → 同步 chat 房间
 func (h *Handler) GuildMembershipChanged(roleID, oldGuildID, newGuildID int64) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	online, err := h.mgr.UpdateRoleGuild(ctx, roleID, newGuildID)

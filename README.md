@@ -30,8 +30,10 @@ mgame/
 │   ├── repo/            # 仓储：Mongo 两集合 + Redis 读缓存装饰器 + 唯一索引
 │   ├── service/         # 业务：UserManager（在线/角色/进入游戏）、RoleIDGen（Redis INCR）
 │   ├── model/           # 领域结构（User / Role）
-│   ├── guildclient/     # game→guild 连接池、握手、GuildS2C/Notify 下行投递
-│   ├── rankclient/      # game→rank 连接池、握手、RankUpdate 上报、RankChangeNotify
+│   ├── client/          # 后端连接公共池（pool.go）+ 各服务子包
+│   │   ├── guild/       # game→guild 握手、GuildS2C/Notify 下行投递
+│   │   ├── rank/        # game→rank 握手、RankUpdate 上报、RankChangeNotify
+│   │   └── chat/        # game→chat 握手、ChatS2C/Push 下行投递
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
 ├── guild/               # 公会服：独立进程，game 连入，Mongo 唯一持久层
 │   ├── main.go          # 入口：配置 + net.Init + Mongo/Redis/仓储/管理器装配
@@ -170,7 +172,7 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 
 ## 公会服务
 
-1. **拓扑**：客户端公会消息仍走 `client → gate → game`（gate 零改动，默认转发未注册消息）；game 校验 `OnlineRole` 后组 `Transmit{uid,role_id,role_name,role_level,msg_id,payload}` 经 `guildclient` 发往 guild（guild 侧 svcproc 解包为最终协议）；guild 回 `GuildS2C` 经 game `ForwardS2C` 回客户端。
+1. **拓扑**：客户端公会消息仍走 `client → gate → game`（gate 零改动，默认转发未注册消息）；game 校验 `OnlineRole` 后组 `Transmit{uid,role_id,role_name,role_level,msg_id,payload}` 经 `game/client/guild` 发往 guild（guild 侧 svcproc 解包为最终协议）；guild 回 `GuildS2C` 经 game `ForwardS2C` 回客户端。
 2. **功能**：创建、直接加入（`join_mode=open|invite_only` 由会长开关控制）、邀请/查看邀请/接受或拒绝、退出、踢人、转让会长、任免副会长、改公告、公会列表/信息/成员列表、解散。会长不可退出/被踢；转让后旧会长降为普通成员。
 3. **权限**：会长=一切；副会长=邀请/改公告/踢普通成员；加入开关/任免/转让/解散仅会长。
 4. **容量**：先插 `guild_members`（`role_id` 唯一）再 `guilds.member_count<maxMembers` 条件 `$inc`，未命中回滚并回 `guild is full`——无事务下也能防超员。
@@ -190,7 +192,7 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 启用 `registry.endpoints` 后：
 
 - game 监听就绪后注册 `/mgame/services/game/<id>`，gate 注册 `/mgame/services/gate/<id>`，guild 注册 `/mgame/services/guild/<id>`，rank 注册 `/mgame/services/rank/<id>`
-- gate 通过 etcd watch 发现 game；game 发现 guild 与 rank；gate 也发现 rank；未启用时分别回退静态 `gameServers` / `guildServers` / `rankServers`
+- gate 通过 etcd watch 发现 game；game 发现 guild/rank/chat；gate 也发现 rank；未启用时分别回退静态 `gameServers` / `guildServers` / `rankServers` / `chatServers`
 - `SIGINT` / `SIGTERM` 优雅下线：注销自身键后再退出
 
 ```bash

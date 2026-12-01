@@ -16,7 +16,7 @@ import (
 
 var log = golog.New("game.handler")
 
-// GuildSender game→guild 发送接口（guildclient.Pool 实现；nil = 无公会服务）
+// GuildSender game→guild 发送接口（client/guild.Pool 实现；nil = 无公会服务）
 type GuildSender interface {
 	Send(t *pb.Transmit) bool
 }
