@@ -117,6 +117,35 @@ func TestGrantTaskRewardBatchesInventory(t *testing.T) {
 	}
 }
 
+func TestGrantGoodsByUID(t *testing.T) {
+	role := &model.Role{ID: 7, Account: "a"}
+	m, r := newItemTestManager(t, role, []ItemDef{{ID: 1001, Name: "exp"}})
+	rewards := []model.TaskReward{
+		{Type: model.GoodsItem, ID: 1001, Count: 2},
+		{Type: model.GoodsCurrency, ID: 1, Count: 30},
+	}
+	if err := m.GrantGoods(context.Background(), 1, rewards); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.role.Items) != 1 || r.role.Items[0].Count != 2 {
+		t.Fatalf("items=%+v", r.role.Items)
+	}
+	if len(r.role.Currencies) != 1 || r.role.Currencies[0].Count != 30 {
+		t.Fatalf("currencies=%+v", r.role.Currencies)
+	}
+	if err := m.GrantGoods(context.Background(), 2, rewards); err == nil {
+		t.Fatal("offline uid: expected error")
+	}
+	if err := m.GrantGoods(context.Background(), 1, []model.TaskReward{
+		{Type: model.GoodsItem, ID: 1001, Count: 0},
+	}); err == nil {
+		t.Fatal("zero count: expected error")
+	}
+	if len(r.role.Items) != 1 || r.role.Items[0].Count != 2 {
+		t.Fatalf("rollback items=%+v", r.role.Items)
+	}
+}
+
 func TestClaimTaskRewardGrantsInventory(t *testing.T) {
 	role := &model.Role{ID: 7, Account: "a", Level: 1}
 	m, r := newItemTestManager(t, role, []ItemDef{{ID: 1001, Name: "exp"}})

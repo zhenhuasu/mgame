@@ -1,0 +1,39 @@
+# 邮件服务配置
+listen: "127.0.0.1:8906"
+logLevel: debug
+
+# 内网共享密钥（RegisterMail HMAC）；空 = 不校验，仅联调
+mailSecret: "dev-mail-secret"
+
+# 实例标识与对外可达地址（注册到 etcd 用，空 = 自动生成 / 回退 listen）
+mailId: ""
+advertise: ""
+# 服务注册与发现（etcd）；endpoints 空 = 不注册
+registry:
+  endpoints: [] # 如 ["127.0.0.1:2379"]
+  prefix: ""    # 空 = /mgame
+  ttl: 10       # 租约秒数
+
+# MongoDB（mailboxes/mail_jobs 唯一持久层）；uri 空 = 启动失败
+mongo:
+  uri: "mongodb://127.0.0.1:27017"
+  database: "mgame"
+
+# Redis（全局邮件 ID、未读数、列表缓存）；addr 空 = 启动失败
+redis:
+  addr: "127.0.0.1:6379"
+  password: ""
+  db: 0
+
+# 邮件业务参数
+mail:
+  maxTitleLen: 100        # 标题最大字符数
+  maxContentLen: 2000     # 正文最大字符数
+  maxAttachments: 20      # 单封邮件最大附件数
+  defaultPageSize: 20     # 收件箱默认分页
+  maxPageSize: 100        # 收件箱最大分页
+  defaultExpireDays: 30   # 默认过期天数；0 = 不过期
+  batchSize: 200          # 全服分发每批角色数
+  batchIntervalMs: 50     # 全服分发批次间隔
+  cacheTTLSeconds: 30     # 收件箱列表/未读数缓存秒数；0 = 不缓存
+  rolesCollection: "roles" # 共享 game Mongo 的角色集合

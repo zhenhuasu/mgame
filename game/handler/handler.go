@@ -3,6 +3,8 @@
 package handler
 
 import (
+	"time"
+
 	"github.com/davyxu/cellnet"
 	"github.com/davyxu/golog"
 
@@ -25,6 +27,13 @@ type RankSender interface {
 	UpdateRole(uid int64, role *model.Role) bool
 }
 
+// MailSender game→mail 发送/领取接口（client/mail.Pool 实现；nil = 无邮件服务）
+type MailSender interface {
+	SendMail(t *pb.Transmit) bool
+	Claim(roleID, mailID int64, timeout time.Duration, cb func(*pb.MailClaimAttachmentAck, error)) bool
+	Unclaim(roleID, mailID int64, token string, timeout time.Duration, cb func(*pb.MailUnclaimAck, error)) bool
+}
+
 // Handler 消息处理单元：持有用户管理器与握手表（事件在单队列内串行，无需加锁）
 type Handler struct {
 	mgr    *service.UserManager
@@ -32,18 +41,20 @@ type Handler struct {
 	guild  GuildSender
 	rank   RankSender
 	chat   ChatSender
+	mail   MailSender
 
 	authed map[int64]bool // 已完成 RegisterGate 握手的 gate 会话
 }
 
 // New 创建处理单元
-func New(mgr *service.UserManager, gateSecret string, guild GuildSender, rank RankSender, chat ChatSender) *Handler {
+func New(mgr *service.UserManager, gateSecret string, guild GuildSender, rank RankSender, chat ChatSender, mail MailSender) *Handler {
 	return &Handler{
 		mgr:    mgr,
 		secret: gateSecret,
 		guild:  guild,
 		rank:   rank,
 		chat:   chat,
+		mail:   mail,
 		authed: make(map[int64]bool),
 	}
 }

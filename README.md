@@ -1,9 +1,9 @@
 # mgame
 
-Go 分布式游戏服务器骨架：**gate（网关）+ game（游戏服）+ guild（公会服）+ rank（排行榜服）四服务**，支持 etcd 服务注册发现、JWT 客户端鉴权、gate↔game / game↔guild / gate·game↔rank HMAC 内网握手。
+Go 分布式游戏服务器骨架：**gate（网关）+ game（游戏服）+ guild（公会服）+ rank（排行榜服）+ chat（聊天服）+ mail（邮件服）六服务**，支持 etcd 服务注册发现、JWT 客户端鉴权、gate↔game / game↔guild / gate·game↔rank / game↔chat·mail HMAC 内网握手。
 
 - 模块路径：`github.com/zhenhuasu/mgame`
-- 单 Go 模块，`go build ./...` 即可运行；**用户/角色持久化在 MongoDB（users/roles 两集合），公会持久化在同一库的 guilds/guild_members/guild_invites 三集合；排行榜用 Redis ZSET（不落 Mongo）；Redis 另做读缓存与全局 roleId/guildId 自增**，game/guild 依赖 Mongo+Redis，rank 只依赖 Redis
+- 单 Go 模块，`go build ./...` 即可运行；**用户/角色持久化在 MongoDB（users/roles 两集合），公会持久化在同一库的 guilds/guild_members/guild_invites 三集合，聊天消息/已读在 chat_messages/chat_reads，邮件在 mailboxes/mail_jobs；排行榜用 Redis ZSET（不落 Mongo）；Redis 另做读缓存与全局 roleId/guildId/chatSeq/mailId 自增**，game/guild/chat/mail 依赖 Mongo+Redis，rank 只依赖 Redis
 
 ## 目录结构
 
@@ -33,7 +33,8 @@ mgame/
 │   ├── client/          # 后端连接公共池（pool.go）+ 各服务子包
 │   │   ├── guild/       # game→guild 握手、GuildS2C/Notify 下行投递
 │   │   ├── rank/        # game→rank 握手、RankUpdate 上报、RankChangeNotify
-│   │   └── chat/        # game→chat 握手、ChatS2C/Push 下行投递
+│   │   ├── chat/        # game→chat 握手、ChatS2C/Push 下行投递
+│   │   └── mail/        # game→mail 握手、MailS2C/Push 下行投递、领取 RPC
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
 ├── guild/               # 公会服：独立进程，game 连入，Mongo 唯一持久层
 │   ├── main.go          # 入口：配置 + net.Init + Mongo/Redis/仓储/管理器装配
@@ -49,7 +50,21 @@ mgame/
 │   ├── service/         # RankManager（分页/校验/排名变化通知）
 │   ├── model/           # Board / Profile / Entry / UpdateMode
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
-├── client/              # 测试客户端（Ping / 登录 / 广播 / Hello / 公会 / 排行榜）
+├── chat/                # 聊天服：独立进程，世界/公会/私聊；Mongo 消息 + Redis 序号/房间
+│   ├── main.go          # 入口：配置 + net.Init + Mongo/Redis/仓储/管理器装配
+│   ├── handler/         # RegisterChat 握手、聊天协议、ChatPush 广播
+│   ├── repo/            # chat_messages / chat_reads + Redis seq/room/role_guild
+│   ├── service/         # ChatManager（频道/私聊/长度/历史已读）
+│   ├── model/           # Channel / Message / 输入输出
+│   └── network/         # 传输装配（cellnet Listen + 自注册）
+├── mail/                # 邮件服：独立进程，收件箱/全服分发/附件领取；Mongo + Redis
+│   ├── main.go          # 入口：配置 + net.Init + Mongo/Redis/仓储/管理器/分发 worker
+│   ├── handler/         # RegisterMail 握手、列表/详情/已读、领取/补偿 RPC、MailPush
+│   ├── repo/            # mailboxes / mail_jobs + Redis mailId/未读/列表缓存
+│   ├── service/         # MailManager（校验/发送/分发/领取/补偿）
+│   ├── model/           # Mail / Attachment / Job / 输入输出
+│   └── network/         # 传输装配（cellnet Listen + 自注册）
+├── client/              # 测试客户端（Ping / 登录 / 广播 / Hello / 公会 / 排行榜 / 任务 / 道具 / 聊天 / 邮件）
 ├── proto/               # protobuf（gate.proto 客户端协议 + inner.proto 内网协议）
 ├── config/              # 配置加载与各服务 yaml
 └── AGENTS.md            # 项目约定与实现细节
@@ -57,7 +72,7 @@ mgame/
 
 ## 快速开始
 
-需要 Go 1.26+、本机 MongoDB（27017）与 Redis（6379）；game/guild 依赖两者，rank 只依赖 Redis，缺失时对应服务启动失败。
+需要 Go 1.26+、本机 MongoDB（27017）与 Redis（6379）；game/guild/chat/mail 依赖两者，rank 只依赖 Redis，缺失时对应服务启动失败。
 
 ```bash
 go build ./...
@@ -68,6 +83,12 @@ go run ./rank -config config/rank.yaml
 
 # 1. 起公会服（默认 127.0.0.1:8903；可选，game 启动后连它）
 go run ./guild -config config/guild.yaml
+
+# 1.1 起聊天服（默认 127.0.0.1:8905；可选，需 Mongo + Redis）
+go run ./chat -config config/chat.yaml
+
+# 1.2 起邮件服（默认 127.0.0.1:8906；可选，需 Mongo + Redis）
+go run ./mail -config config/mail.yaml
 
 # 2. 起游戏服（默认 127.0.0.1:8901；需本机 MongoDB + Redis）
 go run ./game -config config/game.yaml
@@ -99,6 +120,13 @@ go run ./client -account b -uid 1002 -token t -guild disband
 go run ./client -account a -uid 1001 -token t -flow enter -role 3 -rank list -rank-board power -rank-limit 10
 go run ./client -account a -uid 1001 -token t -rank list -rank-board level -rank-offset 0 -rank-limit 20
 
+# 聊天 / 邮件（角色须先 EnterGame；邮件发送仅内部 API，客户端只读/领）
+go run ./client -account a -uid 1001 -token t -chat world -chat-content hi
+go run ./client -account a -uid 1001 -token t -chat history -chat-channel world -chat-limit 20
+go run ./client -account a -uid 1001 -token t -mail list -mail-limit 20
+go run ./client -account a -uid 1001 -token t -mail detail -mail-id 1
+go run ./client -account a -uid 1001 -token t -mail claim -mail-id 1
+
 mongosh mgame --quiet --eval 'db.roles.find().toArray()'               # 角色集合
 mongosh mgame --quiet --eval 'db.guilds.find().toArray()'              # 公会
 mongosh mgame --quiet --eval 'db.guild_members.find().toArray()'       # 公会成员
@@ -109,9 +137,14 @@ redis-cli get mgame:role:id                                            # 全局�
 redis-cli ZREVRANGE mgame:rank:power 0 9 WITHSCORES                     # 战力榜
 redis-cli ZREVRANGE mgame:rank:level 0 9 WITHSCORES                     # 等级榜
 redis-cli HGETALL mgame:rank:profile                                    # 榜单展示信息
+mongosh mgame --quiet --eval 'db.chat_messages.find().toArray()'       # 聊天消息
+redis-cli get mgame:chat:seq                                           # 聊天全局消息序号
+mongosh mgame --quiet --eval 'db.mailboxes.find().toArray()'           # 收件箱
+mongosh mgame --quiet --eval 'db.mail_jobs.find().toArray()'           # 全服分发任务
+redis-cli get mgame:mail:seq                                           # 全局邮件 ID
 ```
 
-> 构建二进制请输出到 `bin/`（`go build -o bin/ ./gate ./game ./guild ./rank`），`/bin/` 已被 gitignore。
+> 构建二进制请输出到 `bin/`（`go build -o bin/ ./gate ./game ./guild ./rank ./chat ./mail`），`/bin/` 已被 gitignore。
 
 ## 配置
 
@@ -129,6 +162,13 @@ redis-cli HGETALL mgame:rank:profile                                    # 榜单
 | `guild.nameMaxLen` / `noticeMaxLen` | 公会名/公告最大长度，默认 24/200 |
 | `rankServers` | gate/game 连接的 rank 地址列表（未启用注册中心时用），空 = 无排行榜功能 |
 | `rankSecret` | gate/game↔rank 内网 HMAC 共享密钥，空 = 不校验（仅联调） |
+| `chatServers` | game 连接的 chat 地址列表，空 = 无聊天功能 |
+| `chatSecret` | game↔chat 内网 HMAC 共享密钥，空 = 不校验（仅联调） |
+| `chat.maxContentLen` / `retentionDays` | 聊天内容最大长度 / 消息保留天数，默认 500 / 30 |
+| `mailServers` | game 连接的 mail 地址列表，空 = 无邮件功能 |
+| `mailSecret` | game↔mail 内网 HMAC 共享密钥，空 = 不校验（仅联调） |
+| `mail.defaultExpireDays` / `batchSize` | 邮件默认过期天数 / 全服分发每批角色数，默认 30 / 200 |
+| `mail.rolesCollection` | 全服收件人读取的共享角色集合，默认 `roles` |
 | `role.expBase` / `role.powerPerLevel` | 升级所需经验基数、每级战力增量，默认 100/100 |
 | `role.maxLevel` | 角色最高等级，默认 100 |
 | `rank.defaultLimit` / `rank.maxLimit` | rank 查询默认/最大条数，默认 20/100 |
@@ -167,8 +207,12 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 | `guilds` | `guild_id`、`name` | `guild_id` `name` `leader_role_id` `notice` `level` `join_mode` `member_count` `created_at` `updated_at` |
 | `guild_members` | `role_id`、`(guild_id,role_id)` | `guild_id` `role_id` `role_name` `role_level` `position` `joined_at` |
 | `guild_invites` | `(guild_id,role_id)` | `guild_id` `role_id` `invited_by` `invited_by_name` `created_at` |
+| `chat_messages` | `seq`、`(channel,guild_id,seq)`、`(channel,conv_id,seq)` | `seq` `channel` `guild_id` `conv_id` `from_role_id` `content` `created_at`（TTL 默认 30 天） |
+| `chat_reads` | `(role_id,channel,channel_id)` | `role_id` `channel` `channel_id` `seq`（只进不退） |
+| `mailboxes` | `(role_id,mail_id)` | `mail_id` `role_id` `type` `title` `content` `attachments` `read` `claimed` `claim_token` `expire_at`（TTL） |
+| `mail_jobs` | `_id=mail-<mailId>` | `mail_id` `status` `last_role_id` `recipients` `created_at` `updated_at` |
 
-`users` 不存角色列表：登录时按 `roles.account` 反查派生内存 `RoleIDs`；`OnlineRole` 仅进程内存。公会侧 `guild_members.role_id` 唯一 = 一角色一公会，成员与公会计数分离（`member_count` 由条件 `$inc` 维护）。Redis 键：`mgame:user:<account>`（读缓存）、`mgame:role:id`（角色 ID 自增）、`mgame:guild:id`（公会 ID 自增）、`mgame:rank:<board>`（排行榜 ZSET）、`mgame:rank:profile`（角色展示信息 Hash）。
+`users` 不存角色列表：登录时按 `roles.account` 反查派生内存 `RoleIDs`；`OnlineRole` 仅进程内存。公会侧 `guild_members.role_id` 唯一 = 一角色一公会，成员与公会计数分离（`member_count` 由条件 `$inc` 维护）。Redis 键：`mgame:user:<account>`（读缓存）、`mgame:role:id`（角色 ID 自增）、`mgame:guild:id`（公会 ID 自增）、`mgame:rank:<board>`（排行榜 ZSET）、`mgame:rank:profile`（角色展示信息 Hash）、`mgame:chat:seq` / `mgame:chat:role_guild` / `mgame:chat:room:guild:<id>`（聊天序号/归属/房间）、`mgame:mail:seq` / `mgame:mail:unread:*` / `mgame:mail:list:*` / `mgame:mail:ver:*`（邮件序号/未读/列表缓存）。
 
 ## 公会服务
 
@@ -187,12 +231,28 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 4. **成长**：升到下一级需 `expBase*当前等级` 经验；每次升级 `power += powerPerLevel`；`maxLevel` 封顶后经验清零。角色新增 `avatar/exp/power`，经验增加与头像设置目前仅服务端内部接口，不暴露客户端协议。
 5. **失败语义**：rank 不可用不影响 game/gate 启动；上报失败仅日志，客户端查询快速失败。rank 只依赖 Redis，自身 Redis 不可用 fail-fast。
 
+## 聊天服务
+
+1. **拓扑**：game 用 `tcp.Connector` 连 chat（默认 8905），`RegisterChat` HMAC 握手后只向已握手连接发送；客户端消息仍走 `client → gate → game`，game 组 `Transmit` 发 chat，回包 `ChatS2C` 经 game `ForwardS2C` 回客户端。
+2. **频道**：世界=全服；联盟=按 `guild_id` 房间；私聊 `conv_id=min:max` 且仅接收方可见。世界广播排除发送者。
+3. **存储**：消息在 `chat_messages`，`created_at` TTL 默认 30 天；已读索引 `chat_reads` 每 `(role_id,channel,channel_id)` 只保存最大 seq（`$max`）。Redis 存 `mgame:chat:seq`、`mgame:chat:role_guild`、`mgame:chat:room:guild:<id>`。
+4. **公会同步**：guild 成员变化经 game `ChatGuildSync` 同步房间；EnterGame/chat 重连会补同步在线角色公会房间。
+5. **失败语义**：chat 不可用不致命，聊天请求本地回 `chat unavailable`；chat 自身 Mongo/Redis 不可用 fail-fast。
+
+## 邮件服务
+
+1. **拓扑**：game 用 `tcp.Connector` 连 mail（默认 8906），`RegisterMail` HMAC 握手；列表/详情/已读经 `Transmit` 转发，附件领取由 game 调 mail RPC；新邮件通过 `MailPush` 广播给 game，按在线角色下发 `MailNotify`。**客户端不发邮件，发送仅内部 `MailSendReq`**。
+2. **发送**：定向 `role_ids` 同步写收件箱并推送；`all=true` 只创建 `mail_jobs`，后台按共享 `roles.role_id` 升序分批写入、断点续传、幂等去重并限速。
+3. **领取**：mail 原子标记 `claimed=true/read=true` 并返回 `claim_token` + 附件；game `GrantGoods` 一次持久化发放道具/货币，失败按 token `Unclaim` 回滚；重复领取不重复发放。**V1 不限制背包容量**。
+4. **过期**：`expire_at` Mongo TTL + 查询过滤，不跑独立 cron；缓存为版本化列表/未读数，写后失效。
+5. **失败语义**：mail 不可用不致命，game 邮件请求本地回 `mail unavailable`；mail 自身 Mongo/Redis 不可用 fail-fast。
+
 ## 服务注册与发现
 
 启用 `registry.endpoints` 后：
 
-- game 监听就绪后注册 `/mgame/services/game/<id>`，gate 注册 `/mgame/services/gate/<id>`，guild 注册 `/mgame/services/guild/<id>`，rank 注册 `/mgame/services/rank/<id>`
-- gate 通过 etcd watch 发现 game；game 发现 guild/rank/chat；gate 也发现 rank；未启用时分别回退静态 `gameServers` / `guildServers` / `rankServers` / `chatServers`
+- game 监听就绪后注册 `/mgame/services/game/<id>`，gate 注册 `/mgame/services/gate/<id>`，guild/rank/chat/mail 分别注册 `guild`/`rank`/`chat`/`mail`
+- gate 通过 etcd watch 发现 game；game 发现 guild/rank/chat/mail；gate 也发现 rank；未启用时分别回退静态 `gameServers` / `guildServers` / `rankServers` / `chatServers` / `mailServers`
 - `SIGINT` / `SIGTERM` 优雅下线：注销自身键后再退出
 
 ```bash
@@ -203,7 +263,7 @@ etcdctl get --prefix /mgame/services/            # 查看注册结果
 
 1. **客户端 → gate**：`auth.mode=dev` 时 token 为占位；`jwt` 时本地 HS256 验签，`uid` / `account` 以 token 为准。未登录消息一律拒绝。
 2. **gate → game**：`RegisterGate` 携带 `gate_id|ts|nonce` 的 HMAC-SHA256 签名（30s 时间窗），game 校验后才接受该会话的业务消息。
-3. **game → guild / gate·game → rank**：`RegisterGame`/`RegisterRank` 携带 `client_id|ts|nonce` HMAC（`guildSecret`/`rankSecret`），对端校验后才接受请求。均复用 `core/auth.SignPeer`/`VerifyPeer`。
+3. **game → guild/chat/mail / gate·game → rank**：`RegisterGame`/`RegisterChat`/`RegisterMail`/`RegisterRank` 携带 `client_id|ts|nonce` HMAC（`guildSecret`/`chatSecret`/`mailSecret`/`rankSecret`），对端校验后才接受请求。均复用 `core/auth.SignPeer`/`VerifyPeer`。
 4. JWT 测试需在客户端传 `-jwt-secret`，与 `auth.jwtSecret` 一致。
 
 ## 开发约定

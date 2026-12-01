@@ -14,6 +14,7 @@ import (
 	"github.com/zhenhuasu/mgame/core/registry"
 	"github.com/zhenhuasu/mgame/game/client/chat"
 	"github.com/zhenhuasu/mgame/game/client/guild"
+	mailclient "github.com/zhenhuasu/mgame/game/client/mail"
 	"github.com/zhenhuasu/mgame/game/client/rank"
 	"github.com/zhenhuasu/mgame/game/handler"
 	"github.com/zhenhuasu/mgame/game/model"
@@ -150,16 +151,25 @@ func main() {
 	chat.SetSecret(cfg.ChatSecret)
 	cpool := chat.New(cfg.GameID, cdis)
 
-	h := handler.New(mgr, cfg.GateSecret, gpool, rpool, cpool)
+	var mdis discover.Discovery = discover.Static(cfg.MailServers)
+	if reg := net.Registry(); reg != nil {
+		mdis = discover.NewRegistry(reg, registry.ServiceMail, mdis)
+	}
+	mailclient.SetSecret(cfg.MailSecret)
+	mpool := mailclient.New(cfg.GameID, mdis)
+
+	h := handler.New(mgr, cfg.GateSecret, gpool, rpool, cpool, mpool)
 	mgr.SetProgressNotifier(h)
 	mgr.SetTaskNotifier(h)
 	gpool.SetForwarder(h)
 	rpool.SetForwarder(h)
 	cpool.SetForwarder(h)
 	cpool.SetResync(h.ResyncChatGuild)
+	mpool.SetForwarder(h)
 	gpool.Start(ctx)
 	rpool.Start(ctx)
 	cpool.Start(ctx)
+	mpool.Start(ctx)
 
 	// 监听 gate 连入（内部阻塞在事件循环，ctx 取消后返回）
 	if err := network.Listen(ctx, cfg, h); err != nil {

@@ -70,6 +70,11 @@ func main() {
 	chatAfter := flag.Int64("chat-after", 0, "历史起点 seq，>0 取之后；0=最近")
 	chatLimit := flag.Int("chat-limit", 20, "历史条数")
 	chatSeq := flag.Int64("chat-seq", 0, "已读推进到的 seq")
+	mailOp := flag.String("mail", "", "邮件操作: list|detail|read|claim")
+	mailID := flag.Int64("mail-id", 0, "邮件 id（detail/read/claim 用）")
+	mailOffset := flag.Int("mail-offset", 0, "邮件列表偏移")
+	mailLimit := flag.Int("mail-limit", 20, "邮件列表条数")
+	mailUnread := flag.Bool("mail-unread", false, "邮件列表只看未读")
 	flag.Parse()
 
 	queue := cellnet.NewEventQueue()
@@ -173,6 +178,21 @@ func main() {
 					m.Seq, m.Channel, m.GuildId, m.FromRoleId, m.FromName, m.ToRoleId, m.Content)
 			}
 			events <- evt{"chatnotify", msg}
+
+		case *pb.MailListAck:
+			events <- evt{"maillistack", msg}
+		case *pb.MailDetailAck:
+			events <- evt{"maildetailack", msg}
+		case *pb.MailReadAck:
+			events <- evt{"mailreadack", msg}
+		case *pb.ClaimMailAck:
+			events <- evt{"claimmailack", msg}
+		case *pb.MailNotify:
+			if m := msg.Mail; m != nil {
+				log.Infof("MailNotify id=%d type=%d title=%q attachments=%d",
+					m.MailId, m.Type, m.Title, len(m.Attachments))
+			}
+			events <- evt{"mailnotify", msg}
 
 		case *pb.GuildInviteNtf:
 			log.Infof("GuildInviteNtf guild=%d %q by=%d(%q)", msg.GuildId, msg.GuildName, msg.InvitedBy, msg.InvitedByName)
@@ -339,6 +359,14 @@ func main() {
 		runChat(conn, chatOpts{
 			op: *chatOp, content: *chatContent, to: *chatTo,
 			channel: *chatChannel, after: *chatAfter, limit: int32(*chatLimit), seq: *chatSeq,
+		}, waitFor, exit)
+	}
+
+	// 3.595 邮件操作（进入游戏后）
+	if *mailOp != "" {
+		runMail(conn, mailOpts{
+			op: *mailOp, mailID: *mailID, offset: int32(*mailOffset),
+			limit: int32(*mailLimit), onlyUnread: *mailUnread,
 		}, waitFor, exit)
 	}
 

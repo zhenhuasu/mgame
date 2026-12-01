@@ -190,3 +190,78 @@ message GuildMembershipNotify {
   int64 old_guild_id = 2;
   int64 new_guild_id = 3;
 }
+
+// ---------- game↔mail 内网协议（tcp.ltv） ----------
+
+// 握手：发送方连上 mail 后先发
+// hmac = base64(HMAC-SHA256(mailSecret, client_id|ts|nonce))，mailSecret 为空时留空
+message RegisterMail {
+  string client_id = 1;
+  int64  ts        = 2;
+  string nonce     = 3;
+  string hmac      = 4;
+}
+
+message RegisterMailAck {
+  int32 code = 1;
+}
+
+// 邮件回包（mail → game → ForwardS2C → gate → client）
+message MailS2C {
+  int64  uid     = 1;
+  uint32 msg_id  = 2;
+  bytes  payload = 3;
+}
+
+// 新邮件推送（mail → 所有已握手 game）：game 按 role_ids 命中在线角色后下发 MailNotify
+message MailPush {
+  repeated int64 role_ids = 1;
+  MailInfo       mail     = 2;
+}
+
+// 统一发送入口（系统/活动/GM/未来玩家互发均经此）
+// role_ids 非空 = 定向发送；all=true = 全服异步分发
+message MailSendReq {
+  MailType       type          = 1;
+  string         title         = 2;
+  string         content       = 3;
+  string         sender_name   = 4;
+  int64          sender_role_id = 5;
+  repeated MailAttachment attachments = 6;
+  int64          expire_at     = 7; // Unix 秒；0=按服务默认过期
+  repeated int64 role_ids      = 8;
+  bool           all           = 9;
+}
+message MailSendAck {
+  int32  code       = 1;
+  string reason     = 2;
+  int64  mail_id    = 3;
+  bool   queued     = 4; // true=全服异步分发
+  int32  recipients = 5; // 定向发送实际写入数
+}
+
+// 原子领取附件：成功返回附件与 claim_token；重复领取 already_claimed=true
+message MailClaimAttachmentReq {
+  int64 role_id = 1;
+  int64 mail_id = 2;
+}
+message MailClaimAttachmentAck {
+  int32  code            = 1;
+  string reason          = 2;
+  repeated MailAttachment attachments = 3;
+  string claim_token     = 4;
+  bool   already_claimed = 5;
+  int64  unread          = 6;
+  MailInfo mail          = 7;
+}
+
+// 附件发放失败补偿：仅匹配同一 claim_token 时恢复未领取
+message MailUnclaimReq {
+  int64  role_id     = 1;
+  int64  mail_id     = 2;
+  string claim_token = 3;
+}
+message MailUnclaimAck {
+  int32  code   = 1;
+  string reason = 2;
+}

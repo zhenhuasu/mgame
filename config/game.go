@@ -37,6 +37,10 @@ type Game struct {
 	ChatServers []string `yaml:"chatServers"`
 	// game↔chat 共享密钥（RegisterChat HMAC；空 = 不校验，仅联调）
 	ChatSecret string `yaml:"chatSecret"`
+	// mail 服务地址列表（未启用注册中心时静态连接；空 = 无邮件服务）
+	MailServers []string `yaml:"mailServers"`
+	// game↔mail 共享密钥（RegisterMail HMAC；空 = 不校验，仅联调）
+	MailSecret string `yaml:"mailSecret"`
 	// 角色成长参数
 	Role RoleData `yaml:"role"`
 	// 任务定义（V1 条件：level）

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/davyxu/cellnet"
+	"github.com/davyxu/cellnet/rpc"
 	"github.com/davyxu/golog"
 
 	"github.com/zhenhuasu/mgame/core/discover"
@@ -238,6 +239,18 @@ func (p *Pool) Send(msg interface{}) bool {
 		return false
 	}
 	ses.Send(msg)
+	return true
+}
+
+// Call 选择就绪连接发起 cellnet RPC；无可用连接返回 false。
+func (p *Pool) Call(req interface{}, timeout time.Duration, cb func(interface{})) bool {
+	p.mu.Lock()
+	ses, ok := p.pickLocked()
+	p.mu.Unlock()
+	if !ok {
+		return false
+	}
+	rpc.Call(ses, req, timeout, cb)
 	return true
 }
 

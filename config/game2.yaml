@@ -43,6 +43,10 @@ rankSecret: "dev-rank-secret"
 chatServers: ["127.0.0.1:8905"]
 chatSecret: "dev-chat-secret"
 
+# mail 服务（收件箱/附件领取）；未启用注册中心时静态连接
+mailServers: ["127.0.0.1:8906"]
+mailSecret: "dev-mail-secret"
+
 # 角色成长：升到下一级需 expBase*当前等级经验，每次升级战力 +powerPerLevel
 role:
   expBase: 100

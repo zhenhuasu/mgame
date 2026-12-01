@@ -1535,6 +1535,678 @@ func (m *GuildMembershipNotify) GetNewGuildId() int64 {
 	return 0
 }
 
+// 握手：发送方连上 mail 后先发
+// hmac = base64(HMAC-SHA256(mailSecret, client_id|ts|nonce))，mailSecret 为空时留空
+type RegisterMail struct {
+	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	Ts       int64  `protobuf:"varint,2,opt,name=ts,proto3" json:"ts,omitempty"`
+	Nonce    string `protobuf:"bytes,3,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	Hmac     string `protobuf:"bytes,4,opt,name=hmac,proto3" json:"hmac,omitempty"`
+}
+
+func (m *RegisterMail) Reset()         { *m = RegisterMail{} }
+func (m *RegisterMail) String() string { return proto.CompactTextString(m) }
+func (*RegisterMail) ProtoMessage()    {}
+func (*RegisterMail) Descriptor() ([]byte, []int) {
+	return fileDescriptor_9778376c45113e49, []int{24}
+}
+func (m *RegisterMail) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *RegisterMail) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_RegisterMail.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *RegisterMail) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_RegisterMail.Merge(m, src)
+}
+func (m *RegisterMail) XXX_Size() int {
+	return m.Size()
+}
+func (m *RegisterMail) XXX_DiscardUnknown() {
+	xxx_messageInfo_RegisterMail.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_RegisterMail proto.InternalMessageInfo
+
+func (m *RegisterMail) GetClientId() string {
+	if m != nil {
+		return m.ClientId
+	}
+	return ""
+}
+
+func (m *RegisterMail) GetTs() int64 {
+	if m != nil {
+		return m.Ts
+	}
+	return 0
+}
+
+func (m *RegisterMail) GetNonce() string {
+	if m != nil {
+		return m.Nonce
+	}
+	return ""
+}
+
+func (m *RegisterMail) GetHmac() string {
+	if m != nil {
+		return m.Hmac
+	}
+	return ""
+}
+
+type RegisterMailAck struct {
+	Code int32 `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+}
+
+func (m *RegisterMailAck) Reset()         { *m = RegisterMailAck{} }
+func (m *RegisterMailAck) String() string { return proto.CompactTextString(m) }
+func (*RegisterMailAck) ProtoMessage()    {}
+func (*RegisterMailAck) Descriptor() ([]byte, []int) {
+	return fileDescriptor_9778376c45113e49, []int{25}
+}
+func (m *RegisterMailAck) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *RegisterMailAck) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_RegisterMailAck.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *RegisterMailAck) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_RegisterMailAck.Merge(m, src)
+}
+func (m *RegisterMailAck) XXX_Size() int {
+	return m.Size()
+}
+func (m *RegisterMailAck) XXX_DiscardUnknown() {
+	xxx_messageInfo_RegisterMailAck.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_RegisterMailAck proto.InternalMessageInfo
+
+func (m *RegisterMailAck) GetCode() int32 {
+	if m != nil {
+		return m.Code
+	}
+	return 0
+}
+
+// 邮件回包（mail → game → ForwardS2C → gate → client）
+type MailS2C struct {
+	Uid     int64  `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	MsgId   uint32 `protobuf:"varint,2,opt,name=msg_id,json=msgId,proto3" json:"msg_id,omitempty"`
+	Payload []byte `protobuf:"bytes,3,opt,name=payload,proto3" json:"payload,omitempty"`
+}
+
+func (m *MailS2C) Reset()         { *m = MailS2C{} }
+func (m *MailS2C) String() string { return proto.CompactTextString(m) }
+func (*MailS2C) ProtoMessage()    {}
+func (*MailS2C) Descriptor() ([]byte, []int) {
+	return fileDescriptor_9778376c45113e49, []int{26}
+}
+func (m *MailS2C) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MailS2C) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MailS2C.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MailS2C) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MailS2C.Merge(m, src)
+}
+func (m *MailS2C) XXX_Size() int {
+	return m.Size()
+}
+func (m *MailS2C) XXX_DiscardUnknown() {
+	xxx_messageInfo_MailS2C.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MailS2C proto.InternalMessageInfo
+
+func (m *MailS2C) GetUid() int64 {
+	if m != nil {
+		return m.Uid
+	}
+	return 0
+}
+
+func (m *MailS2C) GetMsgId() uint32 {
+	if m != nil {
+		return m.MsgId
+	}
+	return 0
+}
+
+func (m *MailS2C) GetPayload() []byte {
+	if m != nil {
+		return m.Payload
+	}
+	return nil
+}
+
+// 新邮件推送（mail → 所有已握手 game）：game 按 role_ids 命中在线角色后下发 MailNotify
+type MailPush struct {
+	RoleIds []int64   `protobuf:"varint,1,rep,packed,name=role_ids,json=roleIds,proto3" json:"role_ids,omitempty"`
+	Mail    *MailInfo `protobuf:"bytes,2,opt,name=mail,proto3" json:"mail,omitempty"`
+}
+
+func (m *MailPush) Reset()         { *m = MailPush{} }
+func (m *MailPush) String() string { return proto.CompactTextString(m) }
+func (*MailPush) ProtoMessage()    {}
+func (*MailPush) Descriptor() ([]byte, []int) {
+	return fileDescriptor_9778376c45113e49, []int{27}
+}
+func (m *MailPush) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MailPush) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MailPush.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MailPush) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MailPush.Merge(m, src)
+}
+func (m *MailPush) XXX_Size() int {
+	return m.Size()
+}
+func (m *MailPush) XXX_DiscardUnknown() {
+	xxx_messageInfo_MailPush.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MailPush proto.InternalMessageInfo
+
+func (m *MailPush) GetRoleIds() []int64 {
+	if m != nil {
+		return m.RoleIds
+	}
+	return nil
+}
+
+func (m *MailPush) GetMail() *MailInfo {
+	if m != nil {
+		return m.Mail
+	}
+	return nil
+}
+
+// 统一发送入口（系统/活动/GM/未来玩家互发均经此）
+// role_ids 非空 = 定向发送；all=true = 全服异步分发
+type MailSendReq struct {
+	Type         MailType          `protobuf:"varint,1,opt,name=type,proto3,enum=gate.MailType" json:"type,omitempty"`
+	Title        string            `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Content      string            `protobuf:"bytes,3,opt,name=content,proto3" json:"content,omitempty"`
+	SenderName   string            `protobuf:"bytes,4,opt,name=sender_name,json=senderName,proto3" json:"sender_name,omitempty"`
+	SenderRoleId int64             `protobuf:"varint,5,opt,name=sender_role_id,json=senderRoleId,proto3" json:"sender_role_id,omitempty"`
+	Attachments  []*MailAttachment `protobuf:"bytes,6,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	ExpireAt     int64             `protobuf:"varint,7,opt,name=expire_at,json=expireAt,proto3" json:"expire_at,omitempty"`
+	RoleIds      []int64           `protobuf:"varint,8,rep,packed,name=role_ids,json=roleIds,proto3" json:"role_ids,omitempty"`
+	All          bool              `protobuf:"varint,9,opt,name=all,proto3" json:"all,omitempty"`
+}
+
+func (m *MailSendReq) Reset()         { *m = MailSendReq{} }
+func (m *MailSendReq) String() string { return proto.CompactTextString(m) }
+func (*MailSendReq) ProtoMessage()    {}
+func (*MailSendReq) Descriptor() ([]byte, []int) {
+	return fileDescriptor_9778376c45113e49, []int{28}
+}
+func (m *MailSendReq) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MailSendReq) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MailSendReq.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MailSendReq) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MailSendReq.Merge(m, src)
+}
+func (m *MailSendReq) XXX_Size() int {
+	return m.Size()
+}
+func (m *MailSendReq) XXX_DiscardUnknown() {
+	xxx_messageInfo_MailSendReq.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MailSendReq proto.InternalMessageInfo
+
+func (m *MailSendReq) GetType() MailType {
+	if m != nil {
+		return m.Type
+	}
+	return MailType_MAIL_TYPE_SYSTEM
+}
+
+func (m *MailSendReq) GetTitle() string {
+	if m != nil {
+		return m.Title
+	}
+	return ""
+}
+
+func (m *MailSendReq) GetContent() string {
+	if m != nil {
+		return m.Content
+	}
+	return ""
+}
+
+func (m *MailSendReq) GetSenderName() string {
+	if m != nil {
+		return m.SenderName
+	}
+	return ""
+}
+
+func (m *MailSendReq) GetSenderRoleId() int64 {
+	if m != nil {
+		return m.SenderRoleId
+	}
+	return 0
+}
+
+func (m *MailSendReq) GetAttachments() []*MailAttachment {
+	if m != nil {
+		return m.Attachments
+	}
+	return nil
+}
+
+func (m *MailSendReq) GetExpireAt() int64 {
+	if m != nil {
+		return m.ExpireAt
+	}
+	return 0
+}
+
+func (m *MailSendReq) GetRoleIds() []int64 {
+	if m != nil {
+		return m.RoleIds
+	}
+	return nil
+}
+
+func (m *MailSendReq) GetAll() bool {
+	if m != nil {
+		return m.All
+	}
+	return false
+}
+
+type MailSendAck struct {
+	Code       int32  `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	Reason     string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	MailId     int64  `protobuf:"varint,3,opt,name=mail_id,json=mailId,proto3" json:"mail_id,omitempty"`
+	Queued     bool   `protobuf:"varint,4,opt,name=queued,proto3" json:"queued,omitempty"`
+	Recipients int32  `protobuf:"varint,5,opt,name=recipients,proto3" json:"recipients,omitempty"`
+}
+
+func (m *MailSendAck) Reset()         { *m = MailSendAck{} }
+func (m *MailSendAck) String() string { return proto.CompactTextString(m) }
+func (*MailSendAck) ProtoMessage()    {}
+func (*MailSendAck) Descriptor() ([]byte, []int) {
+	return fileDescriptor_9778376c45113e49, []int{29}
+}
+func (m *MailSendAck) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MailSendAck) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MailSendAck.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MailSendAck) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MailSendAck.Merge(m, src)
+}
+func (m *MailSendAck) XXX_Size() int {
+	return m.Size()
+}
+func (m *MailSendAck) XXX_DiscardUnknown() {
+	xxx_messageInfo_MailSendAck.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MailSendAck proto.InternalMessageInfo
+
+func (m *MailSendAck) GetCode() int32 {
+	if m != nil {
+		return m.Code
+	}
+	return 0
+}
+
+func (m *MailSendAck) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MailSendAck) GetMailId() int64 {
+	if m != nil {
+		return m.MailId
+	}
+	return 0
+}
+
+func (m *MailSendAck) GetQueued() bool {
+	if m != nil {
+		return m.Queued
+	}
+	return false
+}
+
+func (m *MailSendAck) GetRecipients() int32 {
+	if m != nil {
+		return m.Recipients
+	}
+	return 0
+}
+
+// 原子领取附件：成功返回附件与 claim_token；重复领取 already_claimed=true
+type MailClaimAttachmentReq struct {
+	RoleId int64 `protobuf:"varint,1,opt,name=role_id,json=roleId,proto3" json:"role_id,omitempty"`
+	MailId int64 `protobuf:"varint,2,opt,name=mail_id,json=mailId,proto3" json:"mail_id,omitempty"`
+}
+
+func (m *MailClaimAttachmentReq) Reset()         { *m = MailClaimAttachmentReq{} }
+func (m *MailClaimAttachmentReq) String() string { return proto.CompactTextString(m) }
+func (*MailClaimAttachmentReq) ProtoMessage()    {}
+func (*MailClaimAttachmentReq) Descriptor() ([]byte, []int) {
+	return fileDescriptor_9778376c45113e49, []int{30}
+}
+func (m *MailClaimAttachmentReq) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MailClaimAttachmentReq) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MailClaimAttachmentReq.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MailClaimAttachmentReq) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MailClaimAttachmentReq.Merge(m, src)
+}
+func (m *MailClaimAttachmentReq) XXX_Size() int {
+	return m.Size()
+}
+func (m *MailClaimAttachmentReq) XXX_DiscardUnknown() {
+	xxx_messageInfo_MailClaimAttachmentReq.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MailClaimAttachmentReq proto.InternalMessageInfo
+
+func (m *MailClaimAttachmentReq) GetRoleId() int64 {
+	if m != nil {
+		return m.RoleId
+	}
+	return 0
+}
+
+func (m *MailClaimAttachmentReq) GetMailId() int64 {
+	if m != nil {
+		return m.MailId
+	}
+	return 0
+}
+
+type MailClaimAttachmentAck struct {
+	Code           int32             `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	Reason         string            `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	Attachments    []*MailAttachment `protobuf:"bytes,3,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	ClaimToken     string            `protobuf:"bytes,4,opt,name=claim_token,json=claimToken,proto3" json:"claim_token,omitempty"`
+	AlreadyClaimed bool              `protobuf:"varint,5,opt,name=already_claimed,json=alreadyClaimed,proto3" json:"already_claimed,omitempty"`
+	Unread         int64             `protobuf:"varint,6,opt,name=unread,proto3" json:"unread,omitempty"`
+	Mail           *MailInfo         `protobuf:"bytes,7,opt,name=mail,proto3" json:"mail,omitempty"`
+}
+
+func (m *MailClaimAttachmentAck) Reset()         { *m = MailClaimAttachmentAck{} }
+func (m *MailClaimAttachmentAck) String() string { return proto.CompactTextString(m) }
+func (*MailClaimAttachmentAck) ProtoMessage()    {}
+func (*MailClaimAttachmentAck) Descriptor() ([]byte, []int) {
+	return fileDescriptor_9778376c45113e49, []int{31}
+}
+func (m *MailClaimAttachmentAck) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MailClaimAttachmentAck) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MailClaimAttachmentAck.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MailClaimAttachmentAck) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MailClaimAttachmentAck.Merge(m, src)
+}
+func (m *MailClaimAttachmentAck) XXX_Size() int {
+	return m.Size()
+}
+func (m *MailClaimAttachmentAck) XXX_DiscardUnknown() {
+	xxx_messageInfo_MailClaimAttachmentAck.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MailClaimAttachmentAck proto.InternalMessageInfo
+
+func (m *MailClaimAttachmentAck) GetCode() int32 {
+	if m != nil {
+		return m.Code
+	}
+	return 0
+}
+
+func (m *MailClaimAttachmentAck) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MailClaimAttachmentAck) GetAttachments() []*MailAttachment {
+	if m != nil {
+		return m.Attachments
+	}
+	return nil
+}
+
+func (m *MailClaimAttachmentAck) GetClaimToken() string {
+	if m != nil {
+		return m.ClaimToken
+	}
+	return ""
+}
+
+func (m *MailClaimAttachmentAck) GetAlreadyClaimed() bool {
+	if m != nil {
+		return m.AlreadyClaimed
+	}
+	return false
+}
+
+func (m *MailClaimAttachmentAck) GetUnread() int64 {
+	if m != nil {
+		return m.Unread
+	}
+	return 0
+}
+
+func (m *MailClaimAttachmentAck) GetMail() *MailInfo {
+	if m != nil {
+		return m.Mail
+	}
+	return nil
+}
+
+// 附件发放失败补偿：仅匹配同一 claim_token 时恢复未领取
+type MailUnclaimReq struct {
+	RoleId     int64  `protobuf:"varint,1,opt,name=role_id,json=roleId,proto3" json:"role_id,omitempty"`
+	MailId     int64  `protobuf:"varint,2,opt,name=mail_id,json=mailId,proto3" json:"mail_id,omitempty"`
+	ClaimToken string `protobuf:"bytes,3,opt,name=claim_token,json=claimToken,proto3" json:"claim_token,omitempty"`
+}
+
+func (m *MailUnclaimReq) Reset()         { *m = MailUnclaimReq{} }
+func (m *MailUnclaimReq) String() string { return proto.CompactTextString(m) }
+func (*MailUnclaimReq) ProtoMessage()    {}
+func (*MailUnclaimReq) Descriptor() ([]byte, []int) {
+	return fileDescriptor_9778376c45113e49, []int{32}
+}
+func (m *MailUnclaimReq) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MailUnclaimReq) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MailUnclaimReq.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MailUnclaimReq) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MailUnclaimReq.Merge(m, src)
+}
+func (m *MailUnclaimReq) XXX_Size() int {
+	return m.Size()
+}
+func (m *MailUnclaimReq) XXX_DiscardUnknown() {
+	xxx_messageInfo_MailUnclaimReq.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MailUnclaimReq proto.InternalMessageInfo
+
+func (m *MailUnclaimReq) GetRoleId() int64 {
+	if m != nil {
+		return m.RoleId
+	}
+	return 0
+}
+
+func (m *MailUnclaimReq) GetMailId() int64 {
+	if m != nil {
+		return m.MailId
+	}
+	return 0
+}
+
+func (m *MailUnclaimReq) GetClaimToken() string {
+	if m != nil {
+		return m.ClaimToken
+	}
+	return ""
+}
+
+type MailUnclaimAck struct {
+	Code   int32  `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+}
+
+func (m *MailUnclaimAck) Reset()         { *m = MailUnclaimAck{} }
+func (m *MailUnclaimAck) String() string { return proto.CompactTextString(m) }
+func (*MailUnclaimAck) ProtoMessage()    {}
+func (*MailUnclaimAck) Descriptor() ([]byte, []int) {
+	return fileDescriptor_9778376c45113e49, []int{33}
+}
+func (m *MailUnclaimAck) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MailUnclaimAck) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MailUnclaimAck.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MailUnclaimAck) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MailUnclaimAck.Merge(m, src)
+}
+func (m *MailUnclaimAck) XXX_Size() int {
+	return m.Size()
+}
+func (m *MailUnclaimAck) XXX_DiscardUnknown() {
+	xxx_messageInfo_MailUnclaimAck.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MailUnclaimAck proto.InternalMessageInfo
+
+func (m *MailUnclaimAck) GetCode() int32 {
+	if m != nil {
+		return m.Code
+	}
+	return 0
+}
+
+func (m *MailUnclaimAck) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
 func init() {
 	proto.RegisterEnum("gate.RankUpdateMode", RankUpdateMode_name, RankUpdateMode_value)
 	proto.RegisterType((*RegisterGate)(nil), "gate.RegisterGate")
@@ -1561,72 +2233,103 @@ func init() {
 	proto.RegisterType((*ChatPush)(nil), "gate.ChatPush")
 	proto.RegisterType((*ChatGuildSync)(nil), "gate.ChatGuildSync")
 	proto.RegisterType((*GuildMembershipNotify)(nil), "gate.GuildMembershipNotify")
+	proto.RegisterType((*RegisterMail)(nil), "gate.RegisterMail")
+	proto.RegisterType((*RegisterMailAck)(nil), "gate.RegisterMailAck")
+	proto.RegisterType((*MailS2C)(nil), "gate.MailS2C")
+	proto.RegisterType((*MailPush)(nil), "gate.MailPush")
+	proto.RegisterType((*MailSendReq)(nil), "gate.MailSendReq")
+	proto.RegisterType((*MailSendAck)(nil), "gate.MailSendAck")
+	proto.RegisterType((*MailClaimAttachmentReq)(nil), "gate.MailClaimAttachmentReq")
+	proto.RegisterType((*MailClaimAttachmentAck)(nil), "gate.MailClaimAttachmentAck")
+	proto.RegisterType((*MailUnclaimReq)(nil), "gate.MailUnclaimReq")
+	proto.RegisterType((*MailUnclaimAck)(nil), "gate.MailUnclaimAck")
 }
 
 func init() { proto.RegisterFile("inner.proto", fileDescriptor_9778376c45113e49) }
 
 var fileDescriptor_9778376c45113e49 = []byte{
-	// 951 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xb4, 0x56, 0xcf, 0x6e, 0x23, 0xc5,
-	0x13, 0xce, 0x78, 0x3c, 0xb6, 0x53, 0x4e, 0x9c, 0x6c, 0x2b, 0xf9, 0xad, 0xf3, 0x43, 0x58, 0x66,
-	0xb4, 0x41, 0x16, 0x2b, 0x25, 0x52, 0x38, 0x01, 0x07, 0x94, 0x64, 0xc3, 0x62, 0x91, 0x7f, 0x6a,
-	0xb2, 0xac, 0xc4, 0xc5, 0xea, 0xcc, 0xb4, 0x67, 0x46, 0xe9, 0xe9, 0x36, 0xf3, 0x27, 0xc1, 0x3c,
-	0x03, 0x07, 0x9e, 0x00, 0x21, 0x9e, 0x86, 0xe3, 0x1e, 0x39, 0xa2, 0xe4, 0x45, 0x50, 0x75, 0xcf,
-	0xc4, 0x63, 0x6d, 0xac, 0x65, 0x45, 0xb8, 0x44, 0x5d, 0x55, 0x5f, 0x57, 0x55, 0x7f, 0x5f, 0xd5,
-	0xc4, 0xd0, 0x8e, 0xa4, 0xe4, 0xc9, 0xce, 0x24, 0x51, 0x99, 0x22, 0xf5, 0x80, 0x65, 0xfc, 0xff,
-	0x80, 0x7f, 0x8d, 0xc7, 0x65, 0xb0, 0x42, 0x79, 0x10, 0xa5, 0x19, 0x4f, 0x5e, 0xb2, 0x8c, 0x93,
-	0xa7, 0xd0, 0xc4, 0xe8, 0x28, 0xf2, 0xbb, 0x56, 0xdf, 0x1a, 0x2c, 0xd3, 0x06, 0x9a, 0x43, 0x9f,
-	0x74, 0xa0, 0x96, 0xa5, 0xdd, 0x5a, 0xdf, 0x1a, 0xd8, 0xb4, 0x96, 0xa5, 0x64, 0x03, 0x1c, 0xa9,
-	0xa4, 0xc7, 0xbb, 0xb6, 0x86, 0x19, 0x83, 0x10, 0xa8, 0x87, 0x31, 0xf3, 0xba, 0x75, 0xed, 0xd4,
-	0x67, 0xf7, 0x23, 0x68, 0x97, 0x25, 0xf6, 0xbd, 0x2b, 0x84, 0x78, 0xca, 0xe7, 0x3a, 0xbd, 0x43,
-	0xf5, 0xd9, 0xfd, 0x1c, 0x56, 0xce, 0x05, 0x9b, 0xf2, 0xe4, 0x4c, 0x8a, 0x48, 0x72, 0xb2, 0x0e,
-	0x76, 0x5e, 0x74, 0x60, 0x53, 0x3c, 0x92, 0x2e, 0x34, 0x99, 0xe7, 0xa9, 0x5c, 0x66, 0xba, 0x87,
-	0x65, 0x5a, 0x9a, 0xee, 0x67, 0xb0, 0x5a, 0xdc, 0x1d, 0x8f, 0x17, 0x5c, 0xfe, 0x1f, 0x34, 0x12,
-	0xce, 0x52, 0x25, 0xf5, 0x5d, 0x87, 0x16, 0x96, 0xeb, 0x41, 0xdb, 0x5c, 0x3d, 0x56, 0x41, 0x24,
-	0xdf, 0xa7, 0x2a, 0xd2, 0x11, 0x4d, 0x8a, 0xb7, 0xd7, 0xa2, 0x09, 0x22, 0xaf, 0x79, 0x92, 0x46,
-	0x4a, 0x16, 0x6f, 0x2f, 0x4d, 0x37, 0x83, 0x4e, 0xa5, 0x08, 0x32, 0xf0, 0x76, 0x9d, 0x92, 0x93,
-	0xda, 0x8c, 0x93, 0x4a, 0xd3, 0xa6, 0x4a, 0x61, 0x91, 0x67, 0xe0, 0x24, 0x4a, 0xf0, 0xb4, 0x5b,
-	0xef, 0xdb, 0x83, 0xf6, 0x5e, 0x67, 0x47, 0xab, 0x49, 0x95, 0xe0, 0x43, 0x39, 0x56, 0xd4, 0x04,
-	0xdd, 0xdf, 0x2d, 0x68, 0x5d, 0x24, 0x4c, 0xa6, 0x71, 0x94, 0x3d, 0x50, 0xf0, 0x29, 0x34, 0x11,
-	0x87, 0x32, 0x1b, 0x49, 0x1b, 0x68, 0x0e, 0x7d, 0xf2, 0x01, 0x2c, 0xeb, 0x80, 0x64, 0x71, 0x29,
-	0x6d, 0x0b, 0x1d, 0xa7, 0x2c, 0xe6, 0xe4, 0x43, 0x00, 0x1d, 0x14, 0xfc, 0x9a, 0x0b, 0xfd, 0x4e,
-	0x87, 0x6a, 0xf8, 0x31, 0x3a, 0xc8, 0x26, 0x34, 0xe2, 0x34, 0xc0, 0x9c, 0x4e, 0xdf, 0x1a, 0xac,
-	0x52, 0x27, 0x4e, 0x83, 0xa1, 0x26, 0x71, 0xc2, 0xa6, 0x42, 0x31, 0xbf, 0xdb, 0xe8, 0x5b, 0x83,
-	0x15, 0x5a, 0x9a, 0xee, 0x19, 0xc0, 0x57, 0x2a, 0xb9, 0x61, 0x89, 0xff, 0xed, 0xde, 0xe1, 0x03,
-	0x5d, 0xce, 0x12, 0xd6, 0x16, 0x24, 0xb4, 0xe7, 0x13, 0x3e, 0x83, 0xd6, 0xd7, 0x5c, 0x08, 0x45,
-	0xf9, 0x0f, 0x88, 0xf2, 0x94, 0xcc, 0xb8, 0xcc, 0x8a, 0x49, 0x2e, 0xcd, 0x7b, 0x14, 0x6a, 0xb1,
-	0x18, 0x35, 0xb7, 0x19, 0x71, 0xb1, 0x19, 0xf1, 0xfc, 0x66, 0xc4, 0xff, 0x6e, 0x33, 0x4e, 0xa0,
-	0xf5, 0x32, 0x8f, 0xc4, 0x63, 0xbd, 0xfe, 0x35, 0xb4, 0x75, 0xba, 0x53, 0x95, 0x45, 0xe3, 0x69,
-	0x55, 0x63, 0x6b, 0x4e, 0xe3, 0xf7, 0x4e, 0x3c, 0x9d, 0x51, 0x41, 0x99, 0xbc, 0xc2, 0x21, 0xf1,
-	0x44, 0xc4, 0x65, 0x36, 0x23, 0xa3, 0x65, 0x1c, 0x43, 0x3d, 0xcb, 0x57, 0x91, 0xf4, 0x8b, 0x85,
-	0xd1, 0xe7, 0x82, 0x22, 0xfb, 0x6d, 0x8a, 0xea, 0x0f, 0x51, 0xe4, 0x54, 0x28, 0xda, 0x86, 0xb5,
-	0x6a, 0xe9, 0x45, 0x1f, 0x90, 0x10, 0xda, 0x18, 0x3e, 0x4f, 0xd4, 0x38, 0x12, 0x7c, 0xf1, 0xd3,
-	0x09, 0xd4, 0xf5, 0x64, 0x17, 0xcd, 0xe1, 0x19, 0x17, 0x8d, 0x5d, 0xb3, 0x8c, 0x25, 0xe5, 0xa2,
-	0x19, 0x0b, 0x9b, 0xac, 0x0e, 0xba, 0x31, 0xdc, 0xdf, 0x2c, 0x00, 0x2c, 0xf5, 0x6a, 0xe2, 0xe3,
-	0xf7, 0xf2, 0x39, 0x34, 0x27, 0xa6, 0xa8, 0xae, 0xd4, 0xde, 0x7b, 0x52, 0xec, 0xe3, 0xac, 0x1b,
-	0x5a, 0x22, 0xc8, 0x36, 0x38, 0x97, 0x8a, 0x25, 0x86, 0x9b, 0xce, 0xde, 0xda, 0x0c, 0x7a, 0x80,
-	0x6e, 0x6a, 0xa2, 0x64, 0x00, 0xf5, 0x18, 0x1f, 0x68, 0x6b, 0xd4, 0xc6, 0x0c, 0x65, 0x6a, 0x9e,
-	0x28, 0x9f, 0x53, 0x8d, 0xc0, 0x16, 0xaf, 0x99, 0xc8, 0x0d, 0x8f, 0x36, 0x35, 0x86, 0xfb, 0xab,
-	0x05, 0xeb, 0x08, 0x3f, 0x0c, 0x99, 0x0c, 0xf8, 0xbb, 0xa6, 0xe1, 0x1f, 0x36, 0xb5, 0x05, 0x2d,
-	0x25, 0xfc, 0x51, 0xc2, 0xe4, 0x95, 0x6e, 0xcc, 0xa1, 0x4d, 0x25, 0x7c, 0x3d, 0x0e, 0x5b, 0xd0,
-	0x92, 0xfc, 0xc6, 0x84, 0x0c, 0x57, 0x4d, 0xc9, 0x6f, 0x74, 0x68, 0x03, 0x9c, 0xd4, 0x53, 0x09,
-	0xd7, 0x9a, 0xda, 0xd4, 0x18, 0xd5, 0xd5, 0x3a, 0x0c, 0x59, 0xf6, 0x5f, 0xac, 0x56, 0x65, 0x6e,
-	0xb0, 0xc4, 0xa2, 0xb9, 0x39, 0x86, 0x26, 0x86, 0x1f, 0x69, 0x01, 0x7f, 0xb6, 0xa0, 0x85, 0xe9,
-	0xce, 0xf3, 0x34, 0xc4, 0x7c, 0x4c, 0x08, 0x9d, 0xaf, 0x45, 0xf1, 0x88, 0x3c, 0x15, 0x12, 0xe0,
-	0x9b, 0xec, 0x81, 0x4d, 0x9b, 0x46, 0x83, 0x94, 0x7c, 0x0c, 0x6b, 0xfc, 0x47, 0x4f, 0xe4, 0x3e,
-	0x1f, 0x95, 0x2a, 0x99, 0x6d, 0x59, 0x2d, 0xdc, 0xd4, 0x88, 0xf5, 0x1c, 0x9a, 0x31, 0x4f, 0x53,
-	0x16, 0x18, 0xc9, 0xef, 0xc7, 0x0d, 0xab, 0x9e, 0x98, 0x00, 0x2d, 0x11, 0xae, 0x80, 0x55, 0xf4,
-	0x9b, 0x4f, 0xcc, 0x54, 0x7a, 0x8b, 0x67, 0xa0, 0x0f, 0x2b, 0x28, 0x6e, 0x80, 0xc8, 0xd9, 0xff,
-	0x04, 0x50, 0xc2, 0xd7, 0x97, 0x0d, 0x02, 0x35, 0xbe, 0x47, 0x98, 0xee, 0x40, 0xf2, 0x9b, 0x02,
-	0xe1, 0x66, 0xb0, 0xa9, 0x8f, 0x27, 0x3c, 0xbe, 0xe4, 0x49, 0x1a, 0x46, 0x93, 0x77, 0x4d, 0xde,
-	0x23, 0x54, 0xfd, 0xe4, 0x00, 0x3a, 0xf3, 0x9b, 0x41, 0x36, 0xe1, 0x09, 0xdd, 0x3f, 0xfd, 0x66,
-	0xf4, 0xea, 0xfc, 0xc5, 0xfe, 0xc5, 0xd1, 0xe8, 0xc5, 0xd1, 0xf1, 0xc5, 0xfe, 0xfa, 0x12, 0xd9,
-	0x82, 0xcd, 0xaa, 0xfb, 0xec, 0xbb, 0x23, 0xfa, 0x9a, 0x0e, 0x2f, 0x8e, 0xd6, 0xad, 0x83, 0x2f,
-	0xff, 0xb8, 0xed, 0x59, 0x6f, 0x6e, 0x7b, 0xd6, 0x5f, 0xb7, 0x3d, 0xeb, 0x97, 0xbb, 0xde, 0xd2,
-	0x9b, 0xbb, 0xde, 0xd2, 0x9f, 0x77, 0xbd, 0xa5, 0xef, 0xb7, 0x83, 0x28, 0x0b, 0xf3, 0xcb, 0x1d,
-	0x4f, 0xc5, 0xbb, 0x3f, 0x85, 0x5c, 0x86, 0x39, 0x4b, 0xf3, 0xdd, 0x18, 0xa7, 0x73, 0x57, 0xff,
-	0x7e, 0xfa, 0x02, 0xd9, 0xbf, 0x6c, 0xe8, 0xf3, 0xa7, 0x7f, 0x07, 0x00, 0x00, 0xff, 0xff, 0x01,
-	0x38, 0x41, 0xeb, 0x6c, 0x09, 0x00, 0x00,
+	// 1284 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xb4, 0x57, 0x4d, 0x6f, 0xdb, 0x46,
+	0x13, 0x36, 0x45, 0x49, 0xa4, 0x47, 0xb6, 0xec, 0x10, 0x76, 0xa2, 0xbc, 0x2f, 0xaa, 0xb8, 0x44,
+	0xd2, 0x0a, 0x0d, 0x90, 0x00, 0x2e, 0x50, 0xa0, 0x1f, 0x40, 0xe1, 0x38, 0x6e, 0xaa, 0xd6, 0x4e,
+	0x8c, 0xad, 0xd3, 0x00, 0xbd, 0x08, 0x6b, 0x72, 0x2d, 0x11, 0x5e, 0xee, 0x2a, 0xe4, 0xd2, 0x8e,
+	0x7a, 0xec, 0xb1, 0xe8, 0xa1, 0xbf, 0xa0, 0x28, 0x7a, 0xec, 0x2f, 0xe9, 0x31, 0xc7, 0x1e, 0x8b,
+	0xe4, 0x8f, 0x14, 0xb3, 0x4b, 0x8a, 0x94, 0x63, 0x25, 0x71, 0xeb, 0x5e, 0x84, 0x9d, 0x8f, 0x9d,
+	0x99, 0x7d, 0xe6, 0x19, 0xee, 0x0a, 0x5a, 0x91, 0x10, 0x2c, 0xb9, 0x33, 0x4e, 0xa4, 0x92, 0x5e,
+	0x7d, 0x48, 0x15, 0xfb, 0x1f, 0xe0, 0xaf, 0xd1, 0xf8, 0x14, 0x96, 0x08, 0x1b, 0x46, 0xa9, 0x62,
+	0xc9, 0x03, 0xaa, 0x98, 0x77, 0x0d, 0x1c, 0xb4, 0x0e, 0xa2, 0xb0, 0x63, 0x6d, 0x58, 0xbd, 0x45,
+	0xd2, 0x44, 0xb1, 0x1f, 0x7a, 0x6d, 0xa8, 0xa9, 0xb4, 0x53, 0xdb, 0xb0, 0x7a, 0x36, 0xa9, 0xa9,
+	0xd4, 0x5b, 0x83, 0x86, 0x90, 0x22, 0x60, 0x1d, 0x5b, 0xbb, 0x19, 0xc1, 0xf3, 0xa0, 0x3e, 0x8a,
+	0x69, 0xd0, 0xa9, 0x6b, 0xa5, 0x5e, 0xfb, 0xef, 0x42, 0xab, 0x48, 0xb1, 0x15, 0x1c, 0xa3, 0x4b,
+	0x20, 0x43, 0xa6, 0xc3, 0x37, 0x88, 0x5e, 0xfb, 0x9f, 0xc0, 0xd2, 0x3e, 0xa7, 0x13, 0x96, 0x3c,
+	0x12, 0x3c, 0x12, 0xcc, 0x5b, 0x05, 0x3b, 0xcb, 0x2b, 0xb0, 0x09, 0x2e, 0xbd, 0x0e, 0x38, 0x34,
+	0x08, 0x64, 0x26, 0x94, 0xae, 0x61, 0x91, 0x14, 0xa2, 0xff, 0x31, 0x2c, 0xe7, 0x7b, 0x8f, 0x8e,
+	0xe6, 0x6c, 0xbe, 0x0a, 0xcd, 0x84, 0xd1, 0x54, 0x0a, 0xbd, 0xb7, 0x41, 0x72, 0xc9, 0x0f, 0xa0,
+	0x65, 0xb6, 0xee, 0xca, 0x61, 0x24, 0x2e, 0x92, 0x15, 0xe1, 0x88, 0xc6, 0xf9, 0xd9, 0x6b, 0xd1,
+	0x18, 0x3d, 0x4f, 0x58, 0x92, 0x46, 0x52, 0xe4, 0x67, 0x2f, 0x44, 0x5f, 0x41, 0xbb, 0x92, 0x04,
+	0x11, 0x78, 0x35, 0x4f, 0x81, 0x49, 0xad, 0xc4, 0xa4, 0x52, 0xb4, 0xc9, 0x92, 0x4b, 0xde, 0x4d,
+	0x68, 0x24, 0x92, 0xb3, 0xb4, 0x53, 0xdf, 0xb0, 0x7b, 0xad, 0xcd, 0xf6, 0x1d, 0xdd, 0x4d, 0x22,
+	0x39, 0xeb, 0x8b, 0x23, 0x49, 0x8c, 0xd1, 0xff, 0xcd, 0x02, 0xf7, 0x20, 0xa1, 0x22, 0x8d, 0x23,
+	0x75, 0x4e, 0xc2, 0x6b, 0xe0, 0xa0, 0x1f, 0xb6, 0xd9, 0xb4, 0xb4, 0x89, 0x62, 0x3f, 0xf4, 0xfe,
+	0x0f, 0x8b, 0xda, 0x20, 0x68, 0x5c, 0xb4, 0xd6, 0x45, 0xc5, 0x43, 0x1a, 0x33, 0xef, 0x1d, 0x00,
+	0x6d, 0xe4, 0xec, 0x84, 0x71, 0x7d, 0xce, 0x06, 0xd1, 0xee, 0xbb, 0xa8, 0xf0, 0xd6, 0xa1, 0x19,
+	0xa7, 0x43, 0x8c, 0xd9, 0xd8, 0xb0, 0x7a, 0xcb, 0xa4, 0x11, 0xa7, 0xc3, 0xbe, 0x06, 0x71, 0x4c,
+	0x27, 0x5c, 0xd2, 0xb0, 0xd3, 0xdc, 0xb0, 0x7a, 0x4b, 0xa4, 0x10, 0xfd, 0x47, 0x00, 0x5f, 0xc8,
+	0xe4, 0x94, 0x26, 0xe1, 0x37, 0x9b, 0xdb, 0xe7, 0x54, 0x59, 0x06, 0xac, 0xcd, 0x09, 0x68, 0xcf,
+	0x06, 0xbc, 0x09, 0xee, 0x97, 0x8c, 0x73, 0x49, 0xd8, 0x53, 0xf4, 0x0a, 0xa4, 0x50, 0x4c, 0xa8,
+	0x9c, 0xc9, 0x85, 0x38, 0xf5, 0xc2, 0x5e, 0xcc, 0xf7, 0x9a, 0x99, 0x8c, 0x38, 0x9f, 0x8c, 0x78,
+	0x76, 0x32, 0xe2, 0x7f, 0x37, 0x19, 0x7b, 0xe0, 0x3e, 0xc8, 0x22, 0x7e, 0x59, 0xa7, 0x7f, 0x02,
+	0x2d, 0x1d, 0xee, 0xa1, 0x54, 0xd1, 0xd1, 0xa4, 0xda, 0x63, 0x6b, 0xa6, 0xc7, 0x17, 0x0e, 0x3c,
+	0x29, 0xa1, 0x20, 0x54, 0x1c, 0x23, 0x49, 0x02, 0x1e, 0x31, 0xa1, 0x4a, 0x30, 0x5c, 0xa3, 0xe8,
+	0x6b, 0x2e, 0x1f, 0x47, 0x22, 0xcc, 0x07, 0x46, 0xaf, 0x73, 0x88, 0xec, 0x57, 0x21, 0xaa, 0x9f,
+	0x07, 0x51, 0xa3, 0x02, 0xd1, 0x2d, 0x58, 0xa9, 0xa6, 0x9e, 0xf7, 0x01, 0x19, 0x41, 0x0b, 0xcd,
+	0xfb, 0x89, 0x3c, 0x8a, 0x38, 0x9b, 0x7f, 0x74, 0x0f, 0xea, 0x9a, 0xd9, 0x79, 0x71, 0xb8, 0xc6,
+	0x41, 0xa3, 0x27, 0x54, 0xd1, 0xa4, 0x18, 0x34, 0x23, 0x61, 0x91, 0x55, 0xa2, 0x1b, 0xc1, 0xff,
+	0xd5, 0x02, 0xc0, 0x54, 0x8f, 0xc7, 0x21, 0x7e, 0x2f, 0x6f, 0x83, 0x33, 0x36, 0x49, 0x75, 0xa6,
+	0xd6, 0xe6, 0x95, 0x7c, 0x1e, 0xcb, 0x6a, 0x48, 0xe1, 0xe1, 0xdd, 0x82, 0xc6, 0xa1, 0xa4, 0x89,
+	0xc1, 0xa6, 0xbd, 0xb9, 0x52, 0xba, 0xde, 0x43, 0x35, 0x31, 0x56, 0xaf, 0x07, 0xf5, 0x18, 0x0f,
+	0x68, 0x6b, 0xaf, 0xb5, 0xd2, 0xcb, 0xe4, 0xdc, 0x93, 0x21, 0x23, 0xda, 0x03, 0x4b, 0x3c, 0xa1,
+	0x3c, 0x33, 0x38, 0xda, 0xc4, 0x08, 0xfe, 0x2f, 0x16, 0xac, 0xa2, 0xfb, 0xf6, 0x88, 0x8a, 0x21,
+	0x7b, 0x13, 0x1b, 0xde, 0xb2, 0xa8, 0xeb, 0xe0, 0x4a, 0x1e, 0x0e, 0x12, 0x2a, 0x8e, 0x75, 0x61,
+	0x0d, 0xe2, 0x48, 0x1e, 0x6a, 0x3a, 0x5c, 0x07, 0x57, 0xb0, 0x53, 0x63, 0x32, 0x58, 0x39, 0x82,
+	0x9d, 0x6a, 0xd3, 0x1a, 0x34, 0xd2, 0x40, 0x26, 0x4c, 0xf7, 0xd4, 0x26, 0x46, 0xa8, 0x8e, 0xd6,
+	0xf6, 0x88, 0xaa, 0xff, 0x62, 0xb4, 0x2a, 0xbc, 0xc1, 0x14, 0xf3, 0x78, 0xb3, 0x0b, 0x0e, 0x9a,
+	0x2f, 0x69, 0x00, 0x7f, 0xb2, 0xc0, 0xc5, 0x70, 0xfb, 0x59, 0x3a, 0xc2, 0x78, 0x94, 0x73, 0x1d,
+	0xcf, 0x25, 0xb8, 0x44, 0x9c, 0xf2, 0x16, 0xe0, 0x99, 0xec, 0x9e, 0x4d, 0x1c, 0xd3, 0x83, 0xd4,
+	0x7b, 0x0f, 0x56, 0xd8, 0xb3, 0x80, 0x67, 0x21, 0x1b, 0x14, 0x5d, 0x32, 0xd3, 0xb2, 0x9c, 0xab,
+	0x89, 0x69, 0xd6, 0x6d, 0x70, 0x62, 0x96, 0xa6, 0x74, 0x68, 0x5a, 0x3e, 0xa5, 0x1b, 0x66, 0xdd,
+	0x33, 0x06, 0x52, 0x78, 0xf8, 0x1c, 0x96, 0x51, 0x6f, 0x3e, 0x31, 0x13, 0x11, 0xcc, 0xe7, 0xc0,
+	0x06, 0x2c, 0x61, 0x73, 0x87, 0xe8, 0x59, 0xde, 0x09, 0x20, 0x79, 0xa8, 0x37, 0x1b, 0x0f, 0xec,
+	0xf1, 0xd4, 0xc3, 0x54, 0x07, 0x82, 0x9d, 0xe6, 0x1e, 0xbe, 0x82, 0x75, 0xbd, 0xdc, 0x63, 0xf1,
+	0x21, 0x4b, 0xd2, 0x51, 0x34, 0x7e, 0x13, 0xf3, 0x2e, 0x23, 0x2b, 0x2b, 0xa9, 0xb4, 0x47, 0x23,
+	0xfe, 0xfa, 0x4f, 0xd3, 0xa5, 0xd0, 0x09, 0xd3, 0xbc, 0x86, 0x4e, 0x68, 0xbe, 0x24, 0x3a, 0xf5,
+	0xc1, 0xc5, 0x68, 0x9a, 0x4d, 0x55, 0xee, 0x58, 0xb3, 0xdc, 0xf1, 0xa1, 0x1e, 0xd3, 0x88, 0xeb,
+	0xa8, 0xd3, 0xf7, 0x00, 0x6e, 0xd4, 0xef, 0x01, 0x6d, 0xf3, 0x7f, 0xaf, 0x41, 0x4b, 0x57, 0xc6,
+	0x44, 0x88, 0x97, 0xa3, 0x0f, 0x75, 0x35, 0x19, 0x9b, 0xe2, 0xdb, 0xd5, 0x3d, 0x07, 0x93, 0x31,
+	0x23, 0xda, 0x86, 0xe8, 0xa8, 0x48, 0xf1, 0xe2, 0x63, 0x69, 0x84, 0xea, 0x85, 0x69, 0xcf, 0x5c,
+	0x98, 0xde, 0x0d, 0x68, 0xa5, 0x4c, 0x84, 0x2c, 0x31, 0x8f, 0x07, 0x03, 0x1f, 0x18, 0x95, 0x7e,
+	0x3e, 0xdc, 0x84, 0x76, 0xee, 0x50, 0xf0, 0xc1, 0x7c, 0x15, 0x96, 0x8c, 0x36, 0xa7, 0xf8, 0x47,
+	0xd0, 0xa2, 0x4a, 0xd1, 0x60, 0x14, 0x33, 0xa1, 0xd2, 0x4e, 0x53, 0xbf, 0x72, 0xd6, 0xca, 0x0a,
+	0xb7, 0xa6, 0x46, 0x52, 0x75, 0xc4, 0xce, 0xb3, 0x67, 0xe3, 0x28, 0x61, 0x03, 0xaa, 0x3a, 0x8e,
+	0x0e, 0xec, 0x1a, 0xc5, 0x96, 0x9a, 0x81, 0xcf, 0x9d, 0x85, 0x2f, 0x9f, 0xd3, 0xc5, 0xe9, 0x9c,
+	0xfa, 0x3f, 0x5a, 0x25, 0x58, 0x73, 0x3a, 0x7d, 0xe6, 0x49, 0x59, 0xbe, 0xce, 0xae, 0x81, 0x83,
+	0x80, 0x97, 0x64, 0x6d, 0xa2, 0xd8, 0xd7, 0x6f, 0xd0, 0xa7, 0x19, 0xcb, 0x58, 0xa8, 0x81, 0x71,
+	0x49, 0x2e, 0x79, 0x5d, 0x80, 0x84, 0x05, 0xd1, 0x38, 0xd2, 0xa7, 0x6d, 0xe8, 0x14, 0x15, 0x8d,
+	0xff, 0x15, 0x5c, 0xc5, 0x5a, 0xb6, 0x39, 0x8d, 0xe2, 0xca, 0xd1, 0xd9, 0xd3, 0xf9, 0x73, 0x55,
+	0xa9, 0xa1, 0x56, 0xad, 0xc1, 0xff, 0xa1, 0x76, 0x6e, 0xb0, 0x8b, 0x9e, 0xf1, 0x4c, 0x87, 0xec,
+	0xb7, 0xed, 0xd0, 0x0d, 0x68, 0x05, 0x98, 0x79, 0xa0, 0xe4, 0x31, 0x2b, 0xde, 0xc9, 0xa0, 0x55,
+	0x07, 0xa8, 0xf1, 0xde, 0x87, 0x15, 0xca, 0x13, 0x46, 0xc3, 0xc9, 0x40, 0x6b, 0x99, 0x61, 0x88,
+	0x4b, 0xda, 0xb9, 0x7a, 0xdb, 0x68, 0xb1, 0xb2, 0x4c, 0xa0, 0x46, 0xbf, 0x28, 0x6d, 0x92, 0x4b,
+	0xd3, 0x51, 0x70, 0x5e, 0x33, 0x0a, 0x01, 0xb4, 0x51, 0xf3, 0x58, 0xe8, 0x14, 0xff, 0x08, 0xc8,
+	0xb3, 0x27, 0xb1, 0xcf, 0x9e, 0xc4, 0xff, 0x6c, 0x26, 0xc9, 0x05, 0x01, 0xfe, 0xe0, 0x1e, 0xb4,
+	0x67, 0xaf, 0x7b, 0x6f, 0x1d, 0xae, 0x90, 0xad, 0x87, 0x5f, 0x0f, 0x1e, 0xef, 0xdf, 0xdf, 0x3a,
+	0xd8, 0x19, 0xdc, 0xdf, 0xd9, 0x3d, 0xd8, 0x5a, 0x5d, 0xf0, 0xae, 0xc3, 0x7a, 0x55, 0xfd, 0xe8,
+	0xdb, 0x1d, 0xf2, 0x84, 0xf4, 0x0f, 0x76, 0x56, 0xad, 0x7b, 0x9f, 0xff, 0xf1, 0xa2, 0x6b, 0x3d,
+	0x7f, 0xd1, 0xb5, 0xfe, 0x7a, 0xd1, 0xb5, 0x7e, 0x7e, 0xd9, 0x5d, 0x78, 0xfe, 0xb2, 0xbb, 0xf0,
+	0xe7, 0xcb, 0xee, 0xc2, 0x77, 0xb7, 0x86, 0x91, 0x1a, 0x65, 0x87, 0x77, 0x02, 0x19, 0xdf, 0xfd,
+	0x7e, 0xc4, 0xc4, 0x28, 0xa3, 0x69, 0x76, 0x37, 0xc6, 0x2b, 0xf7, 0xae, 0xfe, 0x53, 0xf8, 0x29,
+	0xc2, 0x76, 0xd8, 0xd4, 0xeb, 0x0f, 0xff, 0x0e, 0x00, 0x00, 0xff, 0xff, 0x49, 0x38, 0x2f, 0xae,
+	0x41, 0x0e, 0x00, 0x00,
 }
 
 func (m *RegisterGate) Marshal() (dAtA []byte, err error) {
@@ -2654,6 +3357,525 @@ func (m *GuildMembershipNotify) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *RegisterMail) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *RegisterMail) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *RegisterMail) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Hmac) > 0 {
+		i -= len(m.Hmac)
+		copy(dAtA[i:], m.Hmac)
+		i = encodeVarintInner(dAtA, i, uint64(len(m.Hmac)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Nonce) > 0 {
+		i -= len(m.Nonce)
+		copy(dAtA[i:], m.Nonce)
+		i = encodeVarintInner(dAtA, i, uint64(len(m.Nonce)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.Ts != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.Ts))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.ClientId) > 0 {
+		i -= len(m.ClientId)
+		copy(dAtA[i:], m.ClientId)
+		i = encodeVarintInner(dAtA, i, uint64(len(m.ClientId)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *RegisterMailAck) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *RegisterMailAck) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *RegisterMailAck) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Code != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.Code))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MailS2C) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MailS2C) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MailS2C) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Payload) > 0 {
+		i -= len(m.Payload)
+		copy(dAtA[i:], m.Payload)
+		i = encodeVarintInner(dAtA, i, uint64(len(m.Payload)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.MsgId != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.MsgId))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Uid != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.Uid))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MailPush) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MailPush) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MailPush) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Mail != nil {
+		{
+			size, err := m.Mail.MarshalToSizedBuffer(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = encodeVarintInner(dAtA, i, uint64(size))
+		}
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.RoleIds) > 0 {
+		dAtA7 := make([]byte, len(m.RoleIds)*10)
+		var j6 int
+		for _, num1 := range m.RoleIds {
+			num := uint64(num1)
+			for num >= 1<<7 {
+				dAtA7[j6] = uint8(uint64(num)&0x7f | 0x80)
+				num >>= 7
+				j6++
+			}
+			dAtA7[j6] = uint8(num)
+			j6++
+		}
+		i -= j6
+		copy(dAtA[i:], dAtA7[:j6])
+		i = encodeVarintInner(dAtA, i, uint64(j6))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MailSendReq) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MailSendReq) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MailSendReq) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.All {
+		i--
+		if m.All {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x48
+	}
+	if len(m.RoleIds) > 0 {
+		dAtA9 := make([]byte, len(m.RoleIds)*10)
+		var j8 int
+		for _, num1 := range m.RoleIds {
+			num := uint64(num1)
+			for num >= 1<<7 {
+				dAtA9[j8] = uint8(uint64(num)&0x7f | 0x80)
+				num >>= 7
+				j8++
+			}
+			dAtA9[j8] = uint8(num)
+			j8++
+		}
+		i -= j8
+		copy(dAtA[i:], dAtA9[:j8])
+		i = encodeVarintInner(dAtA, i, uint64(j8))
+		i--
+		dAtA[i] = 0x42
+	}
+	if m.ExpireAt != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.ExpireAt))
+		i--
+		dAtA[i] = 0x38
+	}
+	if len(m.Attachments) > 0 {
+		for iNdEx := len(m.Attachments) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.Attachments[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintInner(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x32
+		}
+	}
+	if m.SenderRoleId != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.SenderRoleId))
+		i--
+		dAtA[i] = 0x28
+	}
+	if len(m.SenderName) > 0 {
+		i -= len(m.SenderName)
+		copy(dAtA[i:], m.SenderName)
+		i = encodeVarintInner(dAtA, i, uint64(len(m.SenderName)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Content) > 0 {
+		i -= len(m.Content)
+		copy(dAtA[i:], m.Content)
+		i = encodeVarintInner(dAtA, i, uint64(len(m.Content)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Title) > 0 {
+		i -= len(m.Title)
+		copy(dAtA[i:], m.Title)
+		i = encodeVarintInner(dAtA, i, uint64(len(m.Title)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Type != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.Type))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MailSendAck) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MailSendAck) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MailSendAck) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Recipients != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.Recipients))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.Queued {
+		i--
+		if m.Queued {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.MailId != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.MailId))
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintInner(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Code != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.Code))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MailClaimAttachmentReq) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MailClaimAttachmentReq) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MailClaimAttachmentReq) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.MailId != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.MailId))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.RoleId != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.RoleId))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MailClaimAttachmentAck) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MailClaimAttachmentAck) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MailClaimAttachmentAck) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Mail != nil {
+		{
+			size, err := m.Mail.MarshalToSizedBuffer(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = encodeVarintInner(dAtA, i, uint64(size))
+		}
+		i--
+		dAtA[i] = 0x3a
+	}
+	if m.Unread != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.Unread))
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.AlreadyClaimed {
+		i--
+		if m.AlreadyClaimed {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x28
+	}
+	if len(m.ClaimToken) > 0 {
+		i -= len(m.ClaimToken)
+		copy(dAtA[i:], m.ClaimToken)
+		i = encodeVarintInner(dAtA, i, uint64(len(m.ClaimToken)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Attachments) > 0 {
+		for iNdEx := len(m.Attachments) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.Attachments[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintInner(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x1a
+		}
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintInner(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Code != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.Code))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MailUnclaimReq) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MailUnclaimReq) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MailUnclaimReq) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.ClaimToken) > 0 {
+		i -= len(m.ClaimToken)
+		copy(dAtA[i:], m.ClaimToken)
+		i = encodeVarintInner(dAtA, i, uint64(len(m.ClaimToken)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.MailId != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.MailId))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.RoleId != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.RoleId))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MailUnclaimAck) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MailUnclaimAck) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MailUnclaimAck) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintInner(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Code != 0 {
+		i = encodeVarintInner(dAtA, i, uint64(m.Code))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func encodeVarintInner(dAtA []byte, offset int, v uint64) int {
 	offset -= sovInner(v)
 	base := offset
@@ -3139,6 +4361,238 @@ func (m *GuildMembershipNotify) Size() (n int) {
 	}
 	if m.NewGuildId != 0 {
 		n += 1 + sovInner(uint64(m.NewGuildId))
+	}
+	return n
+}
+
+func (m *RegisterMail) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.ClientId)
+	if l > 0 {
+		n += 1 + l + sovInner(uint64(l))
+	}
+	if m.Ts != 0 {
+		n += 1 + sovInner(uint64(m.Ts))
+	}
+	l = len(m.Nonce)
+	if l > 0 {
+		n += 1 + l + sovInner(uint64(l))
+	}
+	l = len(m.Hmac)
+	if l > 0 {
+		n += 1 + l + sovInner(uint64(l))
+	}
+	return n
+}
+
+func (m *RegisterMailAck) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Code != 0 {
+		n += 1 + sovInner(uint64(m.Code))
+	}
+	return n
+}
+
+func (m *MailS2C) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Uid != 0 {
+		n += 1 + sovInner(uint64(m.Uid))
+	}
+	if m.MsgId != 0 {
+		n += 1 + sovInner(uint64(m.MsgId))
+	}
+	l = len(m.Payload)
+	if l > 0 {
+		n += 1 + l + sovInner(uint64(l))
+	}
+	return n
+}
+
+func (m *MailPush) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if len(m.RoleIds) > 0 {
+		l = 0
+		for _, e := range m.RoleIds {
+			l += sovInner(uint64(e))
+		}
+		n += 1 + sovInner(uint64(l)) + l
+	}
+	if m.Mail != nil {
+		l = m.Mail.Size()
+		n += 1 + l + sovInner(uint64(l))
+	}
+	return n
+}
+
+func (m *MailSendReq) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Type != 0 {
+		n += 1 + sovInner(uint64(m.Type))
+	}
+	l = len(m.Title)
+	if l > 0 {
+		n += 1 + l + sovInner(uint64(l))
+	}
+	l = len(m.Content)
+	if l > 0 {
+		n += 1 + l + sovInner(uint64(l))
+	}
+	l = len(m.SenderName)
+	if l > 0 {
+		n += 1 + l + sovInner(uint64(l))
+	}
+	if m.SenderRoleId != 0 {
+		n += 1 + sovInner(uint64(m.SenderRoleId))
+	}
+	if len(m.Attachments) > 0 {
+		for _, e := range m.Attachments {
+			l = e.Size()
+			n += 1 + l + sovInner(uint64(l))
+		}
+	}
+	if m.ExpireAt != 0 {
+		n += 1 + sovInner(uint64(m.ExpireAt))
+	}
+	if len(m.RoleIds) > 0 {
+		l = 0
+		for _, e := range m.RoleIds {
+			l += sovInner(uint64(e))
+		}
+		n += 1 + sovInner(uint64(l)) + l
+	}
+	if m.All {
+		n += 2
+	}
+	return n
+}
+
+func (m *MailSendAck) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Code != 0 {
+		n += 1 + sovInner(uint64(m.Code))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovInner(uint64(l))
+	}
+	if m.MailId != 0 {
+		n += 1 + sovInner(uint64(m.MailId))
+	}
+	if m.Queued {
+		n += 2
+	}
+	if m.Recipients != 0 {
+		n += 1 + sovInner(uint64(m.Recipients))
+	}
+	return n
+}
+
+func (m *MailClaimAttachmentReq) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.RoleId != 0 {
+		n += 1 + sovInner(uint64(m.RoleId))
+	}
+	if m.MailId != 0 {
+		n += 1 + sovInner(uint64(m.MailId))
+	}
+	return n
+}
+
+func (m *MailClaimAttachmentAck) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Code != 0 {
+		n += 1 + sovInner(uint64(m.Code))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovInner(uint64(l))
+	}
+	if len(m.Attachments) > 0 {
+		for _, e := range m.Attachments {
+			l = e.Size()
+			n += 1 + l + sovInner(uint64(l))
+		}
+	}
+	l = len(m.ClaimToken)
+	if l > 0 {
+		n += 1 + l + sovInner(uint64(l))
+	}
+	if m.AlreadyClaimed {
+		n += 2
+	}
+	if m.Unread != 0 {
+		n += 1 + sovInner(uint64(m.Unread))
+	}
+	if m.Mail != nil {
+		l = m.Mail.Size()
+		n += 1 + l + sovInner(uint64(l))
+	}
+	return n
+}
+
+func (m *MailUnclaimReq) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.RoleId != 0 {
+		n += 1 + sovInner(uint64(m.RoleId))
+	}
+	if m.MailId != 0 {
+		n += 1 + sovInner(uint64(m.MailId))
+	}
+	l = len(m.ClaimToken)
+	if l > 0 {
+		n += 1 + l + sovInner(uint64(l))
+	}
+	return n
+}
+
+func (m *MailUnclaimAck) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Code != 0 {
+		n += 1 + sovInner(uint64(m.Code))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovInner(uint64(l))
 	}
 	return n
 }
@@ -6234,6 +7688,1567 @@ func (m *GuildMembershipNotify) Unmarshal(dAtA []byte) error {
 					break
 				}
 			}
+		default:
+			iNdEx = preIndex
+			skippy, err := skipInner(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthInner
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *RegisterMail) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowInner
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: RegisterMail: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: RegisterMail: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ClientId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.ClientId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Ts", wireType)
+			}
+			m.Ts = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Ts |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Nonce", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Nonce = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Hmac", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Hmac = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipInner(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthInner
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *RegisterMailAck) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowInner
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: RegisterMailAck: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: RegisterMailAck: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Code", wireType)
+			}
+			m.Code = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Code |= int32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := skipInner(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthInner
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MailS2C) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowInner
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MailS2C: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MailS2C: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Uid", wireType)
+			}
+			m.Uid = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Uid |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MsgId", wireType)
+			}
+			m.MsgId = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.MsgId |= uint32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Payload", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Payload = append(m.Payload[:0], dAtA[iNdEx:postIndex]...)
+			if m.Payload == nil {
+				m.Payload = []byte{}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipInner(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthInner
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MailPush) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowInner
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MailPush: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MailPush: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType == 0 {
+				var v int64
+				for shift := uint(0); ; shift += 7 {
+					if shift >= 64 {
+						return ErrIntOverflowInner
+					}
+					if iNdEx >= l {
+						return io.ErrUnexpectedEOF
+					}
+					b := dAtA[iNdEx]
+					iNdEx++
+					v |= int64(b&0x7F) << shift
+					if b < 0x80 {
+						break
+					}
+				}
+				m.RoleIds = append(m.RoleIds, v)
+			} else if wireType == 2 {
+				var packedLen int
+				for shift := uint(0); ; shift += 7 {
+					if shift >= 64 {
+						return ErrIntOverflowInner
+					}
+					if iNdEx >= l {
+						return io.ErrUnexpectedEOF
+					}
+					b := dAtA[iNdEx]
+					iNdEx++
+					packedLen |= int(b&0x7F) << shift
+					if b < 0x80 {
+						break
+					}
+				}
+				if packedLen < 0 {
+					return ErrInvalidLengthInner
+				}
+				postIndex := iNdEx + packedLen
+				if postIndex < 0 {
+					return ErrInvalidLengthInner
+				}
+				if postIndex > l {
+					return io.ErrUnexpectedEOF
+				}
+				var elementCount int
+				var count int
+				for _, integer := range dAtA[iNdEx:postIndex] {
+					if integer < 128 {
+						count++
+					}
+				}
+				elementCount = count
+				if elementCount != 0 && len(m.RoleIds) == 0 {
+					m.RoleIds = make([]int64, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v int64
+					for shift := uint(0); ; shift += 7 {
+						if shift >= 64 {
+							return ErrIntOverflowInner
+						}
+						if iNdEx >= l {
+							return io.ErrUnexpectedEOF
+						}
+						b := dAtA[iNdEx]
+						iNdEx++
+						v |= int64(b&0x7F) << shift
+						if b < 0x80 {
+							break
+						}
+					}
+					m.RoleIds = append(m.RoleIds, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field RoleIds", wireType)
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Mail", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			if m.Mail == nil {
+				m.Mail = &MailInfo{}
+			}
+			if err := m.Mail.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipInner(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthInner
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MailSendReq) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowInner
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MailSendReq: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MailSendReq: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Type", wireType)
+			}
+			m.Type = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Type |= MailType(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Title", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Title = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Content", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Content = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SenderName", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.SenderName = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SenderRoleId", wireType)
+			}
+			m.SenderRoleId = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.SenderRoleId |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Attachments", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Attachments = append(m.Attachments, &MailAttachment{})
+			if err := m.Attachments[len(m.Attachments)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ExpireAt", wireType)
+			}
+			m.ExpireAt = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.ExpireAt |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 8:
+			if wireType == 0 {
+				var v int64
+				for shift := uint(0); ; shift += 7 {
+					if shift >= 64 {
+						return ErrIntOverflowInner
+					}
+					if iNdEx >= l {
+						return io.ErrUnexpectedEOF
+					}
+					b := dAtA[iNdEx]
+					iNdEx++
+					v |= int64(b&0x7F) << shift
+					if b < 0x80 {
+						break
+					}
+				}
+				m.RoleIds = append(m.RoleIds, v)
+			} else if wireType == 2 {
+				var packedLen int
+				for shift := uint(0); ; shift += 7 {
+					if shift >= 64 {
+						return ErrIntOverflowInner
+					}
+					if iNdEx >= l {
+						return io.ErrUnexpectedEOF
+					}
+					b := dAtA[iNdEx]
+					iNdEx++
+					packedLen |= int(b&0x7F) << shift
+					if b < 0x80 {
+						break
+					}
+				}
+				if packedLen < 0 {
+					return ErrInvalidLengthInner
+				}
+				postIndex := iNdEx + packedLen
+				if postIndex < 0 {
+					return ErrInvalidLengthInner
+				}
+				if postIndex > l {
+					return io.ErrUnexpectedEOF
+				}
+				var elementCount int
+				var count int
+				for _, integer := range dAtA[iNdEx:postIndex] {
+					if integer < 128 {
+						count++
+					}
+				}
+				elementCount = count
+				if elementCount != 0 && len(m.RoleIds) == 0 {
+					m.RoleIds = make([]int64, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v int64
+					for shift := uint(0); ; shift += 7 {
+						if shift >= 64 {
+							return ErrIntOverflowInner
+						}
+						if iNdEx >= l {
+							return io.ErrUnexpectedEOF
+						}
+						b := dAtA[iNdEx]
+						iNdEx++
+						v |= int64(b&0x7F) << shift
+						if b < 0x80 {
+							break
+						}
+					}
+					m.RoleIds = append(m.RoleIds, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field RoleIds", wireType)
+			}
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field All", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.All = bool(v != 0)
+		default:
+			iNdEx = preIndex
+			skippy, err := skipInner(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthInner
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MailSendAck) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowInner
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MailSendAck: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MailSendAck: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Code", wireType)
+			}
+			m.Code = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Code |= int32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MailId", wireType)
+			}
+			m.MailId = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.MailId |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Queued", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.Queued = bool(v != 0)
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Recipients", wireType)
+			}
+			m.Recipients = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Recipients |= int32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := skipInner(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthInner
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MailClaimAttachmentReq) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowInner
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MailClaimAttachmentReq: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MailClaimAttachmentReq: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RoleId", wireType)
+			}
+			m.RoleId = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.RoleId |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MailId", wireType)
+			}
+			m.MailId = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.MailId |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := skipInner(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthInner
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MailClaimAttachmentAck) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowInner
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MailClaimAttachmentAck: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MailClaimAttachmentAck: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Code", wireType)
+			}
+			m.Code = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Code |= int32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Attachments", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Attachments = append(m.Attachments, &MailAttachment{})
+			if err := m.Attachments[len(m.Attachments)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ClaimToken", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.ClaimToken = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AlreadyClaimed", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.AlreadyClaimed = bool(v != 0)
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Unread", wireType)
+			}
+			m.Unread = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Unread |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Mail", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			if m.Mail == nil {
+				m.Mail = &MailInfo{}
+			}
+			if err := m.Mail.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipInner(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthInner
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MailUnclaimReq) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowInner
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MailUnclaimReq: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MailUnclaimReq: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RoleId", wireType)
+			}
+			m.RoleId = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.RoleId |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MailId", wireType)
+			}
+			m.MailId = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.MailId |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ClaimToken", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.ClaimToken = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipInner(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthInner
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MailUnclaimAck) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowInner
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MailUnclaimAck: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MailUnclaimAck: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Code", wireType)
+			}
+			m.Code = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Code |= int32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowInner
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthInner
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthInner
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipInner(dAtA[iNdEx:])

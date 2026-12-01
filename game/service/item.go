@@ -292,9 +292,22 @@ func (m *UserManager) UseItem(ctx context.Context, uid int64, itemID, count int6
 	}, nil
 }
 
+// GrantGoods 给在线角色批量发放道具/货币（如邮件附件），一次持久化，失败整体回滚
+func (m *UserManager) GrantGoods(ctx context.Context, uid int64, rewards []model.TaskReward) error {
+	ou, ok := m.users[uid]
+	if !ok || ou.User.OnlineRole == nil {
+		return repo.ErrNotOnline
+	}
+	return m.grantGoodsToRole(ctx, ou.User.OnlineRole, rewards)
+}
+
 // GrantTaskReward 实现 TaskRewardGranter：按奖励列表批量入库（一次持久化）
 func (m *UserManager) GrantTaskReward(ctx context.Context, uid int64, role *model.Role,
 	_ TaskDef, rewards []model.TaskReward) error {
+	return m.grantGoodsToRole(ctx, role, rewards)
+}
+
+func (m *UserManager) grantGoodsToRole(ctx context.Context, role *model.Role, rewards []model.TaskReward) error {
 	if len(rewards) == 0 {
 		return nil
 	}
@@ -306,11 +319,19 @@ func (m *UserManager) GrantTaskReward(ctx context.Context, uid int64, role *mode
 				role.Items, role.Currencies = prevItems, prevCurrencies
 				return fmt.Errorf("reward item %d not found", r.ID)
 			}
+			if r.Count <= 0 {
+				role.Items, role.Currencies = prevItems, prevCurrencies
+				return fmt.Errorf("reward item %d count must be > 0", r.ID)
+			}
 			if err := applyGoods(role, r.Type, r.ID, r.Count); err != nil {
 				role.Items, role.Currencies = prevItems, prevCurrencies
 				return err
 			}
 		case model.GoodsCurrency:
+			if r.Count <= 0 {
+				role.Items, role.Currencies = prevItems, prevCurrencies
+				return fmt.Errorf("reward currency %d count must be > 0", r.ID)
+			}
 			if err := applyGoods(role, r.Type, r.ID, r.Count); err != nil {
 				role.Items, role.Currencies = prevItems, prevCurrencies
 				return err

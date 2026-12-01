@@ -474,3 +474,85 @@ message ChatReadAck {
 message ChatNotify {
   ChatMessage message = 1;
 }
+
+// ---------- 邮件 ----------
+
+enum MailType {
+  MAIL_TYPE_SYSTEM   = 0; // 系统
+  MAIL_TYPE_ACTIVITY = 1; // 活动
+  MAIL_TYPE_GM       = 2; // GM
+  MAIL_TYPE_PLAYER   = 3; // 玩家
+}
+
+enum MailAttachmentType {
+  MAIL_ATTACHMENT_TYPE_NONE     = 0;
+  MAIL_ATTACHMENT_TYPE_ITEM     = 1; // 道具
+  MAIL_ATTACHMENT_TYPE_CURRENCY = 2; // 货币
+}
+
+message MailAttachment {
+  MailAttachmentType type  = 1;
+  int64              id    = 2; // 道具/货币 ID
+  int64              count = 3;
+}
+
+message MailInfo {
+  int64        mail_id       = 1;
+  MailType     type          = 2;
+  string       title         = 3;
+  string       content       = 4;
+  string       sender_name   = 5;
+  repeated MailAttachment attachments = 6;
+  int64        created_at    = 7; // Unix 秒
+  int64        expire_at     = 8; // Unix 秒；0=不过期
+  bool         read          = 9;
+  bool         claimed       = 10;
+}
+
+message MailListReq {
+  int32 offset      = 1;
+  int32 limit       = 2; // 0=默认值
+  bool  only_unread = 3;
+}
+message MailListAck {
+  int32  code     = 1;
+  string reason   = 2;
+  repeated MailInfo mails = 3;
+  int64  unread   = 4;
+  int32  total    = 5;
+}
+
+message MailDetailReq {
+  int64 mail_id = 1;
+}
+message MailDetailAck {
+  int32    code     = 1;
+  string   reason   = 2;
+  MailInfo mail     = 3;
+  int64    unread   = 4; // 读取详情后自动标记已读
+}
+
+message MailReadReq {
+  int64 mail_id = 1;
+}
+message MailReadAck {
+  int32  code     = 1;
+  string reason   = 2;
+  int64  unread   = 3;
+}
+
+message ClaimMailReq {
+  int64 mail_id = 1;
+}
+message ClaimMailAck {
+  int32  code     = 1;
+  string reason   = 2;
+  repeated MailAttachment attachments = 3; // 本次发放的附件
+  int64  unread   = 4;
+  MailInfo mail   = 5; // 领取后的邮件状态
+}
+
+// 新邮件通知
+message MailNotify {
+  MailInfo mail = 1;
+}
