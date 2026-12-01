@@ -31,4 +31,6 @@ type Role struct {
 	Items []RoleItem `json:"items,omitempty"`
 	// Currencies 角色货币钱包（内嵌 roles 文档，仅 LoadRole 加载）
 	Currencies []RoleCurrency `json:"currencies,omitempty"`
+	// Activities 角色活动进度（内嵌 roles 文档，仅 LoadRole 加载）
+	Activities []RoleActivity `json:"activities,omitempty"`
 }

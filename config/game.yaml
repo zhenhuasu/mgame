@@ -47,6 +47,10 @@ chatSecret: "dev-chat-secret"
 mailServers: ["127.0.0.1:8906"]
 mailSecret: "dev-mail-secret"
 
+# activity 服务（限时活动）；未启用注册中心时静态连接
+activityServers: ["127.0.0.1:8907"]
+activitySecret: "dev-activity-secret"
+
 # 角色成长：升到下一级需 expBase*当前等级经验，每次升级战力 +powerPerLevel
 role:
   expBase: 100

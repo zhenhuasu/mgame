@@ -1,0 +1,112 @@
+package handler
+
+import (
+	"time"
+
+	"github.com/davyxu/cellnet"
+	"github.com/davyxu/golog"
+
+	"github.com/zhenhuasu/mgame/activity/model"
+	"github.com/zhenhuasu/mgame/activity/service"
+	"github.com/zhenhuasu/mgame/core/auth"
+	"github.com/zhenhuasu/mgame/core/net"
+
+	pb "github.com/zhenhuasu/mgame/proto"
+)
+
+var log = golog.New("activity.handler")
+
+type Handler struct {
+	mgr      *service.Manager
+	secret   string
+	authed   map[int64]bool
+	sessions map[int64]cellnet.Session
+}
+
+func New(mgr *service.Manager, secret string) *Handler {
+	return &Handler{
+		mgr:      mgr,
+		secret:   secret,
+		authed:   make(map[int64]bool),
+		sessions: make(map[int64]cellnet.Session),
+	}
+}
+
+func (h *Handler) Register() {
+	net.Register("SessionClosed", h.onClosed)
+	net.Register(&pb.RegisterActivity{}, h.onRegister)
+}
+
+func (h *Handler) onClosed(ev cellnet.Event) {
+	sid := ev.Session().ID()
+	delete(h.authed, sid)
+	delete(h.sessions, sid)
+}
+
+func (h *Handler) onRegister(ev cellnet.Event) {
+	msg := ev.Message().(*pb.RegisterActivity)
+	ses := ev.Session()
+	if err := auth.VerifyPeer(h.secret, msg.ClientId, msg.Ts, msg.Nonce, msg.Hmac, time.Now()); err != nil {
+		log.Warnf("register activity rejected id=%q session=%d: %v", msg.ClientId, ses.ID(), err)
+		ses.Send(&pb.RegisterActivityAck{Code: 1})
+		ses.Close()
+		return
+	}
+	h.authed[ses.ID()] = true
+	h.sessions[ses.ID()] = ses
+	ses.Send(&pb.RegisterActivityAck{Code: 0})
+	h.sendTo(ses)
+	log.Infof("register activity id=%q session=%d", msg.ClientId, ses.ID())
+}
+
+func (h *Handler) SyncActivities(defs []model.Definition) {
+	for _, ses := range h.sessions {
+		h.sendTo(ses, defs...)
+	}
+}
+
+func (h *Handler) sendTo(ses cellnet.Session, defs ...model.Definition) {
+	if len(defs) == 0 {
+		defs = h.mgr.Definitions()
+	}
+	msg := &pb.ActivitySync{}
+	for i := range defs {
+		msg.Activities = append(msg.Activities, toPB(&defs[i]))
+	}
+	ses.Send(msg)
+}
+
+func toPB(d *model.Definition) *pb.ActivityDefinition {
+	out := &pb.ActivityDefinition{
+		ActivityId:    d.ID,
+		Name:          d.Name,
+		Desc:          d.Desc,
+		State:         pb.ActivityState(d.State),
+		StartAt:       d.StartAt.Unix(),
+		EndAt:         d.EndAt.Unix(),
+		ConditionType: conditionType(d.ConditionType),
+		Target:        d.Target,
+	}
+	for _, r := range d.Rewards {
+		out.Rewards = append(out.Rewards, &pb.TaskReward{
+			Type:  rewardType(r.Type),
+			Id:    r.ID,
+			Count: r.Count,
+		})
+	}
+	return out
+}
+
+func conditionType(s string) pb.ActivityConditionType {
+	if s == "login" {
+		return pb.ActivityConditionType_ACTIVITY_CONDITION_LOGIN
+	}
+	return pb.ActivityConditionType_ACTIVITY_CONDITION_LEVEL
+}
+
+func rewardType(s string) pb.TaskRewardType {
+	if s == "currency" {
+		return pb.TaskRewardType_TASK_REWARD_TYPE_CURRENCY
+	}
+	return pb.TaskRewardType_TASK_REWARD_TYPE_ITEM
+}

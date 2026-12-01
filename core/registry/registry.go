@@ -13,12 +13,13 @@ import (
 
 // 预置服务名（后续服务自行扩展）
 const (
-	ServiceGate  = "gate"
-	ServiceGame  = "game"
-	ServiceGuild = "guild"
-	ServiceRank  = "rank"
-	ServiceChat  = "chat"
-	ServiceMail  = "mail"
+	ServiceGate     = "gate"
+	ServiceGame     = "game"
+	ServiceGuild    = "guild"
+	ServiceRank     = "rank"
+	ServiceChat     = "chat"
+	ServiceMail     = "mail"
+	ServiceActivity = "activity"
 )
 
 // Instance 注册的服务实例

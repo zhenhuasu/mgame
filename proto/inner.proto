@@ -265,3 +265,23 @@ message MailUnclaimAck {
   int32  code   = 1;
   string reason = 2;
 }
+
+// ---------- game↔activity 内网协议（tcp.ltv） ----------
+
+// 握手：game 连上 activity 后先发
+// hmac = base64(HMAC-SHA256(activitySecret, client_id|ts|nonce))，secret 为空时留空
+message RegisterActivity {
+  string client_id = 1;
+  int64  ts        = 2;
+  string nonce     = 3;
+  string hmac      = 4;
+}
+
+message RegisterActivityAck {
+  int32 code = 1;
+}
+
+// 活动全量同步（activity → 所有已握手 game）：状态变化、配置重载、game 注册时发送
+message ActivitySync {
+  repeated ActivityDefinition activities = 1;
+}

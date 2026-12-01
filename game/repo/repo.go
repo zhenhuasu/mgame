@@ -38,6 +38,8 @@ type UserRepo interface {
 	UpdateRoleTasks(ctx context.Context, role *model.Role) error
 	// UpdateRoleInventory 仅更新角色道具与货币（内嵌 roles.items/currencies）
 	UpdateRoleInventory(ctx context.Context, role *model.Role) error
+	// UpdateRoleActivities 仅更新角色活动进度（内嵌 roles.activities）
+	UpdateRoleActivities(ctx context.Context, role *model.Role) error
 	// UpdateRoleGuild 仅更新角色公会 ID（按 role_id，离线角色也可更新）
 	UpdateRoleGuild(ctx context.Context, roleID, guildID int64) error
 	// EnsureIndexes 创建唯一索引，失败返回 error（启动时调用一次）

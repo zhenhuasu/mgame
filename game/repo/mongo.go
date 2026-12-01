@@ -41,6 +41,7 @@ type roleDoc struct {
 	Tasks      []roleTaskDoc     `bson:"tasks,omitempty"`
 	Items      []roleItemDoc     `bson:"items,omitempty"`
 	Currencies []roleCurrencyDoc `bson:"currencies,omitempty"`
+	Activities []roleActivityDoc `bson:"activities,omitempty"`
 	CreatedAt  time.Time         `bson:"created_at"`
 	UpdatedAt  time.Time         `bson:"updated_at"`
 }
@@ -62,6 +63,14 @@ type roleItemDoc struct {
 type roleCurrencyDoc struct {
 	CurrencyID int64 `bson:"currency_id"`
 	Count      int64 `bson:"count"`
+}
+
+// roleActivityDoc 角色活动进度（内嵌 roles.activities）
+type roleActivityDoc struct {
+	ActivityID    string `bson:"activity_id"`
+	Progress      int64  `bson:"progress"`
+	Claimed       bool   `bson:"claimed"`
+	LastLoginDate string `bson:"last_login_date,omitempty"`
 }
 
 // roleIDDoc 仅取角色 ID 的投影
@@ -189,6 +198,7 @@ func (r *mongoRepo) LoadRole(ctx context.Context, account string, roleID int64) 
 		Tasks:      toRoleTasks(doc.Tasks),
 		Items:      toRoleItems(doc.Items),
 		Currencies: toRoleCurrencies(doc.Currencies),
+		Activities: toRoleActivities(doc.Activities),
 	}, true, nil
 }
 
@@ -212,6 +222,21 @@ func toRoleCurrencies(docs []roleCurrencyDoc) []model.RoleCurrency {
 	out := make([]model.RoleCurrency, 0, len(docs))
 	for _, d := range docs {
 		out = append(out, model.RoleCurrency{CurrencyID: d.CurrencyID, Count: d.Count})
+	}
+	return out
+}
+
+// toRoleActivities 文档 → 领域模型（nil 保持 nil）
+func toRoleActivities(docs []roleActivityDoc) []model.RoleActivity {
+	if docs == nil {
+		return nil
+	}
+	out := make([]model.RoleActivity, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, model.RoleActivity{
+			ActivityID: d.ActivityID, Progress: d.Progress,
+			Claimed: d.Claimed, LastLoginDate: d.LastLoginDate,
+		})
 	}
 	return out
 }
@@ -326,6 +351,28 @@ func (r *mongoRepo) UpdateRoleInventory(ctx context.Context, role *model.Role) e
 	)
 	if err != nil {
 		return fmt.Errorf("update role inventory %q#%d: %w", role.Account, role.ID, err)
+	}
+	if res.MatchedCount == 0 {
+		return fmt.Errorf("role %d not found", role.ID)
+	}
+	return nil
+}
+
+// UpdateRoleActivities 仅更新内嵌活动进度（不触碰成长/任务/库存字段）
+func (r *mongoRepo) UpdateRoleActivities(ctx context.Context, role *model.Role) error {
+	activities := make([]roleActivityDoc, 0, len(role.Activities))
+	for _, a := range role.Activities {
+		activities = append(activities, roleActivityDoc{
+			ActivityID: a.ActivityID, Progress: a.Progress,
+			Claimed: a.Claimed, LastLoginDate: a.LastLoginDate,
+		})
+	}
+	res, err := dbmongo.UpdateOne(ctx, r.roles,
+		bson.M{"role_id": role.ID, "account": role.Account},
+		bson.M{"$set": bson.M{"activities": activities, "updated_at": time.Now()}},
+	)
+	if err != nil {
+		return fmt.Errorf("update role activities %q#%d: %w", role.Account, role.ID, err)
 	}
 	if res.MatchedCount == 0 {
 		return fmt.Errorf("role %d not found", role.ID)

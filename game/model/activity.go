@@ -1,0 +1,8 @@
+package model
+
+type RoleActivity struct {
+	ActivityID    string `json:"activity_id"`
+	Progress      int64  `json:"progress"`
+	Claimed       bool   `json:"claimed"`
+	LastLoginDate string `json:"last_login_date,omitempty"`
+}

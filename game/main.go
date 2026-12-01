@@ -12,6 +12,7 @@ import (
 	"github.com/zhenhuasu/mgame/core/net"
 	"github.com/zhenhuasu/mgame/core/redis"
 	"github.com/zhenhuasu/mgame/core/registry"
+	activityclient "github.com/zhenhuasu/mgame/game/client/activity"
 	"github.com/zhenhuasu/mgame/game/client/chat"
 	"github.com/zhenhuasu/mgame/game/client/guild"
 	mailclient "github.com/zhenhuasu/mgame/game/client/mail"
@@ -128,6 +129,7 @@ func main() {
 	}
 	mgr.SetItemEngine(itemEngine)
 	mgr.SetTaskRewardGranter(mgr)
+	mgr.SetActivityEngine(service.NewActivityEngine())
 
 	// guild 连接池：registry 启用时按注册中心发现 guild，否则静态 GuildServers
 	var gdis discover.Discovery = discover.Static(cfg.GuildServers)
@@ -158,6 +160,13 @@ func main() {
 	mailclient.SetSecret(cfg.MailSecret)
 	mpool := mailclient.New(cfg.GameID, mdis)
 
+	var adis discover.Discovery = discover.Static(cfg.ActivityServers)
+	if reg := net.Registry(); reg != nil {
+		adis = discover.NewRegistry(reg, registry.ServiceActivity, adis)
+	}
+	activityclient.SetSecret(cfg.ActivitySecret)
+	apool := activityclient.New(cfg.GameID, adis)
+
 	h := handler.New(mgr, cfg.GateSecret, gpool, rpool, cpool, mpool)
 	mgr.SetProgressNotifier(h)
 	mgr.SetTaskNotifier(h)
@@ -166,10 +175,12 @@ func main() {
 	cpool.SetForwarder(h)
 	cpool.SetResync(h.ResyncChatGuild)
 	mpool.SetForwarder(h)
+	apool.SetForwarder(h)
 	gpool.Start(ctx)
 	rpool.Start(ctx)
 	cpool.Start(ctx)
 	mpool.Start(ctx)
+	apool.Start(ctx)
 
 	// 监听 gate 连入（内部阻塞在事件循环，ctx 取消后返回）
 	if err := network.Listen(ctx, cfg, h); err != nil {

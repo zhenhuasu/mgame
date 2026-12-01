@@ -75,6 +75,8 @@ func main() {
 	mailOffset := flag.Int("mail-offset", 0, "邮件列表偏移")
 	mailLimit := flag.Int("mail-limit", 20, "邮件列表条数")
 	mailUnread := flag.Bool("mail-unread", false, "邮件列表只看未读")
+	activityOp := flag.String("activity", "", "活动操作: list|claim")
+	activityID := flag.String("activity-id", "", "活动 id（claim 用）")
 	flag.Parse()
 
 	queue := cellnet.NewEventQueue()
@@ -193,6 +195,17 @@ func main() {
 					m.MailId, m.Type, m.Title, len(m.Attachments))
 			}
 			events <- evt{"mailnotify", msg}
+
+		case *pb.ActivityListAck:
+			events <- evt{"activitylistack", msg}
+		case *pb.ClaimActivityRewardAck:
+			events <- evt{"claimactivityack", msg}
+		case *pb.ActivityStateNotify:
+			if d := msg.Activity; d != nil {
+				log.Infof("ActivityStateNotify id=%s name=%q state=%s",
+					d.ActivityId, d.Name, activityStateName(d.State))
+			}
+			events <- evt{"activitystatenotify", msg}
 
 		case *pb.GuildInviteNtf:
 			log.Infof("GuildInviteNtf guild=%d %q by=%d(%q)", msg.GuildId, msg.GuildName, msg.InvitedBy, msg.InvitedByName)
@@ -368,6 +381,11 @@ func main() {
 			op: *mailOp, mailID: *mailID, offset: int32(*mailOffset),
 			limit: int32(*mailLimit), onlyUnread: *mailUnread,
 		}, waitFor, exit)
+	}
+
+	// 3.596 活动操作（进入游戏后）
+	if *activityOp != "" {
+		runActivity(conn, activityOpts{op: *activityOp, id: *activityID}, waitFor, exit)
 	}
 
 	// 3.6 公会操作（进入游戏后）

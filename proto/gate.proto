@@ -556,3 +556,55 @@ message ClaimMailAck {
 message MailNotify {
   MailInfo mail = 1;
 }
+
+// ---------- 活动 ----------
+
+enum ActivityState {
+  ACTIVITY_STATE_NOT_STARTED = 0; // 未开始
+  ACTIVITY_STATE_RUNNING     = 1; // 进行中
+  ACTIVITY_STATE_ENDED       = 2; // 已结束
+}
+
+enum ActivityConditionType {
+  ACTIVITY_CONDITION_LEVEL = 0; // 达到等级
+  ACTIVITY_CONDITION_LOGIN = 1; // 活动期间累计登录天数
+}
+
+message ActivityDefinition {
+  string                activity_id    = 1;
+  string                name           = 2;
+  string                desc           = 3;
+  ActivityState         state          = 4;
+  int64                 start_at       = 5; // Unix 秒
+  int64                 end_at         = 6; // Unix 秒
+  ActivityConditionType condition_type = 7;
+  int64                 target         = 8;
+  repeated TaskReward   rewards        = 9;
+}
+
+message ActivityInfo {
+  ActivityDefinition definition = 1;
+  int64              progress    = 2;
+  bool               claimed     = 3;
+}
+
+message ActivityListReq {}
+message ActivityListAck {
+  int32                code       = 1;
+  string               reason     = 2;
+  repeated ActivityInfo activities = 3;
+}
+
+message ClaimActivityRewardReq {
+  string activity_id = 1;
+}
+message ClaimActivityRewardAck {
+  int32              code     = 1;
+  string             reason   = 2;
+  ActivityInfo       activity = 3;
+  repeated TaskReward rewards = 4; // 本次发放的奖励
+}
+
+message ActivityStateNotify {
+  ActivityDefinition activity = 1;
+}

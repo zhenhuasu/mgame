@@ -1,0 +1,38 @@
+# 活动服务配置
+listen: "127.0.0.1:8907"
+logLevel: debug
+
+# 活动服↔game 共享密钥（RegisterActivity HMAC）；空=不校验，仅联调
+activitySecret: "dev-activity-secret"
+
+# 实例标识与对外可达地址（注册到 etcd 用，空 = 自动生成 / 回退 listen）
+activityId: ""
+advertise: ""
+# 服务注册与发现（etcd）；endpoints 空 = 不注册
+registry:
+  endpoints: []
+  prefix: ""
+  ttl: 10
+
+# 活动定义：conditionType=level|login；时间使用 RFC3339
+activity:
+  activities:
+    - id: level_10
+      name: 等级冲刺
+      desc: 活动期间角色达到 10 级即可领奖
+      startAt: "2026-01-01T00:00:00+08:00"
+      endAt: "2030-12-31T23:59:59+08:00"
+      conditionType: level
+      target: 10
+      rewards:
+        - { type: item, id: 1003, count: 1 }
+        - { type: currency, id: 1, count: 500 }
+    - id: login_3
+      name: 累计登录
+      desc: 活动期间累计登录 3 天即可领奖
+      startAt: "2026-01-01T00:00:00+08:00"
+      endAt: "2030-12-31T23:59:59+08:00"
+      conditionType: login
+      target: 3
+      rewards:
+        - { type: item, id: 1001, count: 5 }

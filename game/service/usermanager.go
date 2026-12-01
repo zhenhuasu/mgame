@@ -54,6 +54,7 @@ type UserManager struct {
 	taskHooks      []TaskCompletionHook
 	rewardGranter  TaskRewardGranter
 	itemEngine     *ItemEngine
+	activityEngine *ActivityEngine
 	users          map[int64]*OnlineUser // uid → 在线用户
 }
 
@@ -375,6 +376,9 @@ func (m *UserManager) EnterGame(ctx context.Context, uid int64, roleID int64) (*
 		if err := m.syncTasks(ctx, uid, role, false); err != nil {
 			log.Warnf("sync tasks uid=%d role=%d: %v", uid, role.ID, err)
 		}
+		if err := m.syncActivities(ctx, uid, role, true); err != nil {
+			log.Warnf("sync activities uid=%d role=%d: %v", uid, role.ID, err)
+		}
 		m.notifyProgress(uid, role, 0)
 		return role, nil
 	}
@@ -390,6 +394,9 @@ func (m *UserManager) EnterGame(ctx context.Context, uid int64, roleID int64) (*
 	ou.User.OnlineRole = role
 	if err := m.syncTasks(ctx, uid, role, false); err != nil {
 		log.Warnf("sync tasks uid=%d role=%d: %v", uid, role.ID, err)
+	}
+	if err := m.syncActivities(ctx, uid, role, true); err != nil {
+		log.Warnf("sync activities uid=%d role=%d: %v", uid, role.ID, err)
 	}
 	m.notifyProgress(uid, role, 0)
 	return role, nil
@@ -438,6 +445,9 @@ func (m *UserManager) GainExp(ctx context.Context, uid int64, amount int64) (*mo
 		m.notifyProgress(uid, role, levelUps)
 		if err := m.applyTaskEvent(ctx, uid, role, TaskEvent{Kind: TaskEventLevel, Value: int64(role.Level)}, true); err != nil {
 			log.Warnf("apply task level event uid=%d role=%d: %v", uid, role.ID, err)
+		}
+		if err := m.syncActivities(ctx, uid, role, false); err != nil {
+			log.Warnf("sync activities uid=%d role=%d: %v", uid, role.ID, err)
 		}
 	}
 	return role, levelUps, nil

@@ -102,6 +102,11 @@ func (c *cached) UpdateRoleInventory(ctx context.Context, role *model.Role) erro
 	return c.inner.UpdateRoleInventory(ctx, role)
 }
 
+// UpdateRoleActivities 直通内层（活动进度不缓存）
+func (c *cached) UpdateRoleActivities(ctx context.Context, role *model.Role) error {
+	return c.inner.UpdateRoleActivities(ctx, role)
+}
+
 // UpdateRoleGuild 直通内层（guild_id 不缓存）
 func (c *cached) UpdateRoleGuild(ctx context.Context, roleID, guildID int64) error {
 	return c.inner.UpdateRoleGuild(ctx, roleID, guildID)

@@ -22,6 +22,7 @@ func registerForwardHandlers(h *Handler) {
 	registerGuildHandlers(h)
 	registerChatHandlers(h)
 	registerMailHandlers(h)
+	registerActivityHandlers(h)
 }
 
 // onHello 演示消息
