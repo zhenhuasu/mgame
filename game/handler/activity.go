@@ -77,13 +77,18 @@ func (h *Handler) SyncActivities(defs []*pb.ActivityDefinition) {
 }
 
 func (h *Handler) pushActivityChanges(old, next []service.ActivityDef) {
-	prev := make(map[string]int32, len(old))
+	type key struct {
+		state   int32
+		startAt int64
+		endAt   int64
+	}
+	prev := make(map[string]key, len(old))
 	for _, d := range old {
-		prev[d.ID] = d.State
+		prev[d.ID] = key{state: d.State, startAt: d.StartAt.Unix(), endAt: d.EndAt.Unix()}
 	}
 	for _, d := range next {
-		state, ok := prev[d.ID]
-		if ok && state == d.State {
+		k := key{state: d.State, startAt: d.StartAt.Unix(), endAt: d.EndAt.Unix()}
+		if oldKey, ok := prev[d.ID]; ok && oldKey == k {
 			continue
 		}
 		ntf := &pb.ActivityStateNotify{Activity: toPBActivityDef(d)}

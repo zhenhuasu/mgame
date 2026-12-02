@@ -42,6 +42,12 @@ func (h *Handler) onRegisterGate(ev cellnet.Event) {
 		ses.Close()
 		return
 	}
+	if msg.ServerId != h.serverID {
+		log.Warnf("register gate rejected id=%s session=%d server=%q want=%q", msg.GateId, ses.ID(), msg.ServerId, h.serverID)
+		ses.Send(&pb.RegisterAck{Code: 1})
+		ses.Close()
+		return
+	}
 
 	h.authed[ses.ID()] = true
 	log.Infof("register gate id=%s session=%d", msg.GateId, ses.ID())

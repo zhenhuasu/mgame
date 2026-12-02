@@ -20,8 +20,8 @@ func SetSecret(s string) {
 }
 
 // signRegisterGame 构造带 HMAC 的握手消息；密钥为空则留空（联调）
-func signRegisterGame(gameID string) *pb.RegisterGame {
-	req := &pb.RegisterGame{GameId: gameID}
+func signRegisterGame(gameID, serverID string) *pb.RegisterGame {
+	req := &pb.RegisterGame{GameId: gameID, ServerId: serverID}
 	if guildSecret == "" {
 		return req
 	}

@@ -27,10 +27,11 @@ func Listen(ctx context.Context, cfg *config.Activity, h *handler.Handler, mgr *
 	})
 
 	r, err := net.RegisterSelf(ctx, registry.Instance{
-		Service: registry.ServiceActivity,
-		ID:      cfg.ActivityID,
-		Addr:    cfg.Advertise,
-		Meta:    map[string]string{"listen": cfg.Listen},
+		Service:  registry.ServiceActivity,
+		ServerID: cfg.ServerID,
+		ID:       cfg.ActivityID,
+		Addr:     cfg.Advertise,
+		Meta:     map[string]string{"listen": cfg.Listen},
 	})
 	if err != nil {
 		log.Warnf("register activity self failed: %v", err)

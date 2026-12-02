@@ -134,40 +134,40 @@ func main() {
 	// guild 连接池：registry 启用时按注册中心发现 guild，否则静态 GuildServers
 	var gdis discover.Discovery = discover.Static(cfg.GuildServers)
 	if reg := net.Registry(); reg != nil {
-		gdis = discover.NewRegistry(reg, registry.ServiceGuild, gdis)
+		gdis = discover.NewRegistry(reg, registry.ServiceGuild, cfg.ServerID, gdis)
 	}
 	guild.SetSecret(cfg.GuildSecret)
-	gpool := guild.New(cfg.GameID, gdis)
+	gpool := guild.New(cfg.GameID, cfg.ServerID, gdis)
 
 	var rdis discover.Discovery = discover.Static(cfg.RankServers)
 	if reg := net.Registry(); reg != nil {
-		rdis = discover.NewRegistry(reg, registry.ServiceRank, rdis)
+		rdis = discover.NewRegistry(reg, registry.ServiceRank, cfg.ServerID, rdis)
 	}
 	rank.SetSecret(cfg.RankSecret)
-	rpool := rank.New(cfg.GameID, rdis)
+	rpool := rank.New(cfg.GameID, cfg.ServerID, rdis)
 
 	var cdis discover.Discovery = discover.Static(cfg.ChatServers)
 	if reg := net.Registry(); reg != nil {
-		cdis = discover.NewRegistry(reg, registry.ServiceChat, cdis)
+		cdis = discover.NewRegistry(reg, registry.ServiceChat, cfg.ServerID, cdis)
 	}
 	chat.SetSecret(cfg.ChatSecret)
-	cpool := chat.New(cfg.GameID, cdis)
+	cpool := chat.New(cfg.GameID, cfg.ServerID, cdis)
 
 	var mdis discover.Discovery = discover.Static(cfg.MailServers)
 	if reg := net.Registry(); reg != nil {
-		mdis = discover.NewRegistry(reg, registry.ServiceMail, mdis)
+		mdis = discover.NewRegistry(reg, registry.ServiceMail, cfg.ServerID, mdis)
 	}
 	mailclient.SetSecret(cfg.MailSecret)
-	mpool := mailclient.New(cfg.GameID, mdis)
+	mpool := mailclient.New(cfg.GameID, cfg.ServerID, mdis)
 
 	var adis discover.Discovery = discover.Static(cfg.ActivityServers)
 	if reg := net.Registry(); reg != nil {
-		adis = discover.NewRegistry(reg, registry.ServiceActivity, adis)
+		adis = discover.NewRegistry(reg, registry.ServiceActivity, cfg.ServerID, adis)
 	}
 	activityclient.SetSecret(cfg.ActivitySecret)
-	apool := activityclient.New(cfg.GameID, adis)
+	apool := activityclient.New(cfg.GameID, cfg.ServerID, cfg.Index, cfg.ServerOpenAtTime, adis)
 
-	h := handler.New(mgr, cfg.GateSecret, gpool, rpool, cpool, mpool)
+	h := handler.New(mgr, cfg.GateSecret, cfg.ServerID, gpool, rpool, cpool, mpool)
 	mgr.SetProgressNotifier(h)
 	mgr.SetTaskNotifier(h)
 	gpool.SetForwarder(h)

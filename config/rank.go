@@ -7,6 +7,7 @@ import (
 
 type Rank struct {
 	Listen      string   `yaml:"listen"`
+	ServerID    string   `yaml:"serverId"`
 	LogLevel    string   `yaml:"logLevel"`
 	RankSecret  string   `yaml:"rankSecret"`
 	RankID      string   `yaml:"rankId"`
@@ -53,6 +54,9 @@ func LoadRank(path string) (*Rank, error) {
 	cfg.RankOptions.ApplyDefaults()
 	if !cfg.Redis.Enabled() {
 		return nil, errf("redis.addr required")
+	}
+	if cfg.ServerID == "" {
+		return nil, errf("serverId required")
 	}
 	if cfg.Advertise == "" {
 		cfg.Advertise = cfg.Listen

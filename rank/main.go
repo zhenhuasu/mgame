@@ -41,7 +41,7 @@ func main() {
 	defer rdb.Close()
 
 	mgr := service.NewRankManager(repo.NewRedis(rdb), cfg.RankOptions.DefaultLimit, cfg.RankOptions.MaxLimit)
-	h := handler.New(mgr, cfg.RankSecret)
+	h := handler.New(mgr, cfg.RankSecret, cfg.ServerID)
 	mgr.SetNotifier(h)
 
 	if err := network.Listen(ctx, cfg, h); err != nil {

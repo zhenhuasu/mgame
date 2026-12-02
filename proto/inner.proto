@@ -17,6 +17,7 @@ message RegisterGate {
   int64  ts      = 2;
   string nonce   = 3;
   string hmac    = 4;
+  string server_id = 5;
 }
 
 message RegisterAck {
@@ -85,6 +86,7 @@ message RegisterGame {
   int64  ts      = 2;
   string nonce   = 3;
   string hmac    = 4;
+  string server_id = 5;
 }
 
 // 公会回包（guild → game → ForwardS2C → gate → client）
@@ -111,6 +113,7 @@ message RegisterRank {
   int64  ts = 3;
   string nonce = 4;
   string hmac = 5;
+  string server_id = 6;
 }
 
 message RegisterRankAck {
@@ -153,6 +156,7 @@ message RegisterChat {
   int64  ts      = 2;
   string nonce   = 3;
   string hmac    = 4;
+  string server_id = 5;
 }
 
 message RegisterChatAck {
@@ -200,6 +204,7 @@ message RegisterMail {
   int64  ts        = 2;
   string nonce     = 3;
   string hmac      = 4;
+  string server_id = 5;
 }
 
 message RegisterMailAck {
@@ -275,6 +280,10 @@ message RegisterActivity {
   int64  ts        = 2;
   string nonce     = 3;
   string hmac      = 4;
+  string server_id = 5;
+  int32  index     = 6;
+  int64  server_open_at = 7;
+  int32  server_open_at_offset = 8;
 }
 
 message RegisterActivityAck {

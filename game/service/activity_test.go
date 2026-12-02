@@ -137,3 +137,26 @@ func TestActivityClaimRewardFailureRollsBack(t *testing.T) {
 		t.Fatalf("claimed not rolled back: %+v", role.Activities)
 	}
 }
+
+func TestActivityRoundReset(t *testing.T) {
+	role := &model.Role{ID: 7, Account: "a", Name: "r", Level: 1}
+	def := activeDef("login2", "login", 2, []model.TaskReward{{Type: model.RewardTypeCurrency, ID: 1, Count: 1}})
+	def.StartAt = time.Now().Add(-2 * time.Hour)
+	m, _ := newActivityManager(t, role, []ActivityDef{def})
+	if err := m.syncActivities(context.Background(), 1, role, true); err != nil {
+		t.Fatal(err)
+	}
+	role.Activities[0].Claimed = true
+	next := def
+	next.StartAt = time.Now().Add(-time.Hour)
+	if err := m.ReplaceActivities([]ActivityDef{next}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.syncActivities(context.Background(), 1, role, true); err != nil {
+		t.Fatal(err)
+	}
+	a := role.Activities[0]
+	if a.RoundStart != next.StartAt.Unix() || a.Progress != 1 || a.Claimed || a.LastLoginDate == "" {
+		t.Fatalf("round not reset: %+v", a)
+	}
+}

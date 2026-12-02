@@ -47,7 +47,7 @@ func NewEtcd(cfg Config) (Registry, error) {
 
 func (e *etcdRegistry) Register(ctx context.Context, inst Instance) (Registration, error) {
 	key := InstanceKey(e.prefix, inst.Service, inst.ID)
-	b, err := json.Marshal(record{Addr: inst.Addr, Meta: inst.Meta})
+	b, err := json.Marshal(record{Addr: inst.Addr, ServerID: inst.ServerID, Meta: inst.Meta})
 	if err != nil {
 		return nil, fmt.Errorf("registry marshal: %w", err)
 	}
@@ -232,10 +232,11 @@ func decodeInstances(service string, resp *clientv3.GetResponse) []Instance {
 			continue
 		}
 		out = append(out, Instance{
-			Service: service,
-			ID:      path.Base(string(kv.Key)),
-			Addr:    rec.Addr,
-			Meta:    rec.Meta,
+			Service:  service,
+			ServerID: rec.ServerID,
+			ID:       path.Base(string(kv.Key)),
+			Addr:     rec.Addr,
+			Meta:     rec.Meta,
 		})
 	}
 	return out

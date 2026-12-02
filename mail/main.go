@@ -72,7 +72,7 @@ func main() {
 		BatchSize:         cfg.Mail.BatchSize,
 		BatchInterval:     time.Duration(cfg.Mail.BatchIntervalMs) * time.Millisecond,
 	})
-	h := handler.New(mgr, cfg.MailSecret)
+	h := handler.New(mgr, cfg.MailSecret, cfg.ServerID)
 	mgr.SetNotifier(h)
 
 	go mgr.RunDistribution(ctx)

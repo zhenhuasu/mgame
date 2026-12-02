@@ -23,10 +23,11 @@ func Listen(ctx context.Context, cfg *config.Chat, h *handler.Handler) error {
 	})
 
 	r, err := net.RegisterSelf(ctx, registry.Instance{
-		Service: registry.ServiceChat,
-		ID:      cfg.ChatID,
-		Addr:    cfg.Advertise,
-		Meta:    map[string]string{"listen": cfg.Listen},
+		Service:  registry.ServiceChat,
+		ServerID: cfg.ServerID,
+		ID:       cfg.ChatID,
+		Addr:     cfg.Advertise,
+		Meta:     map[string]string{"listen": cfg.Listen},
 	})
 	if err != nil {
 		log.Warnf("register chat self failed: %v", err)

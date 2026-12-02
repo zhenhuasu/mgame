@@ -68,7 +68,7 @@ func main() {
 
 	mgr := service.NewGuildManager(r, service.NewGuildIDGen(rdb, ""), nil,
 		cfg.Guild.MaxMembers, cfg.Guild.NameMaxLen, cfg.Guild.NoticeMaxLen)
-	h := handler.New(mgr, cfg.GuildSecret)
+	h := handler.New(mgr, cfg.GuildSecret, cfg.ServerID)
 	mgr.SetNotifier(h)
 
 	// 监听 game 连入（内部阻塞在事件循环，ctx 取消后返回）

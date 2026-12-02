@@ -33,7 +33,7 @@ type Pool struct {
 }
 
 // New 创建连接池
-func New(gameID string, dis discover.Discovery) *Pool {
+func New(gameID, serverID string, dis discover.Discovery) *Pool {
 	return &Pool{
 		Pool: client.NewPool(client.Options{
 			Service:         "chat",
@@ -42,7 +42,7 @@ func New(gameID string, dis discover.Discovery) *Pool {
 			MarkUpOnConnect: true,
 			RequireAuth:     true,
 			OnConnected: func(ses cellnet.Session, addr string) {
-				ses.Send(signRegisterChat(gameID))
+				ses.Send(signRegisterChat(gameID, serverID))
 			},
 		}),
 	}

@@ -19,14 +19,16 @@ var log = golog.New("activity.handler")
 type Handler struct {
 	mgr      *service.Manager
 	secret   string
+	serverID string
 	authed   map[int64]bool
 	sessions map[int64]cellnet.Session
 }
 
-func New(mgr *service.Manager, secret string) *Handler {
+func New(mgr *service.Manager, secret, serverID string) *Handler {
 	return &Handler{
 		mgr:      mgr,
 		secret:   secret,
+		serverID: serverID,
 		authed:   make(map[int64]bool),
 		sessions: make(map[int64]cellnet.Session),
 	}
@@ -52,11 +54,28 @@ func (h *Handler) onRegister(ev cellnet.Event) {
 		ses.Close()
 		return
 	}
+	if msg.ServerId != h.serverID {
+		log.Warnf("register activity rejected id=%q session=%d server=%q want=%q", msg.ClientId, ses.ID(), msg.ServerId, h.serverID)
+		ses.Send(&pb.RegisterActivityAck{Code: 1})
+		ses.Close()
+		return
+	}
+	if msg.ServerOpenAt <= 0 {
+		if h.mgr.RequiresOpenAt() {
+			log.Warnf("register activity rejected id=%q session=%d: serverOpenAt required", msg.ClientId, ses.ID())
+			ses.Send(&pb.RegisterActivityAck{Code: 1})
+			ses.Close()
+			return
+		}
+	} else {
+		loc := time.FixedZone("server", int(msg.ServerOpenAtOffset))
+		h.mgr.SetServerOpenAt(time.Unix(msg.ServerOpenAt, 0).In(loc))
+	}
 	h.authed[ses.ID()] = true
 	h.sessions[ses.ID()] = ses
 	ses.Send(&pb.RegisterActivityAck{Code: 0})
 	h.sendTo(ses)
-	log.Infof("register activity id=%q session=%d", msg.ClientId, ses.ID())
+	log.Infof("register activity id=%q index=%d session=%d", msg.ClientId, msg.Index, ses.ID())
 }
 
 func (h *Handler) SyncActivities(defs []model.Definition) {

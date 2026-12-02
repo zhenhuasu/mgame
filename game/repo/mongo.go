@@ -68,6 +68,7 @@ type roleCurrencyDoc struct {
 // roleActivityDoc 角色活动进度（内嵌 roles.activities）
 type roleActivityDoc struct {
 	ActivityID    string `bson:"activity_id"`
+	RoundStart    int64  `bson:"round_start,omitempty"`
 	Progress      int64  `bson:"progress"`
 	Claimed       bool   `bson:"claimed"`
 	LastLoginDate string `bson:"last_login_date,omitempty"`
@@ -234,7 +235,7 @@ func toRoleActivities(docs []roleActivityDoc) []model.RoleActivity {
 	out := make([]model.RoleActivity, 0, len(docs))
 	for _, d := range docs {
 		out = append(out, model.RoleActivity{
-			ActivityID: d.ActivityID, Progress: d.Progress,
+			ActivityID: d.ActivityID, RoundStart: d.RoundStart, Progress: d.Progress,
 			Claimed: d.Claimed, LastLoginDate: d.LastLoginDate,
 		})
 	}
@@ -363,7 +364,7 @@ func (r *mongoRepo) UpdateRoleActivities(ctx context.Context, role *model.Role) 
 	activities := make([]roleActivityDoc, 0, len(role.Activities))
 	for _, a := range role.Activities {
 		activities = append(activities, roleActivityDoc{
-			ActivityID: a.ActivityID, Progress: a.Progress,
+			ActivityID: a.ActivityID, RoundStart: a.RoundStart, Progress: a.Progress,
 			Claimed: a.Claimed, LastLoginDate: a.LastLoginDate,
 		})
 	}

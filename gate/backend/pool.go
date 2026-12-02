@@ -16,9 +16,10 @@ import (
 // RoundRobin 分配登录玩家，维护 uid → game 路由。
 // 事件回调与客户端消息同在一个 EventQueue 内串行执行；加锁仅为防御未来跨 goroutine 调用。
 type Pool struct {
-	gateID string
-	dis    discover.Discovery
-	hub    *session.Manager // 登录态：game→客户端回投时按 uid 查会话
+	gateID   string
+	serverID string
+	dis      discover.Discovery
+	hub      *session.Manager // 登录态：game→客户端回投时按 uid 查会话
 
 	mu      sync.Mutex
 	conns   map[string]cellnet.Peer // gameAddr → tcp.Connector
@@ -34,15 +35,16 @@ type gameRoute struct {
 }
 
 // New 创建连接池；hub 为共享登录态（gate 入口创建）
-func New(gateID string, dis discover.Discovery, hub *session.Manager) *Pool {
+func New(gateID, serverID string, dis discover.Discovery, hub *session.Manager) *Pool {
 	return &Pool{
-		gateID:  gateID,
-		dis:     dis,
-		hub:     hub,
-		conns:   make(map[string]cellnet.Peer),
-		up:      make(map[string]bool),
-		routes:  make(map[int64]*gameRoute),
-		account: make(map[int64]string),
+		gateID:   gateID,
+		serverID: serverID,
+		dis:      dis,
+		hub:      hub,
+		conns:    make(map[string]cellnet.Peer),
+		up:       make(map[string]bool),
+		routes:   make(map[int64]*gameRoute),
+		account:  make(map[int64]string),
 	}
 }
 

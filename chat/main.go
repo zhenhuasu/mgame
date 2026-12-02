@@ -63,7 +63,7 @@ func main() {
 	ccancel()
 
 	mgr := service.NewChatManager(r, cfg.Chat.MaxContentLen, cfg.Chat.DefaultHistory, cfg.Chat.MaxHistory)
-	h := handler.New(mgr, cfg.ChatSecret)
+	h := handler.New(mgr, cfg.ChatSecret, cfg.ServerID)
 	mgr.SetNotifier(h)
 
 	if err := network.Listen(ctx, cfg, h); err != nil {

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/davyxu/cellnet"
@@ -19,9 +20,12 @@ type Notifier interface {
 
 type Manager struct {
 	defs     []model.Definition
-	sched    *scheduler.Scheduler
 	notifier Notifier
-	jobs     []*scheduler.Job
+	openAt   time.Time
+
+	mu    sync.Mutex
+	sched *scheduler.Scheduler
+	jobs  []*scheduler.Job
 }
 
 func New(defs []model.Definition) *Manager {
@@ -31,37 +35,68 @@ func New(defs []model.Definition) *Manager {
 func (m *Manager) SetNotifier(n Notifier) { m.notifier = n }
 
 func (m *Manager) Start(ctx context.Context, q cellnet.EventQueue) error {
-	m.sched = scheduler.New(q, scheduler.Options{})
-	m.sched.Start(ctx)
+	sched := scheduler.New(q, scheduler.Options{})
+	sched.Start(ctx)
+	m.mu.Lock()
+	m.sched = sched
+	m.jobs = nil
+	m.mu.Unlock()
 	m.Replace(m.defs)
 	return nil
 }
 
 func (m *Manager) Stop() {
-	for _, j := range m.jobs {
-		j.Cancel()
-	}
+	m.mu.Lock()
+	sched := m.sched
+	m.sched = nil
 	m.jobs = nil
-	if m.sched != nil {
-		m.sched.Stop()
-		m.sched = nil
+	m.mu.Unlock()
+	if sched != nil {
+		sched.Stop()
 	}
 }
 
 func (m *Manager) Definitions() []model.Definition {
-	out := make([]model.Definition, len(m.defs))
-	copy(out, m.defs)
-	for i := range out {
-		out[i].Rewards = append([]model.Reward(nil), out[i].Rewards...)
+	out := make([]model.Definition, 0, len(m.defs))
+	for i := range m.defs {
+		if m.defs[i].StartAt.IsZero() || m.defs[i].EndAt.IsZero() {
+			continue
+		}
+		d := m.defs[i]
+		d.Rewards = append([]model.Reward(nil), d.Rewards...)
+		out = append(out, d)
 	}
 	return out
 }
 
-func (m *Manager) Replace(defs []model.Definition) {
-	for _, j := range m.jobs {
-		j.Cancel()
+func (m *Manager) RequiresOpenAt() bool {
+	for i := range m.defs {
+		switch m.defs[i].Schedule.Type {
+		case "", model.ScheduleFixed:
+		default:
+			return true
+		}
 	}
-	m.jobs = nil
+	return false
+}
+
+func (m *Manager) SetServerOpenAt(t time.Time) {
+	if t.IsZero() {
+		return
+	}
+	if !m.openAt.IsZero() {
+		if !m.openAt.Equal(t) {
+			log.Warnf("server open time conflict: keep=%s ignore=%s", m.openAt.Format(time.RFC3339), t.Format(time.RFC3339))
+		}
+		return
+	}
+	m.openAt = t
+	m.reschedule()
+	m.notify()
+}
+
+func (m *Manager) Replace(defs []model.Definition) {
+	m.cancelJobs()
 	m.defs = defs
 	for i := range m.defs {
 		m.schedule(m.defs[i].ID)
@@ -69,27 +104,65 @@ func (m *Manager) Replace(defs []model.Definition) {
 	m.notify()
 }
 
+func (m *Manager) reschedule() {
+	m.cancelJobs()
+	for i := range m.defs {
+		m.schedule(m.defs[i].ID)
+	}
+}
+
+func (m *Manager) cancelJobs() {
+	m.mu.Lock()
+	jobs := m.jobs
+	m.jobs = nil
+	m.mu.Unlock()
+	for _, j := range jobs {
+		j.Cancel()
+	}
+}
+
+func (m *Manager) scheduler() *scheduler.Scheduler {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sched
+}
+
 func (m *Manager) schedule(id string) {
 	d := m.find(id)
-	if d == nil || m.sched == nil {
+	if d == nil || m.scheduler() == nil {
 		return
 	}
-	now := time.Now()
-	if now.Before(d.StartAt) {
+	if d.Schedule.Type != "" && d.Schedule.Type != model.ScheduleFixed && m.openAt.IsZero() {
 		d.State = model.StateNotStarted
-		m.addJob(id, d.StartAt, m.start)
+		d.StartAt = time.Time{}
+		d.EndAt = time.Time{}
 		return
 	}
-	if now.Before(d.EndAt) {
-		d.State = model.StateRunning
-		m.addJob(id, d.EndAt, m.end)
-		return
+	p := resolve(*d, m.openAt, time.Now())
+	d.State = p.State
+	d.StartAt = p.StartAt
+	d.EndAt = p.EndAt
+	switch p.State {
+	case model.StateRunning:
+		m.addJob(id, p.EndAt, m.tick)
+	case model.StateNotStarted:
+		m.addJob(id, p.StartAt, m.tick)
+	case model.StateEnded:
+		if p.HasNext {
+			m.addJob(id, p.NextAt, m.tick)
+		}
 	}
-	d.State = model.StateEnded
 }
 
 func (m *Manager) addJob(id string, at time.Time, fn func(string)) {
-	j, err := m.sched.At("activity:"+id, at, scheduler.RunInQueue, func(context.Context) {
+	if at.IsZero() {
+		return
+	}
+	sched := m.scheduler()
+	if sched == nil {
+		return
+	}
+	j, err := sched.At("activity:"+id, at, scheduler.RunInQueue, func(context.Context) {
 		fn(id)
 	})
 	if err != nil {
@@ -97,29 +170,35 @@ func (m *Manager) addJob(id string, at time.Time, fn func(string)) {
 			m.schedule(id)
 			return
 		}
-		log.Warnf("schedule activity %s at %s: %v", id, at.Format(time.RFC3339), err)
+		if err != scheduler.ErrStopped {
+			log.Warnf("schedule activity %s at %s: %v", id, at.Format(time.RFC3339), err)
+		}
+		return
+	}
+	m.mu.Lock()
+	if m.sched != sched {
+		m.mu.Unlock()
+		j.Cancel()
 		return
 	}
 	m.jobs = append(m.jobs, j)
+	m.mu.Unlock()
 }
 
-func (m *Manager) start(id string) {
+func (m *Manager) tick(id string) {
 	d := m.find(id)
-	if d == nil || d.State != model.StateNotStarted {
+	if d == nil || m.scheduler() == nil {
 		return
 	}
-	d.State = model.StateRunning
-	m.notify()
+	oldState, oldStart, oldEnd := d.State, d.StartAt, d.EndAt
+	p := resolve(*d, m.openAt, time.Now())
+	d.State = p.State
+	d.StartAt = p.StartAt
+	d.EndAt = p.EndAt
+	if oldState != d.State || !oldStart.Equal(d.StartAt) || !oldEnd.Equal(d.EndAt) {
+		m.notify()
+	}
 	m.schedule(id)
-}
-
-func (m *Manager) end(id string) {
-	d := m.find(id)
-	if d == nil || d.State != model.StateRunning {
-		return
-	}
-	d.State = model.StateEnded
-	m.notify()
 }
 
 func (m *Manager) find(id string) *model.Definition {

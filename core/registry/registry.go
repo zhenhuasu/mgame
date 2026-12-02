@@ -24,10 +24,11 @@ const (
 
 // Instance 注册的服务实例
 type Instance struct {
-	Service string            // 服务名，如 gate/game
-	ID      string            // 实例唯一 ID，如 gate-1234
-	Addr    string            // 可拨号地址 host:port
-	Meta    map[string]string // 附加信息，如 protocol
+	Service  string            // 服务名，如 gate/game
+	ServerID string            // 服务器组 ID
+	ID       string            // 实例唯一 ID，如 gate-1234
+	Addr     string            // 可拨号地址 host:port
+	Meta     map[string]string // 附加信息，如 protocol
 }
 
 // Registration 一次注册的句柄，Close 撤销租约并停止续约
@@ -79,6 +80,7 @@ func NewFromConfig(rc config.Registry) (Registry, error) {
 
 // record etcd value 结构
 type record struct {
-	Addr string            `json:"addr"`
-	Meta map[string]string `json:"meta,omitempty"`
+	Addr     string            `json:"addr"`
+	ServerID string            `json:"server_id"`
+	Meta     map[string]string `json:"meta,omitempty"`
 }

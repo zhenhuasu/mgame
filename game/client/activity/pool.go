@@ -3,6 +3,7 @@ package activity
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/davyxu/cellnet"
 	"github.com/davyxu/golog"
@@ -22,12 +23,19 @@ type Forwarder interface {
 type Pool struct {
 	*client.Pool
 
+	serverID string
+	index    int32
+	openAt   time.Time
+
 	mu  sync.RWMutex
 	fwd Forwarder
 }
 
-func New(gameID string, dis discover.Discovery) *Pool {
+func New(gameID, serverID string, index int32, openAt time.Time, dis discover.Discovery) *Pool {
 	return &Pool{
+		serverID: serverID,
+		index:    index,
+		openAt:   openAt,
 		Pool: client.NewPool(client.Options{
 			Service:         "activity",
 			Logger:          log,
@@ -35,7 +43,7 @@ func New(gameID string, dis discover.Discovery) *Pool {
 			MarkUpOnConnect: true,
 			RequireAuth:     true,
 			OnConnected: func(ses cellnet.Session, addr string) {
-				ses.Send(signRegisterActivity(gameID))
+				ses.Send(signRegisterActivity(gameID, serverID, index, openAt))
 			},
 		}),
 	}

@@ -23,10 +23,11 @@ func Listen(ctx context.Context, cfg *config.Mail, h *handler.Handler) error {
 	})
 
 	r, err := net.RegisterSelf(ctx, registry.Instance{
-		Service: registry.ServiceMail,
-		ID:      cfg.MailID,
-		Addr:    cfg.Advertise,
-		Meta:    map[string]string{"listen": cfg.Listen},
+		Service:  registry.ServiceMail,
+		ServerID: cfg.ServerID,
+		ID:       cfg.MailID,
+		Addr:     cfg.Advertise,
+		Meta:     map[string]string{"listen": cfg.Listen},
 	})
 	if err != nil {
 		log.Warnf("register mail self failed: %v", err)

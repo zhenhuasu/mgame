@@ -1,6 +1,7 @@
 # 聊天服务配置
 listen: "127.0.0.1:8905"
 logLevel: debug
+serverId: "1"
 
 # game↔chat 共享密钥（RegisterChat HMAC）；空=不校验，仅联调
 chatSecret: "dev-chat-secret"

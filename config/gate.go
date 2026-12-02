@@ -19,6 +19,8 @@ type Gate struct {
 	// 日志级别: debug | info | warn | error（空 = debug）
 	// 同时作用于业务日志与 cellnet 内部日志（gorillaws/gorillawsproc）
 	LogLevel string `yaml:"logLevel"`
+	// 服务器组 ID（必填；只能连接同 serverId 的服务）
+	ServerID string `yaml:"serverId"`
 	// gate 实例标识（注册到 game；空 = 进程启动时生成随机值）
 	GateID string `yaml:"gateId"`
 	// game 服务地址列表（后续可由 etcd 发现替换）
@@ -85,6 +87,9 @@ func (g *Gate) validate() error {
 	case "debug", "info", "warn", "error":
 	default:
 		return errf("logLevel must be debug|info|warn|error, got %q", g.LogLevel)
+	}
+	if g.ServerID == "" {
+		return errf("serverId required")
 	}
 	if g.GateID == "" {
 		g.GateID = fmt.Sprintf("gate-%d", os.Getpid())

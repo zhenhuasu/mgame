@@ -19,8 +19,8 @@ func SetSecret(s string) {
 }
 
 // signRegisterMail 构造带 HMAC 的握手消息；密钥为空则留空（联调）
-func signRegisterMail(clientID string) *pb.RegisterMail {
-	req := &pb.RegisterMail{ClientId: clientID}
+func signRegisterMail(clientID, serverID string) *pb.RegisterMail {
+	req := &pb.RegisterMail{ClientId: clientID, ServerId: serverID}
 	if mailSecret == "" {
 		return req
 	}

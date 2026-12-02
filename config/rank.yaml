@@ -1,6 +1,7 @@
 # 排行榜服务配置
 listen: "127.0.0.1:8904"
 logLevel: debug
+serverId: "1"
 
 # gate/game↔rank 共享密钥（RegisterRank HMAC；空=不校验，仅联调）
 rankSecret: "dev-rank-secret"

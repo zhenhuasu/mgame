@@ -1,6 +1,9 @@
 # 游戏服务配置
 listen: "127.0.0.1:8901"
 logLevel: debug
+serverId: "1"
+index: 1
+serverOpenAt: "2026-01-01T00:00:00+08:00"
 
 # gate↔game 共享密钥（RegisterGate HMAC）；空=不校验，仅联调
 gateSecret: "dev-gate-secret"

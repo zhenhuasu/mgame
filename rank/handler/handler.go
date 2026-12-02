@@ -20,17 +20,19 @@ import (
 var log = golog.New("rank.handler")
 
 type Handler struct {
-	mgr    *service.RankManager
-	secret string
+	mgr      *service.RankManager
+	secret   string
+	serverID string
 
 	kinds    map[int64]string
 	sessions map[int64]cellnet.Session
 }
 
-func New(mgr *service.RankManager, rankSecret string) *Handler {
+func New(mgr *service.RankManager, rankSecret, serverID string) *Handler {
 	return &Handler{
 		mgr:      mgr,
 		secret:   rankSecret,
+		serverID: serverID,
 		kinds:    make(map[int64]string),
 		sessions: make(map[int64]cellnet.Session),
 	}
@@ -68,6 +70,12 @@ func (h *Handler) onRegisterRank(ev cellnet.Event) {
 	}
 	if err := auth.VerifyPeer(h.secret, msg.ClientId, msg.Ts, msg.Nonce, msg.Hmac, time.Now()); err != nil {
 		log.Warnf("register rank rejected id=%q kind=%q session=%d: %v", msg.ClientId, msg.Kind, ses.ID(), err)
+		ses.Send(&pb.RegisterRankAck{Code: 1})
+		ses.Close()
+		return
+	}
+	if msg.ServerId != h.serverID {
+		log.Warnf("register rank rejected id=%q kind=%q session=%d server=%q want=%q", msg.ClientId, msg.Kind, ses.ID(), msg.ServerId, h.serverID)
 		ses.Send(&pb.RegisterRankAck{Code: 1})
 		ses.Close()
 		return

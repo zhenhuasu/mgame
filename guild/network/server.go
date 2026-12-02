@@ -29,10 +29,11 @@ func Listen(ctx context.Context, cfg *config.Guild, h *handler.Handler) error {
 
 	// 启动后注册自身（失败不致命：仅影响注册中心可见性）
 	r, err := net.RegisterSelf(ctx, registry.Instance{
-		Service: registry.ServiceGuild,
-		ID:      cfg.GuildID,
-		Addr:    cfg.Advertise,
-		Meta:    map[string]string{"listen": cfg.Listen},
+		Service:  registry.ServiceGuild,
+		ServerID: cfg.ServerID,
+		ID:       cfg.GuildID,
+		Addr:     cfg.Advertise,
+		Meta:     map[string]string{"listen": cfg.Listen},
 	})
 	if err != nil {
 		log.Warnf("register guild self failed: %v", err)

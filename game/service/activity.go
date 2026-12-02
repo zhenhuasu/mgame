@@ -123,12 +123,19 @@ func (e *ActivityEngine) Sync(role *model.Role, now time.Time, countLogin bool) 
 		}
 		i, ok := index[def.ID]
 		if !ok {
-			role.Activities = append(role.Activities, model.RoleActivity{ActivityID: def.ID})
+			role.Activities = append(role.Activities, model.RoleActivity{ActivityID: def.ID, RoundStart: def.StartAt.Unix()})
 			i = len(role.Activities) - 1
 			index[def.ID] = i
 			changed = true
 		}
 		a := &role.Activities[i]
+		if a.RoundStart != def.StartAt.Unix() {
+			a.RoundStart = def.StartAt.Unix()
+			a.Progress = 0
+			a.Claimed = false
+			a.LastLoginDate = ""
+			changed = true
+		}
 		progress := a.Progress
 		switch def.ConditionType {
 		case "level":

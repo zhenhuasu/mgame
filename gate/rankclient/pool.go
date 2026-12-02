@@ -19,8 +19,9 @@ import (
 var log = golog.New("gate.rankclient")
 
 type Pool struct {
-	gateID string
-	dis    discover.Discovery
+	gateID   string
+	serverID string
+	dis      discover.Discovery
 
 	mu    sync.Mutex
 	conns map[string]cellnet.Peer
@@ -28,12 +29,13 @@ type Pool struct {
 	rr    int
 }
 
-func New(gateID string, dis discover.Discovery) *Pool {
+func New(gateID, serverID string, dis discover.Discovery) *Pool {
 	return &Pool{
-		gateID: gateID,
-		dis:    dis,
-		conns:  make(map[string]cellnet.Peer),
-		up:     make(map[string]bool),
+		gateID:   gateID,
+		serverID: serverID,
+		dis:      dis,
+		conns:    make(map[string]cellnet.Peer),
+		up:       make(map[string]bool),
 	}
 }
 

@@ -22,10 +22,11 @@ func Listen(ctx context.Context, cfg *config.Rank, h *handler.Handler) error {
 	})
 
 	r, err := net.RegisterSelf(ctx, registry.Instance{
-		Service: registry.ServiceRank,
-		ID:      cfg.RankID,
-		Addr:    cfg.Advertise,
-		Meta:    map[string]string{"listen": cfg.Listen},
+		Service:  registry.ServiceRank,
+		ServerID: cfg.ServerID,
+		ID:       cfg.RankID,
+		Addr:     cfg.Advertise,
+		Meta:     map[string]string{"listen": cfg.Listen},
 	})
 	if err != nil {
 		log.Warnf("register rank self failed: %v", err)

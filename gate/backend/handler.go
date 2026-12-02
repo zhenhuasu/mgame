@@ -28,7 +28,7 @@ func (g *Pool) onConnected(ev cellnet.Event) {
 	}
 	g.setUp(addr, true)
 	log.Infof("game connected addr=%s", addr)
-	ev.Session().Send(signRegisterGate(g.gateID))
+	ev.Session().Send(signRegisterGate(g.gateID, g.serverID))
 	// 断线重连后 game 状态已丢，补发路由中玩家的在线状态
 	for _, uid := range g.uidsOn(addr) {
 		ev.Session().Send(&pb.PlayerOnline{Uid: uid, Account: g.accountOf(uid)})

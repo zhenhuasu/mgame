@@ -23,7 +23,7 @@ func (g *Pool) onConnected(ev cellnet.Event) {
 		return
 	}
 	log.Infof("rank connected addr=%s", addr)
-	ev.Session().Send(signRegisterRank(g.gateID))
+	ev.Session().Send(signRegisterRank(g.gateID, g.serverID))
 }
 
 func (g *Pool) onClosed(ev cellnet.Event) {

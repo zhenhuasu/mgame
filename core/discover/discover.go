@@ -42,15 +42,16 @@ func (s Static) Watch(ctx context.Context, cb func([]string)) (cancel func()) {
 type Registry struct {
 	reg      registry.Registry
 	service  string
+	serverID string
 	fallback Discovery
 
 	mu    sync.RWMutex
 	addrs []string
 }
 
-// NewRegistry 创建注册中心发现；fallback 用于 watch 启动失败时兜底
-func NewRegistry(reg registry.Registry, service string, fallback Discovery) *Registry {
-	return &Registry{reg: reg, service: service, fallback: fallback}
+// NewRegistry 创建注册中心发现；只返回 serverID 相同的实例，fallback 用于 watch 启动失败时兜底
+func NewRegistry(reg registry.Registry, service, serverID string, fallback Discovery) *Registry {
+	return &Registry{reg: reg, service: service, serverID: serverID, fallback: fallback}
 }
 
 // Addrs 返回地址快照
@@ -84,7 +85,7 @@ func (d *Registry) Watch(ctx context.Context, cb func([]string)) (cancel func())
 
 	go func() {
 		for insts := range ch {
-			d.setAddrs(instanceAddrs(insts))
+			d.setAddrs(instanceAddrs(insts, d.serverID))
 			if cb != nil {
 				cb(d.Addrs())
 			}
@@ -93,9 +94,12 @@ func (d *Registry) Watch(ctx context.Context, cb func([]string)) (cancel func())
 	return cancelWatch
 }
 
-func instanceAddrs(insts []registry.Instance) []string {
+func instanceAddrs(insts []registry.Instance, serverID string) []string {
 	out := make([]string, 0, len(insts))
 	for _, inst := range insts {
+		if inst.ServerID != serverID {
+			continue
+		}
 		out = append(out, inst.Addr)
 	}
 	return out

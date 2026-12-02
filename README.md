@@ -167,7 +167,10 @@ redis-cli get mgame:mail:seq                                           # 全局�
 
 | 字段 | 说明 |
 |---|---|
+| `serverId` | **所有服务必填**；注册到 etcd 并参与发现/内网握手过滤，只允许同服通信 |
 | `listen` / `path` / `protocol` | 监听地址与协议（`ws` / `wss`） |
+| `index` | game 实例序号（同 `serverId` 可多实例，活动服仅记录） |
+| `serverOpenAt` | game 开服时间（RFC3339），活动周/循环调度上报给 activity |
 | `auth.mode` | `dev`（占位校验）或 `jwt`（HS256 本地验签，需 `jwtSecret`） |
 | `auth.tokenTTL` | 登录会话有效期（秒） |
 | `gateSecret` | gate↔game 内网 HMAC 共享密钥，空 = 不校验（仅联调） |
@@ -186,7 +189,7 @@ redis-cli get mgame:mail:seq                                           # 全局�
 | `mail.rolesCollection` | 全服收件人读取的共享角色集合，默认 `roles` |
 | `activityServers` | game 连接的 activity 地址列表，空 = 无活动功能 |
 | `activitySecret` | game↔activity 内网 HMAC 共享密钥，空 = 不校验（仅联调） |
-| `activity.activities` | 活动定义（ID/名称/描述/起止时间/条件/目标/奖励），activity 独立加载并支持 SIGHUP 重载 |
+| `activity.activities` | 活动定义（ID/名称/描述/schedule/条件/目标/奖励），activity 独立加载并支持 SIGHUP 重载 |
 | `role.expBase` / `role.powerPerLevel` | 升级所需经验基数、每级战力增量，默认 100/100 |
 | `role.maxLevel` | 角色最高等级，默认 100 |
 | `rank.defaultLimit` / `rank.maxLimit` | rank 查询默认/最大条数，默认 20/100 |
@@ -267,9 +270,9 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 
 ## 活动服务
 
-1. **拓扑**：game 用 `tcp.Connector` 连 activity（默认 8907），`RegisterActivity` HMAC 握手；activity 注册成功即回 `ActivitySync` 全量活动，开始/结束/配置重载也广播 `ActivitySync`。客户端请求仍走 `client → gate → game`，game 本地计算与发奖，不转发 activity。
-2. **配置**：activity 从 `config/activity.yaml` 的 `activities[]` 加载，支持 `SIGHUP` 热重载；非法配置保留旧值。V1 条件为 `level|login`，登录仅 `EnterGame` 计数、按活动期间累计自然日，活动开始/重载不追溯。
-3. **存储**：game 把进度内嵌到 `roles.activities[]`（`activity_id/progress/claimed/last_login_date`），`UpdateRoleActivities` 只更新该字段；activity 本身无 Mongo/Redis。
+1. **拓扑**：game 用 `tcp.Connector` 连 activity（默认 8907），`RegisterActivity` 携带 `server_id/index/server_open_at` 并做 HMAC 握手；activity 校验同 `serverId` 后注册成功即回 `ActivitySync` 全量活动，开始/结束/配置重载也广播 `ActivitySync`。客户端请求仍走 `client → gate → game`，game 本地计算与发奖，不转发 activity。
+2. **配置**：activity 从 `config/activity.yaml` 的 `activities[]` 加载，支持 `SIGHUP` 热重载；非法配置保留旧值。条件为 `level|login`，登录仅 `EnterGame` 计数。`schedule.type` 支持 `fixed`（固定起止）、`weekly_range`（开服后每周区间，支持跨周）、`weekly_daily`（每周固定日期时段，不支持跨午夜）、`cycle`（开服后按自然日循环）；周/循环活动由 game 上报的 `serverOpenAt` 锚定，每轮使用新 `startAt/endAt`，轮次间保持 `ended`。
+3. **存储**：game 把进度内嵌到 `roles.activities[]`（`activity_id/round_start/progress/claimed/last_login_date`），`UpdateRoleActivities` 只更新该字段；每轮 `startAt` 变化时重置进度/领奖/登录日期；activity 本身无 Mongo/Redis。
 4. **领奖**：校验活动进行中、进度达标、未领取；先持久化 `claimed` 防重复，再 `GrantGoods` 发道具/货币，失败回滚。
 5. **失败语义**：activity 不可用不致命，game 活动列表为空/领奖失败；activity 自身配置非法启动失败。
 
@@ -277,8 +280,8 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 
 启用 `registry.endpoints` 后：
 
-- game 监听就绪后注册 `/mgame/services/game/<id>`，gate 注册 `/mgame/services/gate/<id>`，guild/rank/chat/mail/activity 分别注册 `guild`/`rank`/`chat`/`mail`/`activity`
-- gate 通过 etcd watch 发现 game；game 发现 guild/rank/chat/mail/activity；gate 也发现 rank；未启用时分别回退静态 `gameServers` / `guildServers` / `rankServers` / `chatServers` / `mailServers` / `activityServers`
+- 各服务注册的 record 含 `server_id`；game 监听就绪后注册 `/mgame/services/game/<id>`，gate 注册 `/mgame/services/gate/<id>`，guild/rank/chat/mail/activity 分别注册 `guild`/`rank`/`chat`/`mail`/`activity`
+- gate 通过 etcd watch 发现 game；game 发现 guild/rank/chat/mail/activity；gate 也发现 rank；发现结果只保留与本服务 `serverId` 相同的实例；未启用时分别回退静态 `gameServers` / `guildServers` / `rankServers` / `chatServers` / `mailServers` / `activityServers`
 - `SIGINT` / `SIGTERM` 优雅下线：注销自身键后再退出
 
 ```bash
@@ -288,8 +291,8 @@ etcdctl get --prefix /mgame/services/            # 查看注册结果
 ## 鉴权
 
 1. **客户端 → gate**：`auth.mode=dev` 时 token 为占位；`jwt` 时本地 HS256 验签，`uid` / `account` 以 token 为准。未登录消息一律拒绝。
-2. **gate → game**：`RegisterGate` 携带 `gate_id|ts|nonce` 的 HMAC-SHA256 签名（30s 时间窗），game 校验后才接受该会话的业务消息。
-3. **game → guild/chat/mail/activity / gate·game → rank**：`RegisterGame`/`RegisterChat`/`RegisterMail`/`RegisterActivity`/`RegisterRank` 携带 `client_id|ts|nonce` HMAC（`guildSecret`/`chatSecret`/`mailSecret`/`activitySecret`/`rankSecret`），对端校验后才接受请求。均复用 `core/auth.SignPeer`/`VerifyPeer`。
+2. **gate → game**：`RegisterGate` 携带 `server_id` 与 `gate_id|ts|nonce` 的 HMAC-SHA256 签名（30s 时间窗），game 校验签名且 `serverId` 一致后才接受该会话的业务消息。
+3. **game → guild/chat/mail/activity / gate·game → rank**：`RegisterGame`/`RegisterChat`/`RegisterMail`/`RegisterActivity`/`RegisterRank` 携带 `server_id` 与 `client_id|ts|nonce` HMAC（`guildSecret`/`chatSecret`/`mailSecret`/`activitySecret`/`rankSecret`），对端校验签名且 `serverId` 一致后才接受请求。均复用 `core/auth.SignPeer`/`VerifyPeer`。
 4. JWT 测试需在客户端传 `-jwt-secret`，与 `auth.jwtSecret` 一致。
 
 ## 开发约定

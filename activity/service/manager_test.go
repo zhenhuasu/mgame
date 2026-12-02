@@ -116,3 +116,37 @@ func TestManagerReplaceCancelsOldJobs(t *testing.T) {
 		}
 	}
 }
+
+func TestManagerWaitsForServerOpenAt(t *testing.T) {
+	q := newTestQueue(t)
+	n := &fakeNotifier{ch: make(chan []model.Definition, 16)}
+	m := New([]model.Definition{{
+		ID: "cycle", Name: "C",
+		Schedule:      model.Schedule{Type: model.ScheduleCycle, DurationDays: 1, IntervalDays: 1},
+		ConditionType: "level", Target: 1,
+	}})
+	m.SetNotifier(n)
+	if !m.RequiresOpenAt() {
+		t.Fatal("cycle activity should require open time")
+	}
+	if err := m.Start(context.Background(), q); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop()
+	if defs := m.Definitions(); len(defs) != 0 {
+		t.Fatalf("unbound defs should be hidden: %+v", defs)
+	}
+
+	openAt := time.Now().Add(-time.Hour)
+	done := make(chan struct{})
+	q.Post(func() {
+		m.SetServerOpenAt(openAt)
+		close(done)
+	})
+	<-done
+	waitState(t, n.ch, "cycle", model.StateRunning)
+	defs := m.Definitions()
+	if len(defs) != 1 || !defs[0].StartAt.Equal(openAt) {
+		t.Fatalf("resolved defs = %+v", defs)
+	}
+}

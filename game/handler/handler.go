@@ -36,26 +36,28 @@ type MailSender interface {
 
 // Handler 消息处理单元：持有用户管理器与握手表（事件在单队列内串行，无需加锁）
 type Handler struct {
-	mgr    *service.UserManager
-	secret string // gate↔game 内网密钥，空 = 不校验
-	guild  GuildSender
-	rank   RankSender
-	chat   ChatSender
-	mail   MailSender
+	mgr      *service.UserManager
+	secret   string // gate↔game 内网密钥，空 = 不校验
+	serverID string
+	guild    GuildSender
+	rank     RankSender
+	chat     ChatSender
+	mail     MailSender
 
 	authed map[int64]bool // 已完成 RegisterGate 握手的 gate 会话
 }
 
 // New 创建处理单元
-func New(mgr *service.UserManager, gateSecret string, guild GuildSender, rank RankSender, chat ChatSender, mail MailSender) *Handler {
+func New(mgr *service.UserManager, gateSecret, serverID string, guild GuildSender, rank RankSender, chat ChatSender, mail MailSender) *Handler {
 	return &Handler{
-		mgr:    mgr,
-		secret: gateSecret,
-		guild:  guild,
-		rank:   rank,
-		chat:   chat,
-		mail:   mail,
-		authed: make(map[int64]bool),
+		mgr:      mgr,
+		secret:   gateSecret,
+		serverID: serverID,
+		guild:    guild,
+		rank:     rank,
+		chat:     chat,
+		mail:     mail,
+		authed:   make(map[int64]bool),
 	}
 }
 

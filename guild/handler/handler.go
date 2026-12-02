@@ -22,18 +22,20 @@ const reqTimeout = 3 * time.Second
 
 // Handler 消息处理单元（事件单队列串行，内部 map 无需加锁）
 type Handler struct {
-	mgr    *service.GuildManager
-	secret string // game↔guild 共享密钥，空 = 不校验
+	mgr      *service.GuildManager
+	secret   string // game↔guild 共享密钥，空 = 不校验
+	serverID string
 
 	authed   map[int64]bool
 	sessions map[int64]cellnet.Session // 已握手 game 会话（推送广播用）
 }
 
 // New 创建处理单元
-func New(mgr *service.GuildManager, guildSecret string) *Handler {
+func New(mgr *service.GuildManager, guildSecret, serverID string) *Handler {
 	return &Handler{
 		mgr:      mgr,
 		secret:   guildSecret,
+		serverID: serverID,
 		authed:   make(map[int64]bool),
 		sessions: make(map[int64]cellnet.Session),
 	}
@@ -66,6 +68,12 @@ func (h *Handler) onRegisterGame(ev cellnet.Event) {
 
 	if err := auth.VerifyPeer(h.secret, msg.GameId, msg.Ts, msg.Nonce, msg.Hmac, time.Now()); err != nil {
 		log.Warnf("register game rejected id=%q session=%d: %v", msg.GameId, ses.ID(), err)
+		ses.Send(&pb.RegisterAck{Code: 1})
+		ses.Close()
+		return
+	}
+	if msg.ServerId != h.serverID {
+		log.Warnf("register game rejected id=%q session=%d server=%q want=%q", msg.GameId, ses.ID(), msg.ServerId, h.serverID)
 		ses.Send(&pb.RegisterAck{Code: 1})
 		ses.Close()
 		return

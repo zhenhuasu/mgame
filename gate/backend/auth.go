@@ -20,8 +20,8 @@ func SetSecret(s string) {
 }
 
 // signRegisterGate 构造带 HMAC 的握手消息；gateSecret 为空则留空（联调）
-func signRegisterGate(gateID string) *pb.RegisterGate {
-	req := &pb.RegisterGate{GateId: gateID}
+func signRegisterGate(gateID, serverID string) *pb.RegisterGate {
+	req := &pb.RegisterGate{GateId: gateID, ServerId: serverID}
 	if gateSecret == "" {
 		return req
 	}

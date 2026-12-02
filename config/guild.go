@@ -11,6 +11,8 @@ type Guild struct {
 	Listen string `yaml:"listen"`
 	// 日志级别: debug | info | warn | error（空 = debug）
 	LogLevel string `yaml:"logLevel"`
+	// 服务器组 ID（必填；只接受同 serverId 的 game）
+	ServerID string `yaml:"serverId"`
 	// game↔guild 共享密钥（RegisterGame HMAC；空 = 不校验，仅联调）
 	GuildSecret string `yaml:"guildSecret"`
 	// 实例标识（注册到 etcd；空 = guild-<pid> 自动生成）
@@ -75,6 +77,9 @@ func LoadGuild(path string) (*Guild, error) {
 	}
 	if !cfg.Redis.Enabled() {
 		return nil, errf("redis.addr required")
+	}
+	if cfg.ServerID == "" {
+		return nil, errf("serverId required")
 	}
 	if cfg.Advertise == "" {
 		cfg.Advertise = cfg.Listen

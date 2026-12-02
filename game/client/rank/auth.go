@@ -16,8 +16,8 @@ func SetSecret(s string) {
 	rankSecret = s
 }
 
-func signRegisterRank(gameID string) *pb.RegisterRank {
-	req := &pb.RegisterRank{ClientId: gameID, Kind: "game"}
+func signRegisterRank(gameID, serverID string) *pb.RegisterRank {
+	req := &pb.RegisterRank{ClientId: gameID, Kind: "game", ServerId: serverID}
 	if rankSecret == "" {
 		return req
 	}

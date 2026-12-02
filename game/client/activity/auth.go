@@ -16,8 +16,13 @@ func SetSecret(s string) {
 	activitySecret = s
 }
 
-func signRegisterActivity(clientID string) *pb.RegisterActivity {
-	req := &pb.RegisterActivity{ClientId: clientID}
+func signRegisterActivity(clientID, serverID string, index int32, openAt time.Time) *pb.RegisterActivity {
+	req := &pb.RegisterActivity{ClientId: clientID, ServerId: serverID, Index: index}
+	if !openAt.IsZero() {
+		req.ServerOpenAt = openAt.Unix()
+		_, offset := openAt.Zone()
+		req.ServerOpenAtOffset = int32(offset)
+	}
 	if activitySecret == "" {
 		return req
 	}

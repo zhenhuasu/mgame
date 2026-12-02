@@ -24,17 +24,18 @@ var log = golog.New("mail.handler")
 
 // Handler 邮件消息处理单元（事件单队列串行）
 type Handler struct {
-	mgr    *service.MailManager
-	secret string // 内网共享密钥，空 = 不校验
+	mgr      *service.MailManager
+	secret   string // 内网共享密钥，空 = 不校验
+	serverID string
 
 	authed   map[int64]bool
 	sessions map[int64]cellnet.Session
 }
 
 // New 创建处理单元
-func New(mgr *service.MailManager, mailSecret string) *Handler {
+func New(mgr *service.MailManager, mailSecret, serverID string) *Handler {
 	return &Handler{
-		mgr: mgr, secret: mailSecret,
+		mgr: mgr, secret: mailSecret, serverID: serverID,
 		authed:   make(map[int64]bool),
 		sessions: make(map[int64]cellnet.Session),
 	}
@@ -70,6 +71,12 @@ func (h *Handler) onRegisterMail(ev cellnet.Event) {
 	ses := ev.Session()
 	if err := auth.VerifyPeer(h.secret, msg.ClientId, msg.Ts, msg.Nonce, msg.Hmac, time.Now()); err != nil {
 		log.Warnf("register mail rejected id=%q session=%d: %v", msg.ClientId, ses.ID(), err)
+		ses.Send(&pb.RegisterMailAck{Code: 1})
+		ses.Close()
+		return
+	}
+	if msg.ServerId != h.serverID {
+		log.Warnf("register mail rejected id=%q session=%d server=%q want=%q", msg.ClientId, ses.ID(), msg.ServerId, h.serverID)
 		ses.Send(&pb.RegisterMailAck{Code: 1})
 		ses.Close()
 		return

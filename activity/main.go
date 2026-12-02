@@ -43,7 +43,7 @@ func main() {
 	defer net.CloseRegistry()
 
 	mgr := service.New(defs)
-	h := handler.New(mgr, cfg.ActivitySecret)
+	h := handler.New(mgr, cfg.ActivitySecret, cfg.ServerID)
 	mgr.SetNotifier(h)
 	go watchReload(ctx, *cfgPath, mgr)
 
@@ -55,13 +55,41 @@ func main() {
 func buildDefs(cfg *config.Activity) ([]model.Definition, error) {
 	out := make([]model.Definition, 0, len(cfg.Data.Activities))
 	for _, a := range cfg.Data.Activities {
-		start, err := time.Parse(time.RFC3339, a.StartAt)
+		sc, err := a.EffectiveSchedule()
 		if err != nil {
 			return nil, err
 		}
-		end, err := time.Parse(time.RFC3339, a.EndAt)
-		if err != nil {
-			return nil, err
+		sched := model.Schedule{
+			Type:          model.ScheduleType(sc.Type),
+			AfterOpenDays: sc.AfterOpenDays,
+			StartWeekday:  sc.StartWeekday,
+			EndWeekday:    sc.EndWeekday,
+			Weekdays:      append([]int(nil), sc.Weekdays...),
+			DurationDays:  sc.DurationDays,
+			IntervalDays:  sc.IntervalDays,
+		}
+		var start, end time.Time
+		switch sc.Type {
+		case "fixed":
+			start, err = time.Parse(time.RFC3339, sc.StartAt)
+			if err != nil {
+				return nil, err
+			}
+			end, err = time.Parse(time.RFC3339, sc.EndAt)
+			if err != nil {
+				return nil, err
+			}
+			sched.StartAt = start
+			sched.EndAt = end
+		case "weekly_daily":
+			sched.StartSecond, err = clockSeconds(sc.StartTime)
+			if err != nil {
+				return nil, err
+			}
+			sched.EndSecond, err = clockSeconds(sc.EndTime)
+			if err != nil {
+				return nil, err
+			}
 		}
 		rewards := make([]model.Reward, 0, len(a.Rewards))
 		for _, r := range a.Rewards {
@@ -73,12 +101,21 @@ func buildDefs(cfg *config.Activity) ([]model.Definition, error) {
 			Desc:          a.Desc,
 			StartAt:       start,
 			EndAt:         end,
+			Schedule:      sched,
 			ConditionType: a.ConditionType,
 			Target:        a.Target,
 			Rewards:       rewards,
 		})
 	}
 	return out, nil
+}
+
+func clockSeconds(s string) (int, error) {
+	t, err := time.Parse("15:04:05", s)
+	if err != nil {
+		return 0, err
+	}
+	return t.Hour()*3600 + t.Minute()*60 + t.Second(), nil
 }
 
 func watchReload(ctx context.Context, path string, mgr *service.Manager) {

@@ -22,18 +22,20 @@ var log = golog.New("chat.handler")
 
 // Handler 聊天消息处理单元（事件单队列串行，内部 map 无需加锁）
 type Handler struct {
-	mgr    *service.ChatManager
-	secret string // game↔chat 共享密钥，空 = 不校验
+	mgr      *service.ChatManager
+	secret   string // game↔chat 共享密钥，空 = 不校验
+	serverID string
 
 	authed   map[int64]bool
 	sessions map[int64]cellnet.Session // 已握手 game 会话（推送广播用）
 }
 
 // New 创建处理单元
-func New(mgr *service.ChatManager, chatSecret string) *Handler {
+func New(mgr *service.ChatManager, chatSecret, serverID string) *Handler {
 	return &Handler{
 		mgr:      mgr,
 		secret:   chatSecret,
+		serverID: serverID,
 		authed:   make(map[int64]bool),
 		sessions: make(map[int64]cellnet.Session),
 	}
@@ -69,6 +71,12 @@ func (h *Handler) onRegisterChat(ev cellnet.Event) {
 
 	if err := auth.VerifyPeer(h.secret, msg.GameId, msg.Ts, msg.Nonce, msg.Hmac, time.Now()); err != nil {
 		log.Warnf("register chat rejected id=%q session=%d: %v", msg.GameId, ses.ID(), err)
+		ses.Send(&pb.RegisterChatAck{Code: 1})
+		ses.Close()
+		return
+	}
+	if msg.ServerId != h.serverID {
+		log.Warnf("register chat rejected id=%q session=%d server=%q want=%q", msg.GameId, ses.ID(), msg.ServerId, h.serverID)
 		ses.Send(&pb.RegisterChatAck{Code: 1})
 		ses.Close()
 		return

@@ -40,7 +40,7 @@ func (s *Static) Register(ctx context.Context, inst Instance) (Registration, err
 	}
 	key := inst.Service + "/" + inst.ID
 	s.mu.Lock()
-	s.data[key] = record{Addr: inst.Addr, Meta: inst.Meta}
+	s.data[key] = record{Addr: inst.Addr, ServerID: inst.ServerID, Meta: inst.Meta}
 	s.mu.Unlock()
 	s.notify(inst.Service)
 
@@ -74,10 +74,11 @@ func (s *Static) Discover(ctx context.Context, service string) ([]Instance, erro
 			continue
 		}
 		out = append(out, Instance{
-			Service: service,
-			ID:      key[len(service)+1:],
-			Addr:    rec.Addr,
-			Meta:    rec.Meta,
+			Service:  service,
+			ServerID: rec.ServerID,
+			ID:       key[len(service)+1:],
+			Addr:     rec.Addr,
+			Meta:     rec.Meta,
 		})
 	}
 	return out, nil

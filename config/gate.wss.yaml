@@ -5,6 +5,7 @@ protocol: wss
 certFile: "certs/cert.pem"
 keyFile: "certs/key.pem"
 logLevel: debug
+serverId: "1"
 gateId: ""
 advertise: ""
 registry:

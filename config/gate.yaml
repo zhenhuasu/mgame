@@ -5,6 +5,7 @@ protocol: ws # ws | wss
 certFile: "" # protocol=wss 时必填
 keyFile: ""
 logLevel: debug # debug | info | warn | error
+serverId: "1"
 gateId: ""       # 空 = 自动 gate-<pid>
 gameServers:     # game 实例地址（后续可由 etcd 发现替换）
   - "127.0.0.1:8901"

@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"time"
 )
 
 // Game 游戏服务配置（config/game.yaml）
@@ -11,6 +12,14 @@ type Game struct {
 	Listen string `yaml:"listen"`
 	// 日志级别: debug | info | warn | error（空 = debug）
 	LogLevel string `yaml:"logLevel"`
+	// 服务器组 ID（必填；只能连接同 serverId 的服务）
+	ServerID string `yaml:"serverId"`
+	// 同 serverId 下的 game 实例序号（活动服用于标识）
+	Index int32 `yaml:"index"`
+	// 开服时间（RFC3339；活动周/循环调度使用，空 = 未配置）
+	ServerOpenAt string `yaml:"serverOpenAt"`
+	// 开服时间解析结果（由 LoadGame 填充）
+	ServerOpenAtTime time.Time `yaml:"-"`
 	// gate↔game 共享密钥（RegisterGate HMAC；空 = 不校验，仅联调）
 	GateSecret string `yaml:"gateSecret"`
 	// 实例标识（注册到 etcd；空 = gate-<pid> 风格自动生成）
@@ -258,6 +267,16 @@ func LoadGame(path string) (*Game, error) {
 	}
 	if !cfg.Redis.Enabled() {
 		return nil, errf("redis.addr required")
+	}
+	if cfg.ServerID == "" {
+		return nil, errf("serverId required")
+	}
+	if cfg.ServerOpenAt != "" {
+		t, err := time.Parse(time.RFC3339, cfg.ServerOpenAt)
+		if err != nil {
+			return nil, errf("serverOpenAt invalid: %v", err)
+		}
+		cfg.ServerOpenAtTime = t
 	}
 	if cfg.Advertise == "" {
 		cfg.Advertise = cfg.Listen

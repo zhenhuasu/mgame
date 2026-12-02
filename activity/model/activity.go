@@ -23,6 +23,7 @@ type Definition struct {
 	State         State
 	StartAt       time.Time
 	EndAt         time.Time
+	Schedule      Schedule
 	ConditionType string
 	Target        int64
 	Rewards       []Reward
