@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/davyxu/cellnet"
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 )
 
-var log = golog.New("scheduler")
+var log = logx.New("scheduler")
 
 type Options struct {
 	Location *time.Location

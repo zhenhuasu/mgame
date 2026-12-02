@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/davyxu/cellnet"
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/discover"
 	"github.com/zhenhuasu/mgame/game/client"
@@ -14,7 +14,7 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var log = golog.New("game.activityclient")
+var log = logx.New("game.activityclient")
 
 type Forwarder interface {
 	SyncActivities(defs []*pb.ActivityDefinition)

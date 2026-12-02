@@ -3,11 +3,12 @@ package main
 import (
 	"context"
 	"flag"
-	"log"
+	"strconv"
 	"time"
 
 	"github.com/zhenhuasu/mgame/config"
 	"github.com/zhenhuasu/mgame/core/discover"
+	logx "github.com/zhenhuasu/mgame/core/log"
 	"github.com/zhenhuasu/mgame/core/mongo"
 	"github.com/zhenhuasu/mgame/core/net"
 	"github.com/zhenhuasu/mgame/core/redis"
@@ -24,6 +25,8 @@ import (
 	"github.com/zhenhuasu/mgame/game/service"
 )
 
+var log = logx.New("game")
+
 func main() {
 	cfgPath := flag.String("config", "config/game.yaml", "配置文件路径")
 	flag.Parse()
@@ -37,15 +40,19 @@ func main() {
 	ctx, stop := net.SignalContext()
 	defer stop()
 
-	// 初始化（事件队列 + 日志级别 + 注册中心）
+	// 初始化（事件队列 + zap 日志 + 注册中心）
 	if err := net.Init(net.InitOptions{
-		LogLevel: cfg.LogLevel,
-		// 正则子串匹配："tcp"→tcppeer，"game"→game，"svc"→svcproc
-		LogNames: []string{"tcp", "game", "svc", "discover"},
-		Registry: cfg.Registry,
+		LogLevel:   cfg.LogLevel,
+		Service:    "game",
+		ServerID:   cfg.ServerID,
+		InstanceID: cfg.GameID,
+		Logging:    cfg.Log,
+		Fields:     map[string]string{"index": strconv.Itoa(int(cfg.Index))},
+		Registry:   cfg.Registry,
 	}); err != nil {
 		log.Fatalf("init: %v", err)
 	}
+	defer logx.Close()
 	defer net.CloseRegistry()
 
 	// MongoDB：user/role 唯一持久层，连不上直接启动失败

@@ -3,7 +3,7 @@ package network
 import (
 	"context"
 
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/config"
 	"github.com/zhenhuasu/mgame/core/net"
@@ -11,7 +11,7 @@ import (
 	"github.com/zhenhuasu/mgame/rank/handler"
 )
 
-var log = golog.New("rank.network")
+var log = logx.New("rank.network")
 
 func Listen(ctx context.Context, cfg *config.Rank, h *handler.Handler) error {
 	h.Register()

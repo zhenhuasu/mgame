@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/config"
 	"github.com/zhenhuasu/mgame/core/discover"
@@ -16,8 +16,8 @@ import (
 	"github.com/zhenhuasu/mgame/gate/session"
 )
 
-// gateLog 本包日志（名字含 "gate" 子串，被 LogNames "gate" 覆盖）
-var gateLog = golog.New("gate")
+// gateLog 本包日志
+var gateLog = logx.New("gate")
 
 // run 装配 gate：鉴权注入 → 登录态 → 后端连接池 → 前端监听 → 注册自身 → 事件循环。
 // 阻塞至 ctx 取消（SIGINT/SIGTERM 优雅下线）。

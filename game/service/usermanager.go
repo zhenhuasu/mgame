@@ -6,13 +6,13 @@ import (
 	"fmt"
 
 	cellnet "github.com/davyxu/cellnet"
-	golog "github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/repo"
 )
 
-var log = golog.New("game.service")
+var log = logx.New("game.service")
 
 // OnlineUser 在线用户（进程内表；本实例事件单队列串行访问）
 type OnlineUser struct {

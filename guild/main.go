@@ -4,10 +4,10 @@ package main
 import (
 	"context"
 	"flag"
-	"log"
 	"time"
 
 	"github.com/zhenhuasu/mgame/config"
+	logx "github.com/zhenhuasu/mgame/core/log"
 	"github.com/zhenhuasu/mgame/core/mongo"
 	"github.com/zhenhuasu/mgame/core/net"
 	"github.com/zhenhuasu/mgame/core/redis"
@@ -16,6 +16,8 @@ import (
 	"github.com/zhenhuasu/mgame/guild/repo"
 	"github.com/zhenhuasu/mgame/guild/service"
 )
+
+var log = logx.New("guild")
 
 func main() {
 	cfgPath := flag.String("config", "config/guild.yaml", "配置文件路径")
@@ -30,14 +32,18 @@ func main() {
 	ctx, stop := net.SignalContext()
 	defer stop()
 
-	// 初始化（事件队列 + 日志级别 + 注册中心）
+	// 初始化（事件队列 + zap 日志 + 注册中心）
 	if err := net.Init(net.InitOptions{
-		LogLevel: cfg.LogLevel,
-		LogNames: []string{"tcp", "guild", "svc", "discover"},
-		Registry: cfg.Registry,
+		LogLevel:   cfg.LogLevel,
+		Service:    "guild",
+		ServerID:   cfg.ServerID,
+		InstanceID: cfg.GuildID,
+		Logging:    cfg.Log,
+		Registry:   cfg.Registry,
 	}); err != nil {
 		log.Fatalf("init: %v", err)
 	}
+	defer logx.Close()
 	defer net.CloseRegistry()
 
 	// MongoDB：guilds/members/invites 唯一持久层，连不上直接启动失败

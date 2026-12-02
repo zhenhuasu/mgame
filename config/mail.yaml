@@ -1,6 +1,24 @@
 # 邮件服务配置
 listen: "127.0.0.1:8906"
 logLevel: debug
+
+log:
+  format: json # json（Loki/Promtail 友好）| console
+  file:
+    enabled: true # 容器部署可关闭，仅保留 stdout
+    path: logs/mail.log
+    maxSizeMB: 100
+    maxBackups: 10
+    maxAgeDays: 7
+    compress: true
+  loki:
+    enabled: false # true 时直推 Loki；也可由 Promtail/Alloy 采集 stdout
+    url: "" # 如 http://127.0.0.1:3100/loki/api/v1/push
+    batchSize: 200
+    flushIntervalMs: 1000
+    timeoutMs: 3000
+    maxRetries: 3
+    labels: {} # 静态标签，如 env: dev
 serverId: "1"
 
 # 内网共享密钥（RegisterMail HMAC）；空 = 不校验，仅联调

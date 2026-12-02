@@ -10,7 +10,8 @@ type Mail struct {
 	// 发送方连入的监听地址，如 127.0.0.1:8906
 	Listen string `yaml:"listen"`
 	// 日志级别: debug | info | warn | error（空 = debug）
-	LogLevel string `yaml:"logLevel"`
+	LogLevel string  `yaml:"logLevel"`
+	Log      Logging `yaml:"log"`
 	// 服务器组 ID（必填；只接受同 serverId 的 game）
 	ServerID string `yaml:"serverId"`
 	// 内网共享密钥（RegisterMail HMAC；空 = 不校验，仅联调）
@@ -115,6 +116,10 @@ func LoadMail(path string) (*Mail, error) {
 	case "debug", "info", "warn", "error":
 	default:
 		return nil, errf("logLevel must be debug|info|warn|error, got %q", cfg.LogLevel)
+	}
+	cfg.Log.ApplyDefaults()
+	if err := cfg.Log.Validate(); err != nil {
+		return nil, err
 	}
 	cfg.Registry.ApplyDefaults()
 	cfg.Mongo.ApplyDefaults()

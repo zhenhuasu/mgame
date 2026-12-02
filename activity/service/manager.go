@@ -6,13 +6,13 @@ import (
 	"time"
 
 	"github.com/davyxu/cellnet"
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/activity/model"
 	"github.com/zhenhuasu/mgame/core/scheduler"
 )
 
-var log = golog.New("activity.service")
+var log = logx.New("activity.service")
 
 type Notifier interface {
 	SyncActivities(defs []model.Definition)

@@ -6,7 +6,7 @@ import (
 
 	"github.com/davyxu/cellnet"
 	"github.com/davyxu/cellnet/codec"
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/auth"
 	"github.com/zhenhuasu/mgame/core/net"
@@ -16,7 +16,7 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var log = golog.New("guild.handler")
+var log = logx.New("guild.handler")
 
 const reqTimeout = 3 * time.Second
 

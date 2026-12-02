@@ -6,13 +6,13 @@ import (
 	"context"
 	"sync"
 
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/registry"
 )
 
-// log 独立日志名（net.Init 通过 LogNames 纳入 LogLevel）
-var log = golog.New("discover")
+// log 独立日志名
+var log = logx.New("discover")
 
 // Discovery 后端实例发现
 type Discovery interface {

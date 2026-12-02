@@ -10,6 +10,7 @@ import (
 type Activity struct {
 	Listen         string       `yaml:"listen"`
 	LogLevel       string       `yaml:"logLevel"`
+	Log            Logging      `yaml:"log"`
 	ServerID       string       `yaml:"serverId"`
 	ActivitySecret string       `yaml:"activitySecret"`
 	ActivityID     string       `yaml:"activityId"`
@@ -201,6 +202,10 @@ func LoadActivity(path string) (*Activity, error) {
 	case "debug", "info", "warn", "error":
 	default:
 		return nil, errf("logLevel must be debug|info|warn|error, got %q", cfg.LogLevel)
+	}
+	cfg.Log.ApplyDefaults()
+	if err := cfg.Log.Validate(); err != nil {
+		return nil, err
 	}
 	cfg.Registry.ApplyDefaults()
 	if err := cfg.Data.validate(); err != nil {

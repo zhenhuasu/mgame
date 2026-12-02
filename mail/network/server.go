@@ -3,7 +3,7 @@ package network
 import (
 	"context"
 
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/config"
 	"github.com/zhenhuasu/mgame/core/net"
@@ -11,7 +11,7 @@ import (
 	"github.com/zhenhuasu/mgame/mail/handler"
 )
 
-var log = golog.New("mail.network")
+var log = logx.New("mail.network")
 
 // Listen 注册 handler、监听发送方连入并注册到服务中心
 func Listen(ctx context.Context, cfg *config.Mail, h *handler.Handler) error {

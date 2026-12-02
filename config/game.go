@@ -11,7 +11,8 @@ type Game struct {
 	// gate 连入的监听地址，如 127.0.0.1:8901
 	Listen string `yaml:"listen"`
 	// 日志级别: debug | info | warn | error（空 = debug）
-	LogLevel string `yaml:"logLevel"`
+	LogLevel string  `yaml:"logLevel"`
+	Log      Logging `yaml:"log"`
 	// 服务器组 ID（必填；只能连接同 serverId 的服务）
 	ServerID string `yaml:"serverId"`
 	// 同 serverId 下的 game 实例序号（活动服用于标识）
@@ -248,6 +249,10 @@ func LoadGame(path string) (*Game, error) {
 	case "debug", "info", "warn", "error":
 	default:
 		return nil, errf("logLevel must be debug|info|warn|error, got %q", cfg.LogLevel)
+	}
+	cfg.Log.ApplyDefaults()
+	if err := cfg.Log.Validate(); err != nil {
+		return nil, err
 	}
 	cfg.Registry.ApplyDefaults()
 	cfg.Mongo.ApplyDefaults()

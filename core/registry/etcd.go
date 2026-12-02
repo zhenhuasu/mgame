@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
-var log = golog.New("registry")
+var log = logx.New("registry")
 
 // etcdRegistry 基于 etcd 租约的实现
 type etcdRegistry struct {

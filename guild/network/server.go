@@ -5,7 +5,7 @@ package network
 import (
 	"context"
 
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/config"
 	"github.com/zhenhuasu/mgame/core/net"
@@ -13,7 +13,7 @@ import (
 	"github.com/zhenhuasu/mgame/guild/handler"
 )
 
-var log = golog.New("guild.network")
+var log = logx.New("guild.network")
 
 // Listen 监听 game 连入：注册处理函数、建对内 acceptor，
 // 启动后经 net.RegisterSelf 注册自身（未启用注册中心时 no-op），

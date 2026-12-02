@@ -8,13 +8,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/guild/model"
 	"github.com/zhenhuasu/mgame/guild/repo"
 )
 
-var log = golog.New("guild.service")
+var log = logx.New("guild.service")
 
 // RoleCtx 已由 game 校验的请求角色上下文（guild 不信任客户端直连）
 type RoleCtx struct {

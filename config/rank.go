@@ -9,6 +9,7 @@ type Rank struct {
 	Listen      string   `yaml:"listen"`
 	ServerID    string   `yaml:"serverId"`
 	LogLevel    string   `yaml:"logLevel"`
+	Log         Logging  `yaml:"log"`
 	RankSecret  string   `yaml:"rankSecret"`
 	RankID      string   `yaml:"rankId"`
 	Advertise   string   `yaml:"advertise"`
@@ -49,6 +50,10 @@ func LoadRank(path string) (*Rank, error) {
 	case "debug", "info", "warn", "error":
 	default:
 		return nil, errf("logLevel must be debug|info|warn|error, got %q", cfg.LogLevel)
+	}
+	cfg.Log.ApplyDefaults()
+	if err := cfg.Log.Validate(); err != nil {
+		return nil, err
 	}
 	cfg.Registry.ApplyDefaults()
 	cfg.RankOptions.ApplyDefaults()

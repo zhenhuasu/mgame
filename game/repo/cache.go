@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	golog "github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/redis"
 	"github.com/zhenhuasu/mgame/game/model"
@@ -25,7 +25,7 @@ func NewCached(inner UserRepo, kv *redis.Client, prefix string, ttl time.Duratio
 	return &cached{inner: inner, kv: kv, prefix: prefix, ttl: ttl}
 }
 
-var cacheLog = golog.New("game.repo")
+var cacheLog = logx.New("game.repo")
 
 func (c *cached) key(account string) string { return c.prefix + account }
 

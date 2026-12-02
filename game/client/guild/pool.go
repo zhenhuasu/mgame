@@ -6,7 +6,7 @@ import (
 	"sync"
 
 	"github.com/davyxu/cellnet"
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/discover"
 	"github.com/zhenhuasu/mgame/game/client"
@@ -14,7 +14,7 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var log = golog.New("game.guildclient")
+var log = logx.New("game.guildclient")
 
 // Forwarder 下行投递回调（game handler 实现：GuildS2C→客户端、GuildNotify→在线角色）
 type Forwarder interface {

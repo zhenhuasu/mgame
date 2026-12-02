@@ -9,13 +9,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/chat/model"
 	"github.com/zhenhuasu/mgame/chat/repo"
 )
 
-var log = golog.New("chat.service")
+var log = logx.New("chat.service")
 
 var (
 	ErrInvalidChannel = errors.New("invalid chat channel")

@@ -10,13 +10,13 @@ import (
 
 	"github.com/davyxu/cellnet"
 	"github.com/davyxu/cellnet/rpc"
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/discover"
 	"github.com/zhenhuasu/mgame/core/net"
 )
 
-var log = golog.New("game.client")
+var log = logx.New("game.client")
 
 const defaultReconnect = time.Second
 
@@ -25,7 +25,7 @@ type Options struct {
 	// Service 服务名（guild/rank/chat），用于连接日志
 	Service string
 	// Logger 子包的包级 logger；空 = game.client
-	Logger *golog.Logger
+	Logger *logx.Logger
 	// Discovery 实例发现
 	Discovery discover.Discovery
 	// Reconnect 重连间隔；<=0 = 1s
@@ -41,7 +41,7 @@ type Options struct {
 // Pool 公共连接池：每个后端地址一个 tcp.Connector，发送时轮询就绪连接。
 type Pool struct {
 	service         string
-	log             *golog.Logger
+	log             *logx.Logger
 	dis             discover.Discovery
 	reconnect       time.Duration
 	markUpOnConnect bool

@@ -2,11 +2,11 @@ package svcproc
 
 import (
 	"github.com/davyxu/cellnet"
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 )
 
-// logger 名含 "svc" 子串，被各服务 LogNames 的 "svc" 正则覆盖
-var log = golog.New("svcproc")
+// logger 名 svcproc；日志级别由 core/log 统一控制
+var log = logx.New("svcproc")
 
 // MsgHooker 入站解包 Transmit 为最终业务协议；出站原样透传。
 type MsgHooker struct {

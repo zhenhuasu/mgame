@@ -8,7 +8,7 @@ import (
 	"github.com/davyxu/cellnet"
 	"github.com/davyxu/cellnet/codec"
 	"github.com/davyxu/cellnet/rpc"
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/auth"
 	"github.com/zhenhuasu/mgame/core/net"
@@ -20,7 +20,7 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var log = golog.New("mail.handler")
+var log = logx.New("mail.handler")
 
 // Handler 邮件消息处理单元（事件单队列串行）
 type Handler struct {

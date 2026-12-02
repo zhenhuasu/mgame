@@ -4,10 +4,10 @@ package main
 import (
 	"context"
 	"flag"
-	"log"
 	"time"
 
 	"github.com/zhenhuasu/mgame/config"
+	logx "github.com/zhenhuasu/mgame/core/log"
 	"github.com/zhenhuasu/mgame/core/mongo"
 	"github.com/zhenhuasu/mgame/core/net"
 	"github.com/zhenhuasu/mgame/core/redis"
@@ -16,6 +16,8 @@ import (
 	"github.com/zhenhuasu/mgame/mail/repo"
 	"github.com/zhenhuasu/mgame/mail/service"
 )
+
+var log = logx.New("mail")
 
 func main() {
 	cfgPath := flag.String("config", "config/mail.yaml", "配置文件路径")
@@ -30,12 +32,16 @@ func main() {
 	defer stop()
 
 	if err := net.Init(net.InitOptions{
-		LogLevel: cfg.LogLevel,
-		LogNames: []string{"tcp", "mail", "svc", "discover"},
-		Registry: cfg.Registry,
+		LogLevel:   cfg.LogLevel,
+		Service:    "mail",
+		ServerID:   cfg.ServerID,
+		InstanceID: cfg.MailID,
+		Logging:    cfg.Log,
+		Registry:   cfg.Registry,
 	}); err != nil {
 		log.Fatalf("init: %v", err)
 	}
+	defer logx.Close()
 	defer net.CloseRegistry()
 
 	mcli, err := mongo.Open(ctx, cfg.Mongo)

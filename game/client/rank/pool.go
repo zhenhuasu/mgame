@@ -6,7 +6,7 @@ import (
 	"sync"
 
 	"github.com/davyxu/cellnet"
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/discover"
 	"github.com/zhenhuasu/mgame/game/client"
@@ -15,7 +15,7 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var log = golog.New("game.rankclient")
+var log = logx.New("game.rankclient")
 
 // Forwarder 下行投递回调（game handler 实现：排名变化通知）
 type Forwarder interface {

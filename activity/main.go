@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"flag"
-	"log"
 	"os"
 	"os/signal"
 	"syscall"
@@ -14,8 +13,11 @@ import (
 	"github.com/zhenhuasu/mgame/activity/network"
 	"github.com/zhenhuasu/mgame/activity/service"
 	"github.com/zhenhuasu/mgame/config"
+	logx "github.com/zhenhuasu/mgame/core/log"
 	"github.com/zhenhuasu/mgame/core/net"
 )
+
+var log = logx.New("activity")
 
 func main() {
 	cfgPath := flag.String("config", "config/activity.yaml", "配置文件路径")
@@ -34,12 +36,16 @@ func main() {
 	defer stop()
 
 	if err := net.Init(net.InitOptions{
-		LogLevel: cfg.LogLevel,
-		LogNames: []string{"tcp", "activity", "svc", "discover", "scheduler"},
-		Registry: cfg.Registry,
+		LogLevel:   cfg.LogLevel,
+		Service:    "activity",
+		ServerID:   cfg.ServerID,
+		InstanceID: cfg.ActivityID,
+		Logging:    cfg.Log,
+		Registry:   cfg.Registry,
 	}); err != nil {
 		log.Fatalf("init: %v", err)
 	}
+	defer logx.Close()
 	defer net.CloseRegistry()
 
 	mgr := service.New(defs)
@@ -129,16 +135,16 @@ func watchReload(ctx context.Context, path string, mgr *service.Manager) {
 		case <-ch:
 			cfg, err := config.LoadActivity(path)
 			if err != nil {
-				log.Printf("reload activity config: %v", err)
+				log.Infof("reload activity config: %v", err)
 				continue
 			}
 			defs, err := buildDefs(cfg)
 			if err != nil {
-				log.Printf("rebuild activities: %v", err)
+				log.Infof("rebuild activities: %v", err)
 				continue
 			}
 			net.Post(func() { mgr.Replace(defs) })
-			log.Printf("activity config reloaded")
+			log.Infof("activity config reloaded")
 		}
 	}
 }

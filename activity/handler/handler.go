@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/davyxu/cellnet"
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/activity/model"
 	"github.com/zhenhuasu/mgame/activity/service"
@@ -14,7 +14,7 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var log = golog.New("activity.handler")
+var log = logx.New("activity.handler")
 
 type Handler struct {
 	mgr      *service.Manager

@@ -11,8 +11,8 @@ import (
 	"github.com/davyxu/cellnet"
 	"github.com/davyxu/cellnet/peer"
 	"github.com/davyxu/cellnet/proc"
-	"github.com/davyxu/golog"
 	"github.com/golang-jwt/jwt/v5"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	_ "github.com/davyxu/cellnet/codec/gogopb"
 	_ "github.com/davyxu/cellnet/peer/gorillaws"
@@ -21,7 +21,7 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var log = golog.New("client")
+var log = logx.New("client")
 
 // 事件流：handler → 主流程按类型等待
 type evt struct {
@@ -77,7 +77,19 @@ func main() {
 	mailUnread := flag.Bool("mail-unread", false, "邮件列表只看未读")
 	activityOp := flag.String("activity", "", "活动操作: list|claim")
 	activityID := flag.String("activity-id", "", "活动 id（claim 用）")
+	logLevel := flag.String("log-level", "debug", "日志级别: debug|info|warn|error")
+	logFormat := flag.String("log-format", "console", "日志格式: json|console")
 	flag.Parse()
+
+	if err := logx.Init(logx.Options{
+		Service: "client",
+		Level:   *logLevel,
+		Format:  *logFormat,
+	}); err != nil {
+		log.Fatalf("init log: %v", err)
+	}
+	defer logx.Close()
+	logx.RedirectCellnet()
 
 	queue := cellnet.NewEventQueue()
 	p := peer.NewGenericPeer("gorillaws.Connector", "client", *addr, queue)
@@ -231,6 +243,7 @@ func main() {
 	exit := func(code int) {
 		p.(cellnet.GenericPeer).Stop()
 		queue.StopLoop()
+		_ = logx.Sync()
 		os.Exit(code)
 	}
 

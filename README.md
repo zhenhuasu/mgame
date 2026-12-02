@@ -168,6 +168,10 @@ redis-cli get mgame:mail:seq                                           # 全局�
 | 字段 | 说明 |
 |---|---|
 | `serverId` | **所有服务必填**；注册到 etcd 并参与发现/内网握手过滤，只允许同服通信 |
+| `logLevel` | 全局日志级别：`debug` / `info` / `warn` / `error` |
+| `log.format` | `json`（默认，适合 Loki/Promtail）或 `console` |
+| `log.file.*` | 可选本地文件轮转；`enabled=false` 时仅 stdout，适合容器 |
+| `log.loki.*` | 可选 Loki HTTP 直推；`enabled=true` 且配置 `url` 后批量推送 |
 | `listen` / `path` / `protocol` | 监听地址与协议（`ws` / `wss`） |
 | `index` | game 实例序号（同 `serverId` 可多实例，活动服仅记录） |
 | `serverOpenAt` | game 开服时间（RFC3339），活动周/循环调度上报给 activity |
@@ -206,6 +210,14 @@ redis-cli get mgame:mail:seq                                           # 全局�
 | `user.autoCreateRole` | 角色列表为空时，允许 `EnterGame(role_id=0)` 由服务端默认建角 |
 
 wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，需自行用 openssl 生成）。
+
+## 日志
+
+- 所有服务统一使用 `core/log`（zap），业务代码只调用 `logx.New("name")`，不直接使用 `davyxu/golog`。
+- 默认输出 JSON 到 stdout，字段包含 `ts/level/logger/caller/msg/service/server_id/instance`；`caller` 为真实文件:行号。
+- 需要落盘时开启 `log.file.enabled`，按大小/数量/天数轮转；容器环境可关闭，交给 stdout 采集。
+- 需要直推 Loki 时设置 `log.loki.enabled=true`、`log.loki.url`，可选 `labels`；失败会重试并降级为本地告警，不影响业务。
+- cellnet 内部日志（`tcppeer`/`gorillaws`/`rpc` 等）由 `core/log.RedirectCellnet` 接管并统一格式。
 
 ## 登录、角色与进入游戏
 

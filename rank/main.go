@@ -2,9 +2,9 @@ package main
 
 import (
 	"flag"
-	"log"
 
 	"github.com/zhenhuasu/mgame/config"
+	logx "github.com/zhenhuasu/mgame/core/log"
 	"github.com/zhenhuasu/mgame/core/net"
 	"github.com/zhenhuasu/mgame/core/redis"
 	"github.com/zhenhuasu/mgame/rank/handler"
@@ -12,6 +12,8 @@ import (
 	"github.com/zhenhuasu/mgame/rank/repo"
 	"github.com/zhenhuasu/mgame/rank/service"
 )
+
+var log = logx.New("rank")
 
 func main() {
 	cfgPath := flag.String("config", "config/rank.yaml", "配置文件路径")
@@ -26,12 +28,16 @@ func main() {
 	defer stop()
 
 	if err := net.Init(net.InitOptions{
-		LogLevel: cfg.LogLevel,
-		LogNames: []string{"tcp", "rank", "svc", "discover"},
-		Registry: cfg.Registry,
+		LogLevel:   cfg.LogLevel,
+		Service:    "rank",
+		ServerID:   cfg.ServerID,
+		InstanceID: cfg.RankID,
+		Logging:    cfg.Log,
+		Registry:   cfg.Registry,
 	}); err != nil {
 		log.Fatalf("init: %v", err)
 	}
+	defer logx.Close()
 	defer net.CloseRegistry()
 
 	rdb, err := redis.New(cfg.Redis)

@@ -2,14 +2,14 @@ package backend
 
 import (
 	"github.com/davyxu/cellnet"
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/net"
 
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var log = golog.New("gate.backend")
+var log = logx.New("gate.backend")
 
 // registerPoolHandlers 注册对内（game 连接侧）处理函数，须在起循环前调用
 func registerPoolHandlers(g *Pool) {

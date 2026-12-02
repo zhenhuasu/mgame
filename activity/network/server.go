@@ -3,7 +3,7 @@ package network
 import (
 	"context"
 
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/activity/handler"
 	"github.com/zhenhuasu/mgame/activity/service"
@@ -12,7 +12,7 @@ import (
 	"github.com/zhenhuasu/mgame/core/registry"
 )
 
-var log = golog.New("activity.network")
+var log = logx.New("activity.network")
 
 func Listen(ctx context.Context, cfg *config.Activity, h *handler.Handler, mgr *service.Manager) error {
 	h.Register()

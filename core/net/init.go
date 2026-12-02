@@ -14,18 +14,18 @@ import (
 	"github.com/davyxu/cellnet"
 	"github.com/davyxu/cellnet/peer"
 	"github.com/davyxu/cellnet/proc"
-	"github.com/davyxu/golog"
 
 	_ "github.com/davyxu/cellnet/codec/gogopb"
 	_ "github.com/davyxu/cellnet/peer/tcp"
 
 	"github.com/zhenhuasu/mgame/config"
+	logx "github.com/zhenhuasu/mgame/core/log"
 	"github.com/zhenhuasu/mgame/core/registry"
 	_ "github.com/zhenhuasu/mgame/core/svcproc" // 注册后端 proc "svc.backend"
 	_ "github.com/zhenhuasu/mgame/proto"        // 导入即注册 protobuf 消息
 )
 
-var log = golog.New("net")
+var log = logx.New("net")
 
 // queue 进程内唯一事件队列：gate 客户端连接与对内连接共用，串行处理
 var queue cellnet.EventQueue
@@ -35,28 +35,56 @@ var reg registry.Registry
 
 // InitOptions 初始化参数
 type InitOptions struct {
-	// 日志级别: debug | info | warn | error（空则不设置）
+	// 日志级别: debug | info | warn | error（空 = debug）
 	LogLevel string
-	// 需要应用级别的日志名（正则子串），如 gate: ["gorillaws","tcp","gate","svc"]
-	LogNames []string
+	// 服务名（写入日志字段 service）
+	Service string
+	// 服务器组 ID（写入日志字段 server_id）
+	ServerID string
+	// 实例标识（写入日志字段 instance）
+	InstanceID string
+	// 额外日志字段（如 game 的 index）
+	Fields map[string]string
+	// 日志输出、文件轮转与 Loki 配置
+	Logging config.Logging
 	// 服务注册与发现配置（endpoints 空 = 不启用）
 	Registry config.Registry
 }
 
-// Init 初始化：创建事件队列、应用日志级别、按配置创建注册中心。
+// Init 初始化：创建事件队列、初始化 zap 日志并接管 cellnet、按配置创建注册中心。
 // 进程启动时调用一次，不起循环。
 func Init(opt InitOptions) error {
-	queue = cellnet.NewEventQueue()
-
-	if opt.LogLevel != "" {
-		// golog 按正则子串匹配日志名；"net" 为本包日志
-		golog.SetLevelByString("net", opt.LogLevel)
-		for _, name := range opt.LogNames {
-			golog.SetLevelByString(name, opt.LogLevel)
-		}
-		// 注册中心日志名由本包统一管理，调用方无需再传
-		golog.SetLevelByString("registry", opt.LogLevel)
+	opt.Logging.ApplyDefaults()
+	if err := logx.Init(logx.Options{
+		Service:  opt.Service,
+		ServerID: opt.ServerID,
+		Instance: opt.InstanceID,
+		Level:    opt.LogLevel,
+		Format:   opt.Logging.Format,
+		Fields:   opt.Fields,
+		File: logx.FileOptions{
+			Enabled:    opt.Logging.File.Enabled,
+			Path:       opt.Logging.File.Path,
+			MaxSizeMB:  opt.Logging.File.MaxSizeMB,
+			MaxBackups: opt.Logging.File.MaxBackups,
+			MaxAgeDays: opt.Logging.File.MaxAgeDays,
+			Compress:   opt.Logging.File.Compress,
+		},
+		Loki: logx.LokiOptions{
+			Enabled:       opt.Logging.Loki.Enabled,
+			URL:           opt.Logging.Loki.URL,
+			Labels:        opt.Logging.Loki.Labels,
+			BatchSize:     opt.Logging.Loki.BatchSize,
+			FlushInterval: time.Duration(opt.Logging.Loki.FlushIntervalMs) * time.Millisecond,
+			Timeout:       time.Duration(opt.Logging.Loki.TimeoutMs) * time.Millisecond,
+			MaxRetries:    opt.Logging.Loki.MaxRetries,
+		},
+	}); err != nil {
+		return fmt.Errorf("init log: %w", err)
 	}
+	logx.RedirectCellnet()
+
+	queue = cellnet.NewEventQueue()
 
 	if opt.Registry.Enabled() {
 		r, err := registry.NewFromConfig(opt.Registry)

@@ -8,14 +8,14 @@ import (
 
 	_ "github.com/davyxu/cellnet/peer/gorillaws"
 
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/net"
 	_ "github.com/zhenhuasu/mgame/gate/frontend/wproc" // 注册自定义 proc "gate.ws"
 	"github.com/zhenhuasu/mgame/gate/session"
 )
 
-var log = golog.New("gate.frontend")
+var log = logx.New("gate.frontend")
 
 // Start 注册客户端侧处理函数、创建 ws acceptor 并启动。
 // 须在事件循环起动前调用；wss 提供证书后底层走 ServeTLS。

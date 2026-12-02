@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/davyxu/cellnet"
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/discover"
 	"github.com/zhenhuasu/mgame/game/client"
@@ -16,7 +16,7 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var log = golog.New("game.mailclient")
+var log = logx.New("game.mailclient")
 
 // Forwarder 下行投递回调（game handler 实现）
 type Forwarder interface {

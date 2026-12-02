@@ -6,7 +6,7 @@ import (
 
 	"github.com/davyxu/cellnet"
 	"github.com/davyxu/cellnet/rpc"
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/auth"
 	"github.com/zhenhuasu/mgame/core/net"
@@ -17,7 +17,7 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var log = golog.New("rank.handler")
+var log = logx.New("rank.handler")
 
 type Handler struct {
 	mgr      *service.RankManager

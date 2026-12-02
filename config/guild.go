@@ -10,7 +10,8 @@ type Guild struct {
 	// game 连入的监听地址，如 127.0.0.1:8903
 	Listen string `yaml:"listen"`
 	// 日志级别: debug | info | warn | error（空 = debug）
-	LogLevel string `yaml:"logLevel"`
+	LogLevel string  `yaml:"logLevel"`
+	Log      Logging `yaml:"log"`
 	// 服务器组 ID（必填；只接受同 serverId 的 game）
 	ServerID string `yaml:"serverId"`
 	// game↔guild 共享密钥（RegisterGame HMAC；空 = 不校验，仅联调）
@@ -68,6 +69,10 @@ func LoadGuild(path string) (*Guild, error) {
 	case "debug", "info", "warn", "error":
 	default:
 		return nil, errf("logLevel must be debug|info|warn|error, got %q", cfg.LogLevel)
+	}
+	cfg.Log.ApplyDefaults()
+	if err := cfg.Log.Validate(); err != nil {
+		return nil, err
 	}
 	cfg.Registry.ApplyDefaults()
 	cfg.Mongo.ApplyDefaults()

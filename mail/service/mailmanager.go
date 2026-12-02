@@ -11,13 +11,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/davyxu/golog"
+	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/mail/model"
 	"github.com/zhenhuasu/mgame/mail/repo"
 )
 
-var log = golog.New("mail.service")
+var log = logx.New("mail.service")
 
 // 邮件业务错误
 var (
