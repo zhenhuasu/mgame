@@ -56,10 +56,12 @@ func (h *Handler) onUseItem(ev cellnet.Event, rc svcproc.TransmitContext) {
 
 	res, err := h.mgr.UseItem(ctx, rc.UID, req.ItemId, req.Count)
 	if err != nil {
+		gameItemUses.WithLabelValues("failed").Inc()
 		log.Warnf("use item uid=%d item=%d count=%d: %v", rc.UID, req.ItemId, req.Count, err)
 		h.replyForwardS2C(ev.Session(), rc.UID, &pb.UseItemAck{Code: 1, Reason: err.Error(), ItemId: req.ItemId})
 		return
 	}
+	gameItemUses.WithLabelValues("ok").Inc()
 	log.Infof("use item uid=%d item=%d remaining=%d exp=%d level=%d",
 		rc.UID, res.ItemID, res.Remaining, res.GainedExp, res.NewLevel)
 	h.replyForwardS2C(ev.Session(), rc.UID, &pb.UseItemAck{

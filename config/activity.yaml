@@ -19,6 +19,12 @@ log:
     timeoutMs: 3000
     maxRetries: 3
     labels: {} # 静态标签，如 env: dev
+# Prometheus 指标端点；生产环境建议仅监听内网或关闭
+metrics:
+  enabled: true
+  listen: "0.0.0.0:9108"
+  path: "/metrics"
+
 serverId: "1"
 
 # 活动服↔game 共享密钥（RegisterActivity HMAC）；空=不校验，仅联调

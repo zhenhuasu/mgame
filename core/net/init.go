@@ -20,6 +20,7 @@ import (
 
 	"github.com/zhenhuasu/mgame/config"
 	logx "github.com/zhenhuasu/mgame/core/log"
+	"github.com/zhenhuasu/mgame/core/metrics"
 	"github.com/zhenhuasu/mgame/core/registry"
 	_ "github.com/zhenhuasu/mgame/core/svcproc" // 注册后端 proc "svc.backend"
 	_ "github.com/zhenhuasu/mgame/proto"        // 导入即注册 protobuf 消息
@@ -49,6 +50,8 @@ type InitOptions struct {
 	Logging config.Logging
 	// 服务注册与发现配置（endpoints 空 = 不启用）
 	Registry config.Registry
+	// Prometheus 指标端点配置
+	Metrics config.Metrics
 }
 
 // Init 初始化：创建事件队列、初始化 zap 日志并接管 cellnet、按配置创建注册中心。
@@ -93,6 +96,19 @@ func Init(opt InitOptions) error {
 		}
 		reg = r
 	}
+
+	opt.Metrics.ApplyDefaults()
+	if err := opt.Metrics.Validate(); err != nil {
+		return fmt.Errorf("metrics config: %w", err)
+	}
+	if err := metrics.Init(metrics.Options{
+		Enabled: opt.Metrics.Enabled,
+		Listen:  opt.Metrics.Listen,
+		Path:    opt.Metrics.Path,
+	}); err != nil {
+		return fmt.Errorf("init metrics: %w", err)
+	}
+	registerConnectionMetrics()
 	return nil
 }
 
@@ -114,6 +130,13 @@ func CloseRegistry() error {
 	err := reg.Close()
 	reg = nil
 	return err
+}
+
+// CloseMetrics 优雅关闭指标 HTTP server（未启用时安全返回）。
+func CloseMetrics() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return metrics.Close(ctx)
 }
 
 // RegisterSelf 向 Init 创建的注册中心注册自身；未启用时返回可安全 Close 的 no-op 句柄。

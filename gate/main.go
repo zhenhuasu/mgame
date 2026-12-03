@@ -29,11 +29,13 @@ func main() {
 		InstanceID: cfg.GateID,
 		Logging:    cfg.Log,
 		Registry:   cfg.Registry,
+		Metrics:    cfg.Metrics,
 	}); err != nil {
 		gateLog.Fatalf("init: %v", err)
 	}
 	defer logx.Close()
 	defer net.CloseRegistry()
+	defer net.CloseMetrics()
 
 	// 装配并运行（内部阻塞在事件循环，ctx 取消后返回）
 	if err := run(ctx, cfg); err != nil {

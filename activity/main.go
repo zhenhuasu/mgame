@@ -42,11 +42,13 @@ func main() {
 		InstanceID: cfg.ActivityID,
 		Logging:    cfg.Log,
 		Registry:   cfg.Registry,
+		Metrics:    cfg.Metrics,
 	}); err != nil {
 		log.Fatalf("init: %v", err)
 	}
 	defer logx.Close()
 	defer net.CloseRegistry()
+	defer net.CloseMetrics()
 
 	mgr := service.New(defs)
 	h := handler.New(mgr, cfg.ActivitySecret, cfg.ServerID)

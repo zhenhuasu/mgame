@@ -235,6 +235,7 @@ func (m *UserManager) Login(ctx context.Context, ses cellnet.Session, uid int64,
 		}
 	}
 	m.users[uid] = &OnlineUser{UID: uid, Account: account, User: u, Session: ses}
+	setOnlineUsers(len(m.users))
 	return u, roles, nil
 }
 
@@ -253,6 +254,7 @@ func (m *UserManager) MarkOnline(ctx context.Context, uid int64, account string,
 		return fmt.Errorf("user %q not found", account)
 	}
 	m.users[uid] = &OnlineUser{UID: uid, Account: account, User: u, Session: ses}
+	setOnlineUsers(len(m.users))
 	return nil
 }
 
@@ -264,6 +266,7 @@ func (m *UserManager) Offline(uid int64) {
 	}
 	delete(m.users, uid)
 	ou.User.OnlineRole = nil
+	setOnlineUsers(len(m.users))
 }
 
 // RemoveBySession gate 连接断开：仅摘除在线记录（不清在线角色，gate 重连会补登记）
@@ -275,6 +278,7 @@ func (m *UserManager) RemoveBySession(sessionID int64) []int64 {
 			removed = append(removed, uid)
 		}
 	}
+	setOnlineUsers(len(m.users))
 	return removed
 }
 
@@ -441,7 +445,9 @@ func (m *UserManager) GainExp(ctx context.Context, uid int64, amount int64) (*mo
 		return nil, 0, err
 	}
 	*role = updated
+	gameExpGained.Add(float64(amount))
 	if levelUps > 0 {
+		gameLevelUps.Add(float64(levelUps))
 		m.notifyProgress(uid, role, levelUps)
 		if err := m.applyTaskEvent(ctx, uid, role, TaskEvent{Kind: TaskEventLevel, Value: int64(role.Level)}, true); err != nil {
 			log.Warnf("apply task level event uid=%d role=%d: %v", uid, role.ID, err)

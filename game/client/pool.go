@@ -11,6 +11,7 @@ import (
 	"github.com/davyxu/cellnet"
 	"github.com/davyxu/cellnet/rpc"
 	logx "github.com/zhenhuasu/mgame/core/log"
+	"github.com/zhenhuasu/mgame/core/metrics"
 
 	"github.com/zhenhuasu/mgame/core/discover"
 	"github.com/zhenhuasu/mgame/core/net"
@@ -19,6 +20,8 @@ import (
 var log = logx.New("game.client")
 
 const defaultReconnect = time.Second
+
+var backendMetrics = metrics.Backends()
 
 // Options 连接池配置
 type Options struct {
@@ -104,6 +107,7 @@ func (p *Pool) onSessionConnected(ev cellnet.Event) {
 	if !p.owns(addr) {
 		return
 	}
+	backendMetrics.Connect(p.service)
 	if p.markUpOnConnect {
 		p.SetUp(addr, true)
 	}
@@ -188,6 +192,7 @@ func (p *Pool) disconnect(addr string) {
 	delete(p.up, addr)
 	delete(p.authed, addr)
 	p.mu.Unlock()
+	backendMetrics.DeleteAddr(p.service, addr)
 	if !ok {
 		return
 	}
@@ -221,6 +226,7 @@ func (p *Pool) SetUp(addr string, up bool) {
 		p.authed[addr] = false
 	}
 	p.mu.Unlock()
+	backendMetrics.SetUp(p.service, addr, up)
 }
 
 // SetAuthed 标记地址是否已完成内网握手（chat 发送前置条件）。
@@ -236,9 +242,11 @@ func (p *Pool) Send(msg interface{}) bool {
 	ses, ok := p.pickLocked()
 	p.mu.Unlock()
 	if !ok {
+		backendMetrics.Send(p.service, "send", "unavailable")
 		return false
 	}
 	ses.Send(msg)
+	backendMetrics.Send(p.service, "send", "ok")
 	return true
 }
 
@@ -248,9 +256,11 @@ func (p *Pool) Call(req interface{}, timeout time.Duration, cb func(interface{})
 	ses, ok := p.pickLocked()
 	p.mu.Unlock()
 	if !ok {
+		backendMetrics.Send(p.service, "rpc", "unavailable")
 		return false
 	}
 	rpc.Call(ses, req, timeout, cb)
+	backendMetrics.Send(p.service, "rpc", "ok")
 	return true
 }
 

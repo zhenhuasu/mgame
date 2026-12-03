@@ -49,11 +49,13 @@ func main() {
 		Logging:    cfg.Log,
 		Fields:     map[string]string{"index": strconv.Itoa(int(cfg.Index))},
 		Registry:   cfg.Registry,
+		Metrics:    cfg.Metrics,
 	}); err != nil {
 		log.Fatalf("init: %v", err)
 	}
 	defer logx.Close()
 	defer net.CloseRegistry()
+	defer net.CloseMetrics()
 
 	// MongoDB：user/role 唯一持久层，连不上直接启动失败
 	mcli, err := mongo.Open(ctx, cfg.Mongo)

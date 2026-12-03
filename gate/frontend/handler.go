@@ -113,10 +113,12 @@ func (s *Server) onRankList(ev cellnet.Event) {
 	ses := ev.Session()
 	req := ev.Message().(*pb.RankListReq)
 	if _, ok := s.requireLogin(ev); !ok {
+		gateRankQueries.WithLabelValues("not_logged_in").Inc()
 		ses.Send(&pb.RankListAck{Code: 1, Reason: "not logged in"})
 		return
 	}
 	if s.rank == nil {
+		gateRankQueries.WithLabelValues("unavailable").Inc()
 		ses.Send(&pb.RankListAck{Code: 1, Reason: "rank unavailable"})
 		return
 	}
@@ -126,12 +128,15 @@ func (s *Server) onRankList(ev cellnet.Event) {
 			return
 		}
 		if err != nil {
+			gateRankQueries.WithLabelValues("error").Inc()
 			ses.Send(&pb.RankListAck{Code: 1, Reason: "rank unavailable"})
 			return
 		}
+		gateRankQueries.WithLabelValues("ok").Inc()
 		ses.Send(ack)
 	})
 	if !ok {
+		gateRankQueries.WithLabelValues("unavailable").Inc()
 		ses.Send(&pb.RankListAck{Code: 1, Reason: "rank unavailable"})
 	}
 }
@@ -142,6 +147,7 @@ func (s *Server) handleLogin(ev cellnet.Event, req *pb.LoginReq) {
 	// uid/account 以校验结果为准，不信任客户端自报的 uid
 	uid, account, err := VerifyToken(req.Account, req.Uid, req.Token)
 	if err != nil {
+		gateLogins.WithLabelValues("rejected").Inc()
 		log.Infof("login rejected session=%d account=%s uid=%d: %v", ses.ID(), req.Account, req.Uid, err)
 		ses.Send(&pb.LoginAck{Code: 1, Reason: err.Error()})
 		return
@@ -162,6 +168,7 @@ func (s *Server) handleLogin(ev cellnet.Event, req *pb.LoginReq) {
 	// 分配 game 实例；顶号迁移到不同实例时先向旧实例下线
 	addr, prev, ok := s.games.Assign(uid, account)
 	if !ok {
+		gateLogins.WithLabelValues("no_game").Inc()
 		log.Warnf("no game available uid=%d", uid)
 		s.mgr.RemoveBySession(ses.ID())
 		ses.Send(&pb.LoginAck{Code: 1, Reason: "no game available"})
@@ -179,6 +186,7 @@ func (s *Server) handleLogin(ev cellnet.Event, req *pb.LoginReq) {
 		Ip:      clientIP(ses),
 		Version: req.Version,
 	}) {
+		gateLogins.WithLabelValues("game_unavailable").Inc()
 		log.Warnf("send PlayerLogin failed uid=%d addr=%s", uid, addr)
 		s.games.Unassign(uid)
 		s.mgr.RemoveBySession(ses.ID())
@@ -186,6 +194,7 @@ func (s *Server) handleLogin(ev cellnet.Event, req *pb.LoginReq) {
 		return
 	}
 
+	gateLogins.WithLabelValues("accepted").Inc()
 	log.Infof("login accepted session=%d account=%s uid=%d addr=%s version=%q online=%d",
 		ses.ID(), account, uid, addr, req.Version, s.mgr.OnlineCount())
 }
@@ -251,22 +260,28 @@ func (s *Server) forwardC2S(ev cellnet.Event) {
 
 	uid, ok := s.requireLogin(ev)
 	if !ok {
+		gateForwards.WithLabelValues("not_logged_in").Inc()
 		log.Debugf("drop unlogged/expired msg %T session=%d", msg, ses.ID())
 		return
 	}
 	addr, ok := s.games.RouteOf(uid)
 	if !ok {
+		gateForwards.WithLabelValues("no_route").Inc()
 		log.Warnf("no game route uid=%d msg=%T", uid, msg)
 		return
 	}
 	fwd, err := EncodeTransmit(uid, msg)
 	if err != nil {
+		gateForwards.WithLabelValues("encode_error").Inc()
 		log.Errorf("encode forward uid=%d msg=%T: %v", uid, msg, err)
 		return
 	}
 	if !s.games.SendTo(addr, fwd) {
+		gateForwards.WithLabelValues("unavailable").Inc()
 		log.Warnf("game unavailable addr=%s uid=%d msg=%T", addr, uid, msg)
+		return
 	}
+	gateForwards.WithLabelValues("ok").Inc()
 }
 
 // handleBroadcast 联调用：客户端触发广播。
@@ -279,6 +294,11 @@ func (s *Server) handleBroadcast(ev cellnet.Event, req *pb.BroadcastReq) {
 		return
 	}
 
+	scope := "uids"
+	if len(req.Uids) == 0 {
+		scope = "all"
+	}
+	gateBroadcasts.WithLabelValues(scope).Inc()
 	count := s.mgr.BroadcastToUids(req.Uids, &pb.NotifyNtf{Content: req.Content})
 	log.Infof("broadcast from session=%d uids=%v count=%d content=%q", ses.ID(), req.Uids, count, req.Content)
 	ses.Send(&pb.BroadcastAck{Count: int32(count)})

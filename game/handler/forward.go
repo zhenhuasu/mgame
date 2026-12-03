@@ -43,10 +43,12 @@ func (h *Handler) onCreateRole(ev cellnet.Event, rc svcproc.TransmitContext) {
 
 	role, err := h.mgr.CreateRole(ctx, rc.UID, req.Name)
 	if err != nil {
+		gameRoleCreates.WithLabelValues("failed").Inc()
 		log.Warnf("create role uid=%d name=%q: %v", rc.UID, req.Name, err)
 		h.replyForwardS2C(ev.Session(), rc.UID, &pb.CreateRoleAck{Code: 1, Reason: err.Error()})
 		return
 	}
+	gameRoleCreates.WithLabelValues("ok").Inc()
 	log.Infof("create role uid=%d account-role=%d name=%q", rc.UID, role.ID, role.Name)
 	h.replyForwardS2C(ev.Session(), rc.UID, &pb.CreateRoleAck{Code: 0, Role: toRoleInfo1(role)})
 }
@@ -59,10 +61,12 @@ func (h *Handler) onEnterGame(ev cellnet.Event, rc svcproc.TransmitContext) {
 
 	role, err := h.mgr.EnterGame(ctx, rc.UID, req.RoleId)
 	if err != nil {
+		gameEnters.WithLabelValues("failed").Inc()
 		log.Warnf("enter game uid=%d role_id=%d: %v", rc.UID, req.RoleId, err)
 		h.replyForwardS2C(ev.Session(), rc.UID, &pb.EnterGameAck{Code: 1, Reason: err.Error()})
 		return
 	}
+	gameEnters.WithLabelValues("ok").Inc()
 	log.Infof("enter game uid=%d role_id=%d name=%q", rc.UID, role.ID, role.Name)
 	h.replyForwardS2C(ev.Session(), rc.UID, &pb.EnterGameAck{Code: 0, Role: toRoleInfo1(role)})
 	if h.chat != nil && !h.chat.SyncGuild(role.ID, 0, role.GuildID) {

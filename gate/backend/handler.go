@@ -63,16 +63,20 @@ func (g *Pool) onPlayerLoginAck(ev cellnet.Event) {
 	msg := ev.Message().(*pb.PlayerLoginAck)
 	ses := g.hub.SessionByUID(msg.Uid)
 	if ses == nil {
+		loginAcks.WithLabelValues("offline").Inc()
 		// 客户端已下线：路由已在 onClosed 清理，仅补日志
 		log.Warnf("login ack drop uid=%d: client offline code=%d", msg.Uid, msg.Code)
 		return
 	}
 	if msg.Code != 0 {
+		loginAcks.WithLabelValues("failed").Inc()
 		// 登录失败：回滚路由与登录态，避免半开
 		if addr, ok := g.Unassign(msg.Uid); ok {
 			g.SendTo(addr, &pb.PlayerOffline{Uid: msg.Uid, Reason: 1})
 		}
 		g.hub.RemoveBySession(ses.ID())
+	} else {
+		loginAcks.WithLabelValues("ok").Inc()
 	}
 	log.Infof("login ack uid=%d code=%d reason=%q roles=%d", msg.Uid, msg.Code, msg.Reason, len(msg.Roles))
 	ses.Send(&pb.LoginAck{Code: msg.Code, Reason: msg.Reason, Uid: msg.Uid, Roles: msg.Roles})

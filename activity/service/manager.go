@@ -196,6 +196,9 @@ func (m *Manager) tick(id string) {
 	d.StartAt = p.StartAt
 	d.EndAt = p.EndAt
 	if oldState != d.State || !oldStart.Equal(d.StartAt) || !oldEnd.Equal(d.EndAt) {
+		if oldState != d.State {
+			activityStateChanges.WithLabelValues(activityStateLabel(d.State)).Inc()
+		}
 		m.notify()
 	}
 	m.schedule(id)
@@ -211,8 +214,16 @@ func (m *Manager) find(id string) *model.Definition {
 }
 
 func (m *Manager) notify() {
+	defs := m.Definitions()
+	running := 0
+	for i := range defs {
+		if defs[i].State == model.StateRunning {
+			running++
+		}
+	}
+	activityRunning.Set(float64(running))
 	if m.notifier == nil {
 		return
 	}
-	m.notifier.SyncActivities(m.Definitions())
+	m.notifier.SyncActivities(defs)
 }

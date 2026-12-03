@@ -10,6 +10,7 @@ type Rank struct {
 	ServerID    string   `yaml:"serverId"`
 	LogLevel    string   `yaml:"logLevel"`
 	Log         Logging  `yaml:"log"`
+	Metrics     Metrics  `yaml:"metrics"`
 	RankSecret  string   `yaml:"rankSecret"`
 	RankID      string   `yaml:"rankId"`
 	Advertise   string   `yaml:"advertise"`
@@ -53,6 +54,10 @@ func LoadRank(path string) (*Rank, error) {
 	}
 	cfg.Log.ApplyDefaults()
 	if err := cfg.Log.Validate(); err != nil {
+		return nil, err
+	}
+	cfg.Metrics.ApplyDefaults()
+	if err := cfg.Metrics.Validate(); err != nil {
 		return nil, err
 	}
 	cfg.Registry.ApplyDefaults()

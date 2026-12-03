@@ -11,12 +11,15 @@ import (
 	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/discover"
+	"github.com/zhenhuasu/mgame/core/metrics"
 	"github.com/zhenhuasu/mgame/core/net"
 
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
 var log = logx.New("gate.rankclient")
+
+var backendMetrics = metrics.Backends()
 
 type Pool struct {
 	gateID   string
@@ -104,6 +107,7 @@ func (g *Pool) disconnect(addr string) {
 	delete(g.conns, addr)
 	delete(g.up, addr)
 	g.mu.Unlock()
+	backendMetrics.DeleteAddr("rank", addr)
 	if !ok {
 		return
 	}
@@ -132,6 +136,10 @@ func (g *Pool) setUp(addr string, up bool) {
 	g.mu.Lock()
 	g.up[addr] = up
 	g.mu.Unlock()
+	backendMetrics.SetUp("rank", addr, up)
+	if up {
+		backendMetrics.Connect("rank")
+	}
 }
 
 func (g *Pool) Query(req *pb.RankListReq, timeout time.Duration, cb func(*pb.RankListAck, error)) bool {
@@ -139,9 +147,12 @@ func (g *Pool) Query(req *pb.RankListReq, timeout time.Duration, cb func(*pb.Ran
 	ses, ok := g.pickLocked()
 	g.mu.Unlock()
 	if !ok {
+		backendMetrics.Send("rank", "rpc", "unavailable")
 		return false
 	}
+	start := time.Now()
 	rpc.Call(ses, req, timeout, func(raw interface{}) {
+		backendMetrics.ObserveRPC("rank", "list", time.Since(start))
 		if err, ok := raw.(error); ok {
 			cb(nil, err)
 			return
@@ -153,6 +164,7 @@ func (g *Pool) Query(req *pb.RankListReq, timeout time.Duration, cb func(*pb.Ran
 		}
 		cb(ack, nil)
 	})
+	backendMetrics.Send("rank", "rpc", "ok")
 	return true
 }
 

@@ -90,12 +90,14 @@ func (h *Handler) onRegisterRank(ev cellnet.Event) {
 func (h *Handler) onRankUpdate(ev cellnet.Event) {
 	ses := ev.Session()
 	if h.kinds[ses.ID()] != "game" {
+		rankUpdates.WithLabelValues("unknown", "unauth").Inc()
 		log.Warnf("drop rank update from unauthenticated session=%d", ses.ID())
 		return
 	}
 	msg := ev.Message().(*pb.RankUpdate)
 	board, ok := toBoard(msg.Board)
 	if !ok {
+		rankUpdates.WithLabelValues("unknown", "failed").Inc()
 		log.Warnf("drop rank update: unsupported board=%d", msg.Board)
 		return
 	}
@@ -127,6 +129,7 @@ func (h *Handler) onRankUpdate(ev cellnet.Event) {
 	case pb.RankUpdateMode_RANK_UPDATE_OVERWRITE:
 		mode = model.UpdateOverwrite
 	default:
+		rankUpdates.WithLabelValues(boardLabel(board), "failed").Inc()
 		log.Warnf("drop rank update: unsupported mode=%d", msg.Mode)
 		return
 	}
@@ -135,9 +138,11 @@ func (h *Handler) onRankUpdate(ev cellnet.Event) {
 	defer cancel()
 	res, err := h.mgr.Update(ctx, board, profile, mode, msg.Value)
 	if err != nil {
+		rankUpdates.WithLabelValues(boardLabel(board), "failed").Inc()
 		log.Warnf("rank update role=%d board=%d: %v", profile.RoleID, board, err)
 		return
 	}
+	rankUpdates.WithLabelValues(boardLabel(board), "ok").Inc()
 	log.Infof("rank update role=%d board=%d score=%d old=%d new=%d",
 		profile.RoleID, board, res.Score, res.OldRank, res.NewRank)
 }
@@ -149,12 +154,14 @@ func (h *Handler) onRankList(ev cellnet.Event) {
 	}
 	ses := ev.Session()
 	if h.kinds[ses.ID()] == "" {
+		rankQueries.WithLabelValues("unknown", "unauth").Inc()
 		rpcEv.Reply(&pb.RankListAck{Code: 1, Reason: "not registered"})
 		return
 	}
 	req := ev.Message().(*pb.RankListReq)
 	board, ok := toBoard(req.Board)
 	if !ok {
+		rankQueries.WithLabelValues(pbBoardLabel(req.Board), "failed").Inc()
 		rpcEv.Reply(&pb.RankListAck{Code: 1, Reason: "unsupported rank board"})
 		return
 	}
@@ -163,10 +170,12 @@ func (h *Handler) onRankList(ev cellnet.Event) {
 	defer cancel()
 	res, err := h.mgr.List(ctx, board, int(req.Offset), int(req.Limit), req.RoleId)
 	if err != nil {
+		rankQueries.WithLabelValues(boardLabel(board), "failed").Inc()
 		log.Warnf("rank list board=%d: %v", req.Board, err)
 		rpcEv.Reply(&pb.RankListAck{Code: 1, Reason: err.Error()})
 		return
 	}
+	rankQueries.WithLabelValues(boardLabel(board), "ok").Inc()
 
 	entries := make([]*pb.RankEntry, 0, len(res.Entries))
 	for _, e := range res.Entries {
@@ -190,6 +199,7 @@ func (h *Handler) onRankList(ev cellnet.Event) {
 }
 
 func (h *Handler) RankChanged(roleID int64, board model.Board, oldRank, newRank int32, score int64) {
+	rankChanges.WithLabelValues(boardLabel(board)).Inc()
 	pbBoard, ok := toPBBoard(board)
 	if !ok {
 		return

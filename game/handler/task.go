@@ -45,10 +45,12 @@ func (h *Handler) onClaimTaskReward(ev cellnet.Event, rc svcproc.TransmitContext
 
 	view, rewards, err := h.mgr.ClaimTaskReward(ctx, rc.UID, req.TaskId)
 	if err != nil {
+		gameTaskClaims.WithLabelValues("failed").Inc()
 		log.Warnf("claim task uid=%d task=%s: %v", rc.UID, req.TaskId, err)
 		h.replyForwardS2C(ev.Session(), rc.UID, &pb.ClaimTaskRewardAck{Code: 1, Reason: err.Error()})
 		return
 	}
+	gameTaskClaims.WithLabelValues("ok").Inc()
 	ack := &pb.ClaimTaskRewardAck{Code: 0, Rewards: toRewards(rewards)}
 	if view != nil {
 		ack.Task = toTaskInfo(view.Def, view.Task)

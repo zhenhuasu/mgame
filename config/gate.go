@@ -20,6 +20,7 @@ type Gate struct {
 	// 同时作用于业务日志与 cellnet 内部日志（gorillaws/gorillawsproc）
 	LogLevel string  `yaml:"logLevel"`
 	Log      Logging `yaml:"log"`
+	Metrics  Metrics `yaml:"metrics"`
 	// 服务器组 ID（必填；只能连接同 serverId 的服务）
 	ServerID string `yaml:"serverId"`
 	// gate 实例标识（注册到 game；空 = 进程启动时生成随机值）
@@ -91,6 +92,10 @@ func (g *Gate) validate() error {
 	}
 	g.Log.ApplyDefaults()
 	if err := g.Log.Validate(); err != nil {
+		return err
+	}
+	g.Metrics.ApplyDefaults()
+	if err := g.Metrics.Validate(); err != nil {
 		return err
 	}
 	if g.ServerID == "" {

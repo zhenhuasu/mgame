@@ -49,12 +49,14 @@ func (h *Handler) onRegister(ev cellnet.Event) {
 	msg := ev.Message().(*pb.RegisterActivity)
 	ses := ev.Session()
 	if err := auth.VerifyPeer(h.secret, msg.ClientId, msg.Ts, msg.Nonce, msg.Hmac, time.Now()); err != nil {
+		activityRegisters.WithLabelValues("failed").Inc()
 		log.Warnf("register activity rejected id=%q session=%d: %v", msg.ClientId, ses.ID(), err)
 		ses.Send(&pb.RegisterActivityAck{Code: 1})
 		ses.Close()
 		return
 	}
 	if msg.ServerId != h.serverID {
+		activityRegisters.WithLabelValues("failed").Inc()
 		log.Warnf("register activity rejected id=%q session=%d server=%q want=%q", msg.ClientId, ses.ID(), msg.ServerId, h.serverID)
 		ses.Send(&pb.RegisterActivityAck{Code: 1})
 		ses.Close()
@@ -62,6 +64,7 @@ func (h *Handler) onRegister(ev cellnet.Event) {
 	}
 	if msg.ServerOpenAt <= 0 {
 		if h.mgr.RequiresOpenAt() {
+			activityRegisters.WithLabelValues("failed").Inc()
 			log.Warnf("register activity rejected id=%q session=%d: serverOpenAt required", msg.ClientId, ses.ID())
 			ses.Send(&pb.RegisterActivityAck{Code: 1})
 			ses.Close()
@@ -74,11 +77,14 @@ func (h *Handler) onRegister(ev cellnet.Event) {
 	h.authed[ses.ID()] = true
 	h.sessions[ses.ID()] = ses
 	ses.Send(&pb.RegisterActivityAck{Code: 0})
+	activityRegisters.WithLabelValues("ok").Inc()
+	activitySyncs.WithLabelValues("register").Inc()
 	h.sendTo(ses)
 	log.Infof("register activity id=%q index=%d session=%d", msg.ClientId, msg.Index, ses.ID())
 }
 
 func (h *Handler) SyncActivities(defs []model.Definition) {
+	activitySyncs.WithLabelValues("broadcast").Inc()
 	for _, ses := range h.sessions {
 		h.sendTo(ses, defs...)
 	}

@@ -24,6 +24,7 @@ func (h *Handler) onPlayerLogin(ev cellnet.Event) {
 	msg := ev.Message().(*pb.PlayerLogin)
 	ses := ev.Session()
 	if !h.isAuthed(ses) {
+		gameLogins.WithLabelValues("unauth").Inc()
 		log.Warnf("drop PlayerLogin from unauthenticated session=%d uid=%d", ses.ID(), msg.Uid)
 		return
 	}
@@ -32,11 +33,13 @@ func (h *Handler) onPlayerLogin(ev cellnet.Event) {
 	defer cancel()
 	u, roles, err := h.mgr.Login(ctx, ses, msg.Uid, msg.Account, msg.Ip, msg.Version)
 	if err != nil {
+		gameLogins.WithLabelValues("failed").Inc()
 		log.Errorf("login user account=%s uid=%d: %v", msg.Account, msg.Uid, err)
 		ses.Send(&pb.PlayerLoginAck{Uid: msg.Uid, Code: 1, Reason: err.Error()})
 		return
 	}
 
+	gameLogins.WithLabelValues("ok").Inc()
 	log.Infof("login ok uid=%d account=%s ip=%s version=%s roles=%d",
 		msg.Uid, u.Account, u.IP, u.Version, len(roles))
 	ses.Send(&pb.PlayerLoginAck{Uid: msg.Uid, Code: 0, Roles: toRoleInfo(roles)})

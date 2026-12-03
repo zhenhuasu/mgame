@@ -90,6 +90,7 @@ func (m *Manager) Login(ses cellnet.Session, info *LoginInfo) cellnet.Session {
 	}
 	m.byUID[info.UID] = info
 	m.bySession[ses.ID()] = info.UID
+	setOnlineGauge(len(m.byUID))
 
 	return old
 }
@@ -106,6 +107,7 @@ func (m *Manager) Logout(ses cellnet.Session) *LoginInfo {
 	delete(m.bySession, ses.ID())
 	info := m.byUID[uid]
 	delete(m.byUID, uid)
+	setOnlineGauge(len(m.byUID))
 	return info
 }
 
@@ -123,6 +125,7 @@ func (m *Manager) RemoveBySession(sessionID int64) {
 	if info, ok := m.byUID[uid]; ok && info.SessionID == sessionID {
 		delete(m.byUID, uid)
 	}
+	setOnlineGauge(len(m.byUID))
 }
 
 // SessionByUID 查询 uid 当前的客户端会话（无登录态返回 nil）

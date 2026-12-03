@@ -13,6 +13,7 @@ type Game struct {
 	// 日志级别: debug | info | warn | error（空 = debug）
 	LogLevel string  `yaml:"logLevel"`
 	Log      Logging `yaml:"log"`
+	Metrics  Metrics `yaml:"metrics"`
 	// 服务器组 ID（必填；只能连接同 serverId 的服务）
 	ServerID string `yaml:"serverId"`
 	// 同 serverId 下的 game 实例序号（活动服用于标识）
@@ -252,6 +253,10 @@ func LoadGame(path string) (*Game, error) {
 	}
 	cfg.Log.ApplyDefaults()
 	if err := cfg.Log.Validate(); err != nil {
+		return nil, err
+	}
+	cfg.Metrics.ApplyDefaults()
+	if err := cfg.Metrics.Validate(); err != nil {
 		return nil, err
 	}
 	cfg.Registry.ApplyDefaults()

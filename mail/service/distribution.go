@@ -29,6 +29,7 @@ func (m *MailManager) RunDistribution(ctx context.Context) {
 func (m *MailManager) processJobs(ctx context.Context) {
 	jobs, err := m.repo.PendingJobs(ctx)
 	if err != nil {
+		distributionErrors.Inc()
 		log.Warnf("mail pending jobs: %v", err)
 		return
 	}
@@ -37,6 +38,7 @@ func (m *MailManager) processJobs(ctx context.Context) {
 			return
 		}
 		if err := m.processJob(ctx, &jobs[i]); err != nil {
+			distributionErrors.Inc()
 			log.Warnf("mail job %s: %v", jobs[i].JobID, err)
 			_ = m.repo.FailJob(context.Background(), jobs[i].JobID, err.Error())
 		}
@@ -75,6 +77,8 @@ func (m *MailManager) processJob(ctx context.Context, job *model.Job) error {
 		if err != nil {
 			return err
 		}
+		distributionBatches.Inc()
+		distributionRecipients.Add(float64(inserted))
 		recipients += int64(inserted)
 		last = ids[len(ids)-1]
 		if err := m.repo.UpdateJobProgress(ctx, job.JobID, last, recipients); err != nil {

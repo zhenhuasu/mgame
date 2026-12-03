@@ -38,11 +38,13 @@ func main() {
 		InstanceID: cfg.MailID,
 		Logging:    cfg.Log,
 		Registry:   cfg.Registry,
+		Metrics:    cfg.Metrics,
 	}); err != nil {
 		log.Fatalf("init: %v", err)
 	}
 	defer logx.Close()
 	defer net.CloseRegistry()
+	defer net.CloseMetrics()
 
 	mcli, err := mongo.Open(ctx, cfg.Mongo)
 	if err != nil {

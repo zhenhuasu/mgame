@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/davyxu/cellnet"
 	"github.com/davyxu/cellnet/util"
@@ -89,8 +90,17 @@ func normalizeKey(key interface{}) (interface{}, bool) {
 // dispatch 统一事件入口：Listen/Connect 与 gate ws 装配共用。
 // 系统事件按类型名查表，业务消息按消息 ID 查表；未注册记 debug。
 func dispatch(ev cellnet.Event) {
+	start := time.Now()
+	msgName := "unknown"
+	kind := "message"
+	result := "ok"
+	defer func() {
+		observeDispatch(msgName, kind, result, start)
+	}()
+
 	msg := ev.Message()
 	if msg == nil {
+		result = "empty"
 		return
 	}
 
@@ -98,14 +108,21 @@ func dispatch(ev cellnet.Event) {
 	isSystem := false
 	if _, ok := msg.(interface{ SystemMessage() }); ok {
 		key = typeNameOf(msg)
+		msgName = typeNameOf(msg)
+		kind = "system"
 		isSystem = true
 	} else {
 		meta := cellnet.MessageMetaByMsg(msg)
 		if meta == nil {
+			result = "unknown"
 			log.Debugf("dispatch: meta not found %T", msg)
 			return
 		}
 		key = meta.ID
+		msgName = meta.FullName()
+		if msgName == "" {
+			msgName = meta.TypeName()
+		}
 	}
 
 	handlersGuard.RLock()
@@ -116,12 +133,15 @@ func dispatch(ev cellnet.Event) {
 	if len(hs) == 0 {
 		if isSystem {
 			// 系统事件未注册不记日志（多数连接事件无业务意义）
+			result = "no_handler"
 			return
 		}
 		if def != nil {
+			result = "default"
 			def(ev)
 			return
 		}
+		result = "no_handler"
 		log.Debugf("dispatch: no handler key=%v msg=%T", key, msg)
 		return
 	}

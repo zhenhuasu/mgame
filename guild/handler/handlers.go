@@ -13,6 +13,7 @@ func (h *Handler) onCreateGuild(ev cellnet.Event, rc svcproc.TransmitContext, r 
 	ctx, cancel, role := reqContext(rc)
 	defer cancel()
 	g, err := h.mgr.Create(ctx, role, r.Name)
+	observeGuild("create", err)
 	h.reply(ev.Session(), rc.UID, &pb.CreateGuildAck{Code: codeOf(err), Reason: reasonOf(err), Guild: toGuildInfo(g)})
 }
 
@@ -21,6 +22,7 @@ func (h *Handler) onJoinGuild(ev cellnet.Event, rc svcproc.TransmitContext, r *p
 	ctx, cancel, role := reqContext(rc)
 	defer cancel()
 	g, err := h.mgr.Join(ctx, role, r.GuildId)
+	observeGuild("join", err)
 	h.reply(ev.Session(), rc.UID, &pb.JoinGuildAck{Code: codeOf(err), Reason: reasonOf(err), Guild: toGuildInfo(g)})
 }
 
@@ -29,6 +31,7 @@ func (h *Handler) onLeaveGuild(ev cellnet.Event, rc svcproc.TransmitContext, _ *
 	ctx, cancel, role := reqContext(rc)
 	defer cancel()
 	err := h.mgr.Leave(ctx, role)
+	observeGuild("leave", err)
 	h.reply(ev.Session(), rc.UID, &pb.LeaveGuildAck{Code: codeOf(err), Reason: reasonOf(err)})
 }
 
@@ -37,6 +40,7 @@ func (h *Handler) onKickMember(ev cellnet.Event, rc svcproc.TransmitContext, r *
 	ctx, cancel, role := reqContext(rc)
 	defer cancel()
 	err := h.mgr.Kick(ctx, role, r.RoleId)
+	observeGuild("kick", err)
 	h.reply(ev.Session(), rc.UID, &pb.KickGuildMemberAck{Code: codeOf(err), Reason: reasonOf(err)})
 }
 
@@ -45,6 +49,7 @@ func (h *Handler) onTransferLeader(ev cellnet.Event, rc svcproc.TransmitContext,
 	ctx, cancel, role := reqContext(rc)
 	defer cancel()
 	err := h.mgr.Transfer(ctx, role, r.RoleId)
+	observeGuild("transfer", err)
 	h.reply(ev.Session(), rc.UID, &pb.TransferLeaderAck{Code: codeOf(err), Reason: reasonOf(err)})
 }
 
@@ -53,6 +58,7 @@ func (h *Handler) onSetNotice(ev cellnet.Event, rc svcproc.TransmitContext, r *p
 	ctx, cancel, role := reqContext(rc)
 	defer cancel()
 	err := h.mgr.SetNotice(ctx, role, r.Notice)
+	observeGuild("notice", err)
 	h.reply(ev.Session(), rc.UID, &pb.SetGuildNoticeAck{Code: codeOf(err), Reason: reasonOf(err)})
 }
 
@@ -61,6 +67,7 @@ func (h *Handler) onSetJoinMode(ev cellnet.Event, rc svcproc.TransmitContext, r 
 	ctx, cancel, role := reqContext(rc)
 	defer cancel()
 	err := h.mgr.SetJoinMode(ctx, role, int32(r.Mode))
+	observeGuild("join_mode", err)
 	h.reply(ev.Session(), rc.UID, &pb.SetJoinModeAck{Code: codeOf(err), Reason: reasonOf(err)})
 }
 
@@ -69,6 +76,7 @@ func (h *Handler) onSetPosition(ev cellnet.Event, rc svcproc.TransmitContext, r 
 	ctx, cancel, role := reqContext(rc)
 	defer cancel()
 	err := h.mgr.SetPosition(ctx, role, r.RoleId, int32(r.Position))
+	observeGuild("position", err)
 	h.reply(ev.Session(), rc.UID, &pb.SetMemberPositionAck{Code: codeOf(err), Reason: reasonOf(err)})
 }
 
@@ -77,6 +85,7 @@ func (h *Handler) onDisbandGuild(ev cellnet.Event, rc svcproc.TransmitContext, _
 	ctx, cancel, role := reqContext(rc)
 	defer cancel()
 	err := h.mgr.Disband(ctx, role)
+	observeGuild("disband", err)
 	h.reply(ev.Session(), rc.UID, &pb.DisbandGuildAck{Code: codeOf(err), Reason: reasonOf(err)})
 }
 
@@ -85,6 +94,7 @@ func (h *Handler) onGetGuildInfo(ev cellnet.Event, rc svcproc.TransmitContext, r
 	ctx, cancel, role := reqContext(rc)
 	defer cancel()
 	g, members, err := h.mgr.Info(ctx, role.RoleID, r.GuildId)
+	observeGuild("info", err)
 	ack := &pb.GetGuildInfoAck{Code: codeOf(err), Reason: reasonOf(err), Guild: toGuildInfo(g)}
 	for _, mb := range members {
 		ack.Members = append(ack.Members, toMemberInfo(mb))
@@ -97,6 +107,7 @@ func (h *Handler) onListGuilds(ev cellnet.Event, rc svcproc.TransmitContext, _ *
 	ctx, cancel, _ := reqContext(rc)
 	defer cancel()
 	gs, err := h.mgr.List(ctx)
+	observeGuild("list", err)
 	ack := &pb.ListGuildsAck{Code: codeOf(err), Reason: reasonOf(err)}
 	for _, g := range gs {
 		ack.Guilds = append(ack.Guilds, toGuildInfo(&g))
@@ -109,6 +120,7 @@ func (h *Handler) onInviteMember(ev cellnet.Event, rc svcproc.TransmitContext, r
 	ctx, cancel, role := reqContext(rc)
 	defer cancel()
 	err := h.mgr.Invite(ctx, role, r.RoleId)
+	observeGuild("invite", err)
 	h.reply(ev.Session(), rc.UID, &pb.InviteMemberAck{Code: codeOf(err), Reason: reasonOf(err)})
 }
 
@@ -117,6 +129,7 @@ func (h *Handler) onListInvites(ev cellnet.Event, rc svcproc.TransmitContext, _ 
 	ctx, cancel, role := reqContext(rc)
 	defer cancel()
 	views, err := h.mgr.ListInvites(ctx, role.RoleID)
+	observeGuild("invites", err)
 	ack := &pb.ListInvitesAck{Code: codeOf(err), Reason: reasonOf(err)}
 	for _, v := range views {
 		ack.Invites = append(ack.Invites, &pb.GuildInviteInfo{
@@ -135,5 +148,6 @@ func (h *Handler) onRespondInvite(ev cellnet.Event, rc svcproc.TransmitContext, 
 	ctx, cancel, role := reqContext(rc)
 	defer cancel()
 	g, err := h.mgr.RespondInvite(ctx, role, r.GuildId, r.Accept)
+	observeGuild("respond", err)
 	h.reply(ev.Session(), rc.UID, &pb.RespondInviteAck{Code: codeOf(err), Reason: reasonOf(err), Guild: toGuildInfo(g)})
 }

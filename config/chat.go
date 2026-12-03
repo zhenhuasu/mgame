@@ -12,6 +12,7 @@ type Chat struct {
 	// 日志级别: debug | info | warn | error（空 = debug）
 	LogLevel string  `yaml:"logLevel"`
 	Log      Logging `yaml:"log"`
+	Metrics  Metrics `yaml:"metrics"`
 	// 服务器组 ID（必填；只接受同 serverId 的 game）
 	ServerID string `yaml:"serverId"`
 	// game↔chat 共享密钥（RegisterChat HMAC；空 = 不校验，仅联调）
@@ -88,6 +89,10 @@ func LoadChat(path string) (*Chat, error) {
 	}
 	cfg.Log.ApplyDefaults()
 	if err := cfg.Log.Validate(); err != nil {
+		return nil, err
+	}
+	cfg.Metrics.ApplyDefaults()
+	if err := cfg.Metrics.Validate(); err != nil {
 		return nil, err
 	}
 	cfg.Registry.ApplyDefaults()

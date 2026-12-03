@@ -11,6 +11,7 @@ type Activity struct {
 	Listen         string       `yaml:"listen"`
 	LogLevel       string       `yaml:"logLevel"`
 	Log            Logging      `yaml:"log"`
+	Metrics        Metrics      `yaml:"metrics"`
 	ServerID       string       `yaml:"serverId"`
 	ActivitySecret string       `yaml:"activitySecret"`
 	ActivityID     string       `yaml:"activityId"`
@@ -205,6 +206,10 @@ func LoadActivity(path string) (*Activity, error) {
 	}
 	cfg.Log.ApplyDefaults()
 	if err := cfg.Log.Validate(); err != nil {
+		return nil, err
+	}
+	cfg.Metrics.ApplyDefaults()
+	if err := cfg.Metrics.Validate(); err != nil {
 		return nil, err
 	}
 	cfg.Registry.ApplyDefaults()

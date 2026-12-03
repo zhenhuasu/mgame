@@ -110,10 +110,12 @@ func (h *Handler) onList(ev cellnet.Event, rc svcproc.TransmitContext) {
 		Offset: int(req.Offset), Limit: int(req.Limit), OnlyUnread: req.OnlyUnread,
 	})
 	if err != nil {
+		mailLists.WithLabelValues(mailResult(err)).Inc()
 		log.Warnf("mail list uid=%d role=%d: %v", rc.UID, rc.RoleID, err)
 		h.reply(ev.Session(), rc.UID, &pb.MailListAck{Code: 1, Reason: err.Error()})
 		return
 	}
+	mailLists.WithLabelValues("ok").Inc()
 	ack := &pb.MailListAck{Code: 0, Unread: res.Unread, Total: int32(res.Total)}
 	for i := range res.Mails {
 		ack.Mails = append(ack.Mails, toPBMail(&res.Mails[i]))
@@ -127,10 +129,12 @@ func (h *Handler) onDetail(ev cellnet.Event, rc svcproc.TransmitContext) {
 	defer cancel()
 	mail, unread, err := h.mgr.Detail(ctx, rc.RoleID, req.MailId)
 	if err != nil {
+		mailDetails.WithLabelValues(mailResult(err)).Inc()
 		log.Warnf("mail detail uid=%d role=%d mail=%d: %v", rc.UID, rc.RoleID, req.MailId, err)
 		h.reply(ev.Session(), rc.UID, &pb.MailDetailAck{Code: 1, Reason: err.Error()})
 		return
 	}
+	mailDetails.WithLabelValues("ok").Inc()
 	h.reply(ev.Session(), rc.UID, &pb.MailDetailAck{Code: 0, Mail: toPBMail(mail), Unread: unread})
 }
 
@@ -140,10 +144,12 @@ func (h *Handler) onRead(ev cellnet.Event, rc svcproc.TransmitContext) {
 	defer cancel()
 	unread, err := h.mgr.Read(ctx, rc.RoleID, req.MailId)
 	if err != nil {
+		mailReads.WithLabelValues(mailResult(err)).Inc()
 		log.Warnf("mail read uid=%d role=%d mail=%d: %v", rc.UID, rc.RoleID, req.MailId, err)
 		h.reply(ev.Session(), rc.UID, &pb.MailReadAck{Code: 1, Reason: err.Error()})
 		return
 	}
+	mailReads.WithLabelValues("ok").Inc()
 	h.reply(ev.Session(), rc.UID, &pb.MailReadAck{Code: 0, Unread: unread})
 }
 
@@ -161,6 +167,7 @@ func (h *Handler) onClaimAttachment(ev cellnet.Event) {
 	defer cancel()
 	res, unread, err := h.mgr.Claim(ctx, req.RoleId, req.MailId)
 	if err != nil {
+		mailClaims.WithLabelValues(mailResult(err)).Inc()
 		ack := &pb.MailClaimAttachmentAck{Code: 1, Reason: err.Error()}
 		if err == repo.ErrMailClaimed {
 			ack.AlreadyClaimed = true
@@ -168,6 +175,7 @@ func (h *Handler) onClaimAttachment(ev cellnet.Event) {
 		rpcEv.Reply(ack)
 		return
 	}
+	mailClaims.WithLabelValues("ok").Inc()
 	ack := &pb.MailClaimAttachmentAck{
 		Code: 0, ClaimToken: res.Token, Unread: unread, Mail: toPBMail(&res.Mail),
 	}
@@ -190,10 +198,12 @@ func (h *Handler) onUnclaim(ev cellnet.Event) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := h.mgr.Unclaim(ctx, req.RoleId, req.MailId, req.ClaimToken); err != nil {
+		mailUnclaims.WithLabelValues(mailResult(err)).Inc()
 		log.Warnf("mail unclaim role=%d mail=%d: %v", req.RoleId, req.MailId, err)
 		rpcEv.Reply(&pb.MailUnclaimAck{Code: 1, Reason: err.Error()})
 		return
 	}
+	mailUnclaims.WithLabelValues("ok").Inc()
 	rpcEv.Reply(&pb.MailUnclaimAck{Code: 0})
 }
 
@@ -226,12 +236,18 @@ func (h *Handler) onSend(ev cellnet.Event) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	scope := "direct"
+	if req.All {
+		scope = "all"
+	}
 	res, err := h.mgr.Send(ctx, in)
 	if err != nil {
+		mailSends.WithLabelValues(scope, mailResult(err)).Inc()
 		log.Warnf("mail send title=%q: %v", req.Title, err)
 		rpcEv.Reply(&pb.MailSendAck{Code: 1, Reason: err.Error()})
 		return
 	}
+	mailSends.WithLabelValues(scope, "ok").Inc()
 	rpcEv.Reply(&pb.MailSendAck{
 		Code: 0, MailId: res.MailID, Queued: res.Queued, Recipients: int32(res.Recipients),
 	})

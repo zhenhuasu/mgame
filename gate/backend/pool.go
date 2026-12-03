@@ -8,9 +8,12 @@ import (
 	"github.com/davyxu/cellnet"
 
 	"github.com/zhenhuasu/mgame/core/discover"
+	"github.com/zhenhuasu/mgame/core/metrics"
 	"github.com/zhenhuasu/mgame/core/net"
 	"github.com/zhenhuasu/mgame/gate/session"
 )
+
+var backendMetrics = metrics.Backends()
 
 // Pool gate → game 连接池：每个 game 地址一个 tcp.Connector（自动重连），
 // RoundRobin 分配登录玩家，维护 uid → game 路由。
@@ -117,7 +120,9 @@ func (g *Pool) disconnect(addr string) {
 	g.mu.Lock()
 	p, ok := g.conns[addr]
 	delete(g.conns, addr)
+	delete(g.up, addr)
 	g.mu.Unlock()
+	backendMetrics.DeleteAddr("game", addr)
 	if !ok {
 		return
 	}
@@ -186,9 +191,11 @@ func (g *Pool) SendTo(addr string, msg interface{}) bool {
 	}
 	ses := p.(cellnet.TCPConnector).Session()
 	if ses == nil {
+		backendMetrics.Send("game", "send", "unavailable")
 		return false
 	}
 	ses.Send(msg)
+	backendMetrics.Send("game", "send", "ok")
 	return true
 }
 
@@ -212,6 +219,10 @@ func (g *Pool) setUp(addr string, up bool) {
 	g.mu.Lock()
 	g.up[addr] = up
 	g.mu.Unlock()
+	backendMetrics.SetUp("game", addr, up)
+	if up {
+		backendMetrics.Connect("game")
+	}
 }
 
 // pickLocked 轮询选择一个已连接的 game

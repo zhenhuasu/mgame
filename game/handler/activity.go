@@ -40,16 +40,19 @@ func (h *Handler) onActivityList(ev cellnet.Event, rc svcproc.TransmitContext) {
 func (h *Handler) onClaimActivityReward(ev cellnet.Event, rc svcproc.TransmitContext) {
 	req := ev.Message().(*pb.ClaimActivityRewardReq)
 	if _, ok := h.requireRole(ev.Session(), rc, errAckClaimActivity); !ok {
+		gameActivityClaims.WithLabelValues("rejected").Inc()
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	view, rewards, err := h.mgr.ClaimActivityReward(ctx, rc.UID, req.ActivityId)
 	if err != nil {
+		gameActivityClaims.WithLabelValues("failed").Inc()
 		log.Warnf("claim activity uid=%d activity=%s: %v", rc.UID, req.ActivityId, err)
 		h.replyForwardS2C(ev.Session(), rc.UID, errAckClaimActivity(err.Error()))
 		return
 	}
+	gameActivityClaims.WithLabelValues("ok").Inc()
 	ack := &pb.ClaimActivityRewardAck{Code: 0, Activity: toPBActivityInfo(*view)}
 	for _, r := range rewards {
 		ack.Rewards = append(ack.Rewards, toPBReward(r))

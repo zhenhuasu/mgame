@@ -117,10 +117,12 @@ func (h *Handler) onSend(ev cellnet.Event, rc svcproc.TransmitContext) {
 		FromLevel:  rc.RoleLevel,
 	})
 	if err != nil {
+		chatMessages.WithLabelValues(chatChannelLabel(req.Channel), "failed").Inc()
 		log.Warnf("chat send uid=%d role=%d channel=%d: %v", rc.UID, rc.RoleID, req.Channel, err)
 		h.reply(ev.Session(), rc.UID, &pb.ChatSendAck{Code: 1, Reason: err.Error()})
 		return
 	}
+	chatMessages.WithLabelValues(chatChannelLabel(req.Channel), "ok").Inc()
 	h.reply(ev.Session(), rc.UID, &pb.ChatSendAck{Code: 0, Message: toPBMessage(msg)})
 }
 
@@ -136,10 +138,12 @@ func (h *Handler) onHistory(ev cellnet.Event, rc svcproc.TransmitContext) {
 		Limit:      int(req.Limit),
 	})
 	if err != nil {
+		chatHistory.WithLabelValues(chatChannelLabel(req.Channel), "failed").Inc()
 		log.Warnf("chat history uid=%d role=%d channel=%d: %v", rc.UID, rc.RoleID, req.Channel, err)
 		h.reply(ev.Session(), rc.UID, &pb.ChatHistoryAck{Code: 1, Reason: err.Error()})
 		return
 	}
+	chatHistory.WithLabelValues(chatChannelLabel(req.Channel), "ok").Inc()
 	ack := &pb.ChatHistoryAck{Code: 0, ReadSeq: res.ReadSeq}
 	for i := range res.Messages {
 		ack.Messages = append(ack.Messages, toPBMessage(&res.Messages[i]))
@@ -154,10 +158,12 @@ func (h *Handler) onRead(ev cellnet.Event, rc svcproc.TransmitContext) {
 
 	read, err := h.mgr.Read(ctx, rc.RoleID, toChannel(req.Channel), req.PeerRoleId, req.Seq)
 	if err != nil {
+		chatReads.WithLabelValues("failed").Inc()
 		log.Warnf("chat read uid=%d role=%d channel=%d: %v", rc.UID, rc.RoleID, req.Channel, err)
 		h.reply(ev.Session(), rc.UID, &pb.ChatReadAck{Code: 1, Reason: err.Error()})
 		return
 	}
+	chatReads.WithLabelValues("ok").Inc()
 	h.reply(ev.Session(), rc.UID, &pb.ChatReadAck{Code: 0, ReadSeq: read})
 }
 
@@ -172,13 +178,21 @@ func (h *Handler) onGuildSync(ev cellnet.Event) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := h.mgr.SyncGuild(ctx, msg.RoleId, msg.OldGuildId, msg.NewGuildId); err != nil {
+		chatGuildSyncs.WithLabelValues("failed").Inc()
 		log.Warnf("chat guild sync role=%d old=%d new=%d: %v",
 			msg.RoleId, msg.OldGuildId, msg.NewGuildId, err)
+		return
 	}
+	chatGuildSyncs.WithLabelValues("ok").Inc()
 }
 
 // Push 实现 service.Notifier：广播 Shell 给全部已握手 game，由 game 按目标下发
 func (h *Handler) Push(msg *model.Message, d model.Delivery) {
+	scope := "targeted"
+	if d.All {
+		scope = "all"
+	}
+	chatPushes.WithLabelValues(scope).Inc()
 	out := &pb.ChatPush{
 		All:           d.All,
 		RoleIds:       d.RoleIDs,

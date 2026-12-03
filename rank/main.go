@@ -34,11 +34,13 @@ func main() {
 		InstanceID: cfg.RankID,
 		Logging:    cfg.Log,
 		Registry:   cfg.Registry,
+		Metrics:    cfg.Metrics,
 	}); err != nil {
 		log.Fatalf("init: %v", err)
 	}
 	defer logx.Close()
 	defer net.CloseRegistry()
+	defer net.CloseMetrics()
 
 	rdb, err := redis.New(cfg.Redis)
 	if err != nil {

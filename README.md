@@ -17,6 +17,7 @@ mgame/
 │   ├── registry/        # 服务注册与发现（etcd / 内存静态实现）
 │   ├── redis/           # Redis 连接与 get/set/del/incr（fail-fast）
 │   ├── mongo/           # MongoDB 连接 + 泛型 CRUD/索引助手（fail-fast）
+│   ├── metrics/         # Prometheus 指标注册、HTTP 暴露、通用后端/连接指标
 │   └── scheduler/       # 通用定时调度（At/Every/Daily，RunInQueue/RunAsync）
 ├── gate/                # 网关服务：ws/wss 接入客户端，tcp 连 game/rank
 │   ├── main.go          # 入口：配置 + net.Init
@@ -75,6 +76,7 @@ mgame/
 ├── client/              # 测试客户端（Ping / 登录 / 广播 / Hello / 公会 / 排行榜 / 任务 / 道具 / 聊天 / 邮件 / 活动）
 ├── proto/               # protobuf（gate.proto 客户端协议 + inner.proto 内网协议）
 ├── config/              # 配置加载与各服务 yaml
+├── deploy/monitoring/   # Prometheus + Grafana（Compose / 抓取配置 / 预置面板）
 └── AGENTS.md            # 项目约定与实现细节
 ```
 
@@ -172,6 +174,8 @@ redis-cli get mgame:mail:seq                                           # 全局�
 | `log.format` | `json`（默认，适合 Loki/Promtail）或 `console` |
 | `log.file.*` | 可选本地文件轮转；`enabled=false` 时仅 stdout，适合容器 |
 | `log.loki.*` | 可选 Loki HTTP 直推；`enabled=true` 且配置 `url` 后批量推送 |
+| `metrics.enabled` / `metrics.listen` | 是否暴露 Prometheus 指标端点及监听地址（默认各服务 `9101`-`9108`） |
+| `metrics.path` | 指标路径，默认 `/metrics` |
 | `listen` / `path` / `protocol` | 监听地址与协议（`ws` / `wss`） |
 | `index` | game 实例序号（同 `serverId` 可多实例，活动服仅记录） |
 | `serverOpenAt` | game 开服时间（RFC3339），活动周/循环调度上报给 activity |
@@ -318,3 +322,25 @@ etcdctl get --prefix /mgame/services/            # 查看注册结果
 ## License
 
 [MIT](./LICENSE)
+
+## Prometheus / Grafana
+
+各服务通过 `core/metrics` 暴露 `/metrics`（gate 9101、game 9102/9103、guild 9104、rank 9105、chat 9106、mail 9107、activity 9108）。指标含 Go/process 运行时、统一 dispatch/连接、后端连接池，以及各业务计数（登录、在线、公会、排行榜、聊天、邮件、活动）。
+
+```bash
+# 先启动各服务（metrics.enabled=true 已写入 config/*.yaml）
+go run ./gate -config config/gate.yaml
+# ... 其他服务
+
+# 启动 Prometheus + Grafana
+cd deploy/monitoring && docker compose up -d
+
+curl -s http://127.0.0.1:9101/metrics | head          # gate 指标
+open http://127.0.0.1:9090/targets                    # Prometheus targets
+open http://127.0.0.1:3000                            # Grafana（admin/admin）
+```
+
+- Prometheus 按 `deploy/monitoring/prometheus/prometheus.yml` 抓取 `host.docker.internal:910x`，并用 target labels 注入 `service/server_id/instance_id`。
+- Grafana 自动加载 `mgame Overview` 面板（folder `mgame`），数据源指向 `http://prometheus:9090`。
+- 容器内访问宿主机服务依赖 Compose 的 `host.docker.internal:host-gateway`；Linux 需较新 Docker Compose。
+- 应用内 `mgame_build_info{version,go_version}` 只保留版本信息；服务维度统一用 target label `service`，避免与内置 `service` 冲突。
