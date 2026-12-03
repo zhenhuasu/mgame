@@ -16,6 +16,7 @@ mgame/
 │   ├── discover/        # 通用实例发现（静态 / etcd watch，gate→game、game→guild、gate/game→rank、game→chat/mail/activity）
 │   ├── registry/        # 服务注册与发现（etcd / 内存静态实现）
 │   ├── redis/           # Redis 连接与 get/set/del/incr（fail-fast）
+│   ├── redislock/       # 基于 Redis 的分布式锁（SET NX PX + token 校验释放/续期）
 │   ├── mongo/           # MongoDB 连接 + 泛型 CRUD/索引助手（fail-fast）
 │   ├── metrics/         # Prometheus 指标注册、HTTP 暴露、通用后端/连接指标
 │   └── scheduler/       # 通用定时调度（At/Every/Daily，RunInQueue/RunAsync）
