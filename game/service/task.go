@@ -46,7 +46,7 @@ func (levelTrigger) Apply(progress int64, ev TaskEvent) int64 {
 	return progress
 }
 
-// TaskDef 任务定义（由 YAML 配置转换而来）
+// TaskDef 任务定义（由 tasks.pb 转换而来）
 type TaskDef struct {
 	ID            string
 	Name          string
@@ -106,7 +106,7 @@ type TaskEngine struct {
 	triggers map[string]TaskTrigger
 }
 
-// NewTaskEngine 校验定义并注册条件类型；配置非法时返回 error（启动 fail-fast）
+// NewTaskEngine 校验定义并注册条件类型；数据非法时返回 error（启动 fail-fast）
 func NewTaskEngine(defs []TaskDef) (*TaskEngine, error) {
 	e := &TaskEngine{
 		defs: defs,

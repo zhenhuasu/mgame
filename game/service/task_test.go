@@ -53,6 +53,35 @@ func TestTaskEngineSyncAndApply(t *testing.T) {
 	}
 }
 
+func TestListTasksPersistsRemovedDefinitions(t *testing.T) {
+	role := &model.Role{
+		ID:      7,
+		Account: "a",
+		Name:    "r",
+		Level:   1,
+		Tasks:   []model.RoleTask{{TaskID: "removed", Status: model.TaskCompleted}},
+	}
+	r := &fakeUserRepo{role: role}
+	m := NewUserManager(r, nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
+	m.users[1] = &OnlineUser{UID: 1, Account: "a", User: &model.User{Account: "a", OnlineRole: role}}
+	e, err := NewTaskEngine(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetTaskEngine(e)
+
+	views, err := m.ListTasks(context.Background(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(views) != 0 {
+		t.Fatalf("views=%+v, want empty", views)
+	}
+	if len(r.role.Tasks) != 0 {
+		t.Fatalf("persisted tasks=%+v, want empty", r.role.Tasks)
+	}
+}
+
 func TestTaskEngineRejectsBadConfig(t *testing.T) {
 	if _, err := NewTaskEngine([]TaskDef{
 		{ID: "x", ConditionType: "unknown", Target: 1, Rewards: testRewards()},

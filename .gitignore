@@ -17,3 +17,12 @@
 
 # 本地日志
 /logs/
+
+# Excel 源表（本地维护，不提交）
+/data/excel/*.xlsx
+/data/excel/.~*.xlsx
+
+# Excel 生成中间产物
+/data/generated/gamedata.desc
+__pycache__/
+*.pyc

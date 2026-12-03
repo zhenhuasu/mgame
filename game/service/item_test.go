@@ -21,6 +21,28 @@ func newItemTestManager(t *testing.T, role *model.Role, defs []ItemDef) (*UserMa
 	return m, r
 }
 
+func TestReplaceDataSwapsEngines(t *testing.T) {
+	role := &model.Role{ID: 7, Account: "a", Items: []model.RoleItem{{ItemID: 1001, Count: 1}}}
+	m, _ := newItemTestManager(t, role, []ItemDef{{ID: 1001, Name: "old"}})
+	taskEngine, err := NewTaskEngine(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemEngine, err := NewItemEngine([]ItemDef{{ID: 1001, Name: "new"}}, NewExpItemEffect(m.GainExp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.ReplaceData(taskEngine, itemEngine)
+
+	items, _, err := m.ListItems(context.Background(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Def.Name != "new" {
+		t.Fatalf("items=%+v, want new definition", items)
+	}
+}
+
 func TestNewItemEngineRejectsInvalidDefs(t *testing.T) {
 	eff := NewExpItemEffect(func(context.Context, int64, int64) (*model.Role, int, error) {
 		return &model.Role{}, 0, nil

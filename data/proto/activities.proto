@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package mgame.data;
+
+option go_package = "github.com/zhenhuasu/mgame/gamedata/pb;pb";
+
+import "common.proto";
+
+message Schedule {
+  string type = 1;
+  string start_at = 2;
+  string end_at = 3;
+  int32 after_open_days = 4;
+  int32 start_weekday = 5;
+  int32 end_weekday = 6;
+  repeated int32 weekdays = 7;
+  string start_time = 8;
+  string end_time = 9;
+  int32 duration_days = 10;
+  int32 interval_days = 11;
+}
+
+message Activity {
+  string id = 1;
+  string name = 2;
+  string desc = 3;
+  Schedule schedule = 4;
+  string condition_type = 5;
+  int64 target = 6;
+  repeated Reward rewards = 7;
+}
+
+message ActivityTable {
+  int32 version = 1;
+  repeated Activity activities = 2;
+}

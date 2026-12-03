@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package mgame.data;
+
+option go_package = "github.com/zhenhuasu/mgame/gamedata/pb;pb";
+
+message Item {
+  int64 id = 1;
+  string name = 2;
+  string desc = 3;
+  string type = 4;
+  bool usable = 5;
+  string effect_type = 6;
+  int64 effect_value = 7;
+}
+
+message ItemTable {
+  int32 version = 1;
+  repeated Item items = 2;
+}

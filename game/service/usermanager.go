@@ -74,6 +74,12 @@ func (m *UserManager) SetProgressNotifier(n ProgressNotifier) { m.notifier = n }
 // SetTaskEngine 注入任务引擎（nil = 不启用任务系统）
 func (m *UserManager) SetTaskEngine(e *TaskEngine) { m.taskEngine = e }
 
+// ReplaceData 原子替换任务/道具引擎；仅允许在事件队列内调用（数据表热更）。
+func (m *UserManager) ReplaceData(tasks *TaskEngine, items *ItemEngine) {
+	m.taskEngine = tasks
+	m.itemEngine = items
+}
+
 // SetTaskNotifier 注入任务实时推送
 func (m *UserManager) SetTaskNotifier(n TaskNotifier) { m.taskNotifier = n }
 
@@ -100,7 +106,7 @@ func (m *UserManager) syncTasks(ctx context.Context, uid int64, role *model.Role
 	}
 	prev := cloneTasks(role.Tasks)
 	events := m.taskEngine.Sync(role)
-	if len(events) == 0 {
+	if len(events) == 0 && tasksEqual(prev, role.Tasks) {
 		return nil
 	}
 	if err := m.repo.UpdateRoleTasks(ctx, role); err != nil {
@@ -118,7 +124,7 @@ func (m *UserManager) applyTaskEvent(ctx context.Context, uid int64, role *model
 	}
 	prev := cloneTasks(role.Tasks)
 	events := m.taskEngine.Apply(role, ev)
-	if len(events) == 0 {
+	if len(events) == 0 && tasksEqual(prev, role.Tasks) {
 		return nil
 	}
 	if err := m.repo.UpdateRoleTasks(ctx, role); err != nil {
@@ -136,6 +142,18 @@ func cloneTasks(tasks []model.RoleTask) []model.RoleTask {
 	out := make([]model.RoleTask, len(tasks))
 	copy(out, tasks)
 	return out
+}
+
+func tasksEqual(a, b []model.RoleTask) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // dispatchTaskEvents 推送变化并触发完成钩子（完成事件不受 notify 影响）

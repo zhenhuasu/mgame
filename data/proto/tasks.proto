@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package mgame.data;
+
+option go_package = "github.com/zhenhuasu/mgame/gamedata/pb;pb";
+
+import "common.proto";
+
+message Task {
+  string id = 1;
+  string name = 2;
+  string desc = 3;
+  string condition_type = 4;
+  int64 target = 5;
+  string prev_task_id = 6;
+  repeated Reward rewards = 7;
+}
+
+message TaskTable {
+  int32 version = 1;
+  repeated Task tasks = 2;
+}

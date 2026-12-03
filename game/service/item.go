@@ -19,7 +19,7 @@ var (
 	ErrGoodsKind      = errors.New("invalid goods kind")
 )
 
-// ItemDef 道具定义（由 YAML 配置转换而来）
+// ItemDef 道具定义（由 items.pb 转换而来）
 type ItemDef struct {
 	ID          int64
 	Name        string
@@ -78,7 +78,7 @@ type ItemEngine struct {
 	effects map[string]ItemEffect
 }
 
-// NewItemEngine 校验道具表并注册使用效果；配置非法时返回 error
+// NewItemEngine 校验道具表并注册使用效果；数据非法时返回 error
 func NewItemEngine(defs []ItemDef, effects ...ItemEffect) (*ItemEngine, error) {
 	e := &ItemEngine{
 		defs:    make(map[int64]ItemDef, len(defs)),

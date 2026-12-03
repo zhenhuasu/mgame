@@ -18,8 +18,8 @@ import (
 	"github.com/zhenhuasu/mgame/game/client/guild"
 	mailclient "github.com/zhenhuasu/mgame/game/client/mail"
 	"github.com/zhenhuasu/mgame/game/client/rank"
+	gamedata "github.com/zhenhuasu/mgame/game/data"
 	"github.com/zhenhuasu/mgame/game/handler"
-	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/network"
 	"github.com/zhenhuasu/mgame/game/repo"
 	"github.com/zhenhuasu/mgame/game/service"
@@ -34,6 +34,11 @@ func main() {
 	cfg, err := config.LoadGame(*cfgPath)
 	if err != nil {
 		log.Fatalf("load config: %v", err)
+	}
+
+	loaded, err := gamedata.Load(cfg.Data.ItemsFile, cfg.Data.TasksFile)
+	if err != nil {
+		log.Fatalf("load data: %v", err)
 	}
 
 	// 优雅下线：SIGINT/SIGTERM → ctx 取消 → 事件循环退出 → 注销注册
@@ -92,50 +97,12 @@ func main() {
 			MaxLevel:      cfg.Role.MaxLevel,
 		})
 
-	// 任务引擎：定义来自配置，条件类型非法时启动失败
-	taskDefs := make([]service.TaskDef, 0, len(cfg.Task.Tasks))
-	for _, t := range cfg.Task.Tasks {
-		rewards := make([]model.TaskReward, 0, len(t.Rewards))
-		for _, r := range t.Rewards {
-			rt, ok := service.ParseRewardType(r.Type)
-			if !ok {
-				log.Fatalf("task %q unsupported reward type %q", t.ID, r.Type)
-			}
-			rewards = append(rewards, model.TaskReward{Type: rt, ID: r.ID, Count: r.Count})
-		}
-		taskDefs = append(taskDefs, service.TaskDef{
-			ID:            t.ID,
-			Name:          t.Name,
-			Desc:          t.Desc,
-			ConditionType: t.Condition.Type,
-			Target:        t.Condition.Target,
-			Rewards:       rewards,
-			PrevTaskID:    t.PrevTaskID,
-		})
-	}
-	taskEngine, err := service.NewTaskEngine(taskDefs)
+	// 任务/道具引擎：定义来自 Excel 生成的 protobuf 数据，非法条件/效果启动失败
+	taskEngine, itemEngine, err := buildEngines(loaded, mgr)
 	if err != nil {
-		log.Fatalf("task engine: %v", err)
+		log.Fatalf("build engines: %v", err)
 	}
 	mgr.SetTaskEngine(taskEngine)
-
-	// 道具引擎：定义来自配置，效果类型非法时启动失败
-	itemDefs := make([]service.ItemDef, 0, len(cfg.Item.Items))
-	for _, it := range cfg.Item.Items {
-		itemDefs = append(itemDefs, service.ItemDef{
-			ID:          it.ID,
-			Name:        it.Name,
-			Desc:        it.Desc,
-			Type:        it.Type,
-			Usable:      it.Usable,
-			EffectType:  it.EffectType,
-			EffectValue: it.EffectValue,
-		})
-	}
-	itemEngine, err := service.NewItemEngine(itemDefs, service.NewExpItemEffect(mgr.GainExp))
-	if err != nil {
-		log.Fatalf("item engine: %v", err)
-	}
 	mgr.SetItemEngine(itemEngine)
 	mgr.SetTaskRewardGranter(mgr)
 	mgr.SetActivityEngine(service.NewActivityEngine())
@@ -179,6 +146,7 @@ func main() {
 	h := handler.New(mgr, cfg.GateSecret, cfg.ServerID, gpool, rpool, cpool, mpool)
 	mgr.SetProgressNotifier(h)
 	mgr.SetTaskNotifier(h)
+	go watchDataReload(ctx, cfg.Data.ItemsFile, cfg.Data.TasksFile, mgr)
 	gpool.SetForwarder(h)
 	rpool.SetForwarder(h)
 	cpool.SetForwarder(h)

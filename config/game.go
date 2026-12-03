@@ -58,131 +58,14 @@ type Game struct {
 	ActivitySecret string `yaml:"activitySecret"`
 	// 角色成长参数
 	Role RoleData `yaml:"role"`
-	// 任务定义（V1 条件：level）
-	Task TaskData `yaml:"task"`
-	// 道具表（背包/使用效果）
-	Item ItemData `yaml:"item"`
+	// Excel 生成的 protobuf 数据表
+	Data GameDataConfig `yaml:"data"`
 }
 
-// ItemData 道具配置（game 专属）
-type ItemData struct {
-	Items []ItemConfig `yaml:"items"`
-}
-
-// ItemConfig 单个道具定义
-type ItemConfig struct {
-	ID          int64  `yaml:"id"`
-	Name        string `yaml:"name"`
-	Desc        string `yaml:"desc"`
-	Type        string `yaml:"type"`        // 分类：consumable/material/...
-	Usable      bool   `yaml:"usable"`      // 是否可使用
-	EffectType  string `yaml:"effectType"`  // 使用效果类型（V1: exp）
-	EffectValue int64  `yaml:"effectValue"` // 单次使用效果值（exp 为经验量）
-}
-
-// validate 基础校验（效果类型支持性由 service.ItemEngine 启动时校验）
-func (d *ItemData) validate() error {
-	seen := make(map[int64]bool, len(d.Items))
-	for _, item := range d.Items {
-		if item.ID <= 0 {
-			return errf("item.id must be > 0")
-		}
-		if seen[item.ID] {
-			return errf("duplicate item.id %d", item.ID)
-		}
-		seen[item.ID] = true
-		if item.Name == "" {
-			return errf("item %d name required", item.ID)
-		}
-		if item.Usable {
-			if item.EffectType == "" {
-				return errf("item %d effectType required", item.ID)
-			}
-			if item.EffectValue <= 0 {
-				return errf("item %d effectValue must be > 0", item.ID)
-			}
-		}
-	}
-	return nil
-}
-
-// itemIDs 道具 ID 集合（任务奖励交叉校验用）
-func (d *ItemData) itemIDs() map[int64]bool {
-	out := make(map[int64]bool, len(d.Items))
-	for _, item := range d.Items {
-		out[item.ID] = true
-	}
-	return out
-}
-
-// TaskData 任务配置（game 专属）
-type TaskData struct {
-	Tasks []TaskConfig `yaml:"tasks"`
-}
-
-// TaskConfig 单个任务定义
-type TaskConfig struct {
-	ID         string              `yaml:"id"`
-	Name       string              `yaml:"name"`
-	Desc       string              `yaml:"desc"`
-	Condition  TaskConditionConfig `yaml:"condition"`
-	Rewards    []TaskRewardConfig  `yaml:"rewards"`
-	PrevTaskID string              `yaml:"prevTaskId"` // 前置任务完成后解锁（空=初始可接）
-}
-
-// TaskConditionConfig 任务条件（type=level，target=等级）
-type TaskConditionConfig struct {
-	Type   string `yaml:"type"`
-	Target int64  `yaml:"target"`
-}
-
-// TaskRewardConfig 任务奖励（道具系统预留）：type=item|currency
-type TaskRewardConfig struct {
-	Type  string `yaml:"type"`
-	ID    int64  `yaml:"id"`
-	Count int64  `yaml:"count"`
-}
-
-// validate 基础校验（条件类型支持性由 service.TaskEngine 启动时校验）
-func (t *TaskData) validate() error {
-	seen := make(map[string]bool, len(t.Tasks))
-	for _, task := range t.Tasks {
-		if task.ID == "" {
-			return errf("task.id required")
-		}
-		if seen[task.ID] {
-			return errf("duplicate task.id %q", task.ID)
-		}
-		seen[task.ID] = true
-		if task.Condition.Type == "" {
-			return errf("task %q condition.type required", task.ID)
-		}
-		if task.Condition.Target <= 0 {
-			return errf("task %q condition.target must be > 0", task.ID)
-		}
-		if len(task.Rewards) == 0 {
-			return errf("task %q rewards required", task.ID)
-		}
-		for _, r := range task.Rewards {
-			switch r.Type {
-			case "item", "currency":
-			default:
-				return errf("task %q reward type must be item|currency, got %q", task.ID, r.Type)
-			}
-			if r.ID < 0 {
-				return errf("task %q reward id must be >= 0", task.ID)
-			}
-			if r.Count <= 0 {
-				return errf("task %q reward count must be > 0", task.ID)
-			}
-		}
-	}
-	for _, task := range t.Tasks {
-		if task.PrevTaskID != "" && !seen[task.PrevTaskID] {
-			return errf("task %q prevTaskId %q not found", task.ID, task.PrevTaskID)
-		}
-	}
-	return nil
+// GameDataConfig 数据表文件路径。
+type GameDataConfig struct {
+	ItemsFile string `yaml:"itemsFile"`
+	TasksFile string `yaml:"tasksFile"`
 }
 
 type RoleData struct {
@@ -221,19 +104,6 @@ func (u *UserData) ApplyDefaults() {
 	}
 }
 
-// validateTaskItems 任务奖励中的道具必须在道具表中定义
-func (c *Game) validateTaskItems() error {
-	ids := c.Item.itemIDs()
-	for _, task := range c.Task.Tasks {
-		for _, r := range task.Rewards {
-			if r.Type == "item" && !ids[r.ID] {
-				return errf("task %q reward item %d not found in item.items", task.ID, r.ID)
-			}
-		}
-	}
-	return nil
-}
-
 // LoadGame 加载游戏服务配置
 func LoadGame(path string) (*Game, error) {
 	cfg := &Game{}
@@ -263,14 +133,11 @@ func LoadGame(path string) (*Game, error) {
 	cfg.Mongo.ApplyDefaults()
 	cfg.User.ApplyDefaults()
 	cfg.Role.ApplyDefaults()
-	if err := cfg.Task.validate(); err != nil {
-		return nil, err
+	if cfg.Data.ItemsFile == "" {
+		cfg.Data.ItemsFile = "data/generated/items.pb"
 	}
-	if err := cfg.Item.validate(); err != nil {
-		return nil, err
-	}
-	if err := cfg.validateTaskItems(); err != nil {
-		return nil, err
+	if cfg.Data.TasksFile == "" {
+		cfg.Data.TasksFile = "data/generated/tasks.pb"
 	}
 	if !cfg.Mongo.Enabled() {
 		return nil, errf("mongo.uri required")

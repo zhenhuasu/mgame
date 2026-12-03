@@ -28,6 +28,8 @@ mgame/
 │   └── session/         # 共享登录态（顶号 / 过期 / 广播）
 ├── game/                # 游戏服务：用户/角色、在线管理、业务
 │   ├── main.go          # 入口：配置 + net.Init + Mongo/Redis/仓储/管理器装配
+│   ├── reload.go        # SIGHUP 成对热更 items/tasks，校验通过后替换引擎
+│   ├── data/            # items.pb/tasks.pb 加载、交叉校验、service 定义映射
 │   ├── handler/         # 消息处理：gate 握手、登录/生命周期、角色进入、业务转发
 │   ├── repo/            # 仓储：Mongo 两集合 + Redis 读缓存装饰器 + 唯一索引
 │   ├── service/         # 业务：UserManager（在线/角色/进入游戏）、RoleIDGen（Redis INCR）
@@ -67,12 +69,19 @@ mgame/
 │   ├── service/         # MailManager（校验/发送/分发/领取/补偿）
 │   ├── model/           # Mail / Attachment / Job / 输入输出
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
-├── activity/            # 活动服：独立进程，YAML 限时活动/状态机/同步；无 Mongo/Redis
-│   ├── main.go          # 入口：配置 + SIGHUP 热重载 + Manager/Handler 装配
+├── activity/            # 活动服：独立进程，protobuf 活动数据/状态机/同步；无 Mongo/Redis
+│   ├── main.go          # 入口：配置 + activities.pb 加载/SIGHUP 热重载 + Manager/Handler 装配
+│   ├── data/            # activities.pb 加载、schedule 校验、model.Definition 构建
 │   ├── handler/         # RegisterActivity 握手、注册即 ActivitySync、状态变化广播
 │   ├── service/         # Manager（状态推导/开始结束调度/替换校验）
 │   ├── model/           # Definition / Reward / ActivityState / View
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
+├── data/                # Excel 数据源 + 生成的 protobuf 二进制
+│   ├── excel/           # items.xlsx / tasks.xlsx / activities.xlsx
+│   ├── proto/           # 数据表 schema（独立于 proto/，不进 msgid）
+│   └── generated/       # items.pb / tasks.pb / activities.pb
+├── gamedata/            # 数据表 Go 加载/校验 + protoc-gen-gogofaster 生成结构
+├── tools/excelgen/      # Excel → protobuf 生成器（Python）
 ├── client/              # 测试客户端（Ping / 登录 / 广播 / Hello / 公会 / 排行榜 / 任务 / 道具 / 聊天 / 邮件 / 活动）
 ├── proto/               # protobuf（gate.proto 客户端协议 + inner.proto 内网协议）
 ├── config/              # 配置加载与各服务 yaml
@@ -87,6 +96,9 @@ mgame/
 ```bash
 go build ./...
 go vet ./...
+
+# 修改 data/excel/*.xlsx 后重新生成 protobuf（生成物纳入版本库，日常构建无需执行）
+./tools/excelgen/gen.sh
 
 # 0. 起排行榜服（默认 127.0.0.1:8904；需 Redis）
 go run ./rank -config config/rank.yaml
@@ -107,6 +119,8 @@ go run ./activity -config config/activity.yaml
 go run ./game -config config/game.yaml
 # 第二个实例（负载均衡用，127.0.0.1:8902）
 go run ./game -config config/game2.yaml
+# 修改 Excel 并重新生成后热更 items/tasks（多实例需逐进程发送）
+kill -HUP <game-pid>
 
 # 3. 起网关（ws://0.0.0.0:8801/ws）
 go run ./gate -config config/gate.yaml
@@ -140,7 +154,7 @@ go run ./client -account a -uid 1001 -token t -mail list -mail-limit 20
 go run ./client -account a -uid 1001 -token t -mail detail -mail-id 1
 go run ./client -account a -uid 1001 -token t -mail claim -mail-id 1
 
-# 活动（角色须先 EnterGame；配置见 config/activity.yaml）
+# 活动（角色须先 EnterGame；数据见 data/excel/activities.xlsx → data/generated/activities.pb）
 go run ./client -account a -uid 1001 -token t -activity list
 go run ./client -account a -uid 1001 -token t -activity claim -activity-id level_10
 
@@ -197,7 +211,8 @@ redis-cli get mgame:mail:seq                                           # 全局�
 | `mail.rolesCollection` | 全服收件人读取的共享角色集合，默认 `roles` |
 | `activityServers` | game 连接的 activity 地址列表，空 = 无活动功能 |
 | `activitySecret` | game↔activity 内网 HMAC 共享密钥，空 = 不校验（仅联调） |
-| `activity.activities` | 活动定义（ID/名称/描述/schedule/条件/目标/奖励），activity 独立加载并支持 SIGHUP 重载 |
+| `data.itemsFile` / `data.tasksFile` | game 道具/任务 protobuf 路径，默认 `data/generated/items.pb`、`tasks.pb`；SIGHUP 成对重载 |
+| `data.activitiesFile` | activity 活动 protobuf 路径，默认 `data/generated/activities.pb`；SIGHUP 重载 |
 | `role.expBase` / `role.powerPerLevel` | 升级所需经验基数、每级战力增量，默认 100/100 |
 | `role.maxLevel` | 角色最高等级，默认 100 |
 | `rank.defaultLimit` / `rank.maxLimit` | rank 查询默认/最大条数，默认 20/100 |
@@ -212,6 +227,26 @@ redis-cli get mgame:mail:seq                                           # 全局�
 | `user.prefix` | game 用户读缓存键前缀，空 = `mgame:user:` |
 | `user.ttl` | 读缓存过期秒数，0 = 不过期 |
 | `user.autoCreateRole` | 角色列表为空时，允许 `EnterGame(role_id=0)` 由服务端默认建角 |
+
+## 数据表（Excel → protobuf）
+
+道具、任务、活动三类静态数据以 Excel 维护，生成原始 protobuf 二进制；生成物纳入版本库，运行时不需要 Excel 或 Python。
+
+| 数据 | Excel | 生成文件 | 加载方 |
+|---|---|---|---|
+| 道具 | `data/excel/items.xlsx` | `data/generated/items.pb` | `game` |
+| 任务 | `data/excel/tasks.xlsx` | `data/generated/tasks.pb` | `game` |
+| 活动 | `data/excel/activities.xlsx` | `data/generated/activities.pb` | `activity` |
+
+- schema 在 `data/proto/*.proto`，Go 结构由 `protoc-gen-gogofaster` 生成到 `gamedata/pb/`。
+- 奖励单元格为二维数组：`[[1,1001,5],[2,1,100]]`，内层 `[type,id,count]`；`1=item`、`2=currency`。
+- 活动 `schedule` 单元格为 JSON，key 使用 snake_case；支持 `fixed`、`weekly_range`、`weekly_daily`、`cycle`。
+- 重新生成：`./tools/excelgen/gen.sh`。依赖 `protoc`、`protoc-gen-gogofaster`、Python `openpyxl`/`protobuf`（`tools/excelgen/requirements.txt`）。
+- 生成器会校验重复 ID、奖励、任务前置/环、任务奖励道具存在、活动 schedule；`gamedata` 在服务启动时再次校验。
+- 热更：`game` 收到 `SIGHUP` 后成对重新加载 `items.pb` + `tasks.pb`，全部校验通过才在事件队列内替换引擎；任一文件非法则保留旧数据。`activity` 同理热更 `activities.pb`。多实例需逐进程发送信号。
+- 在线角色任务懒同步：热更后下次 `TaskList`/升级时补齐、裁剪并落库；移除道具定义不会清理背包，未知道具仍显示 ID 但不可使用。
+- 生成器写 `.pb` 使用临时文件 + rename，避免热更读到半写文件。
+- `data/proto` 独立于 `proto/`，不参与 `msgid.go` 生成；`data/generated/gamedata.desc` 为中间产物，已 gitignore。
 
 wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，需自行用 openssl 生成）。
 
@@ -286,11 +321,11 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 
 ## 活动服务
 
-1. **拓扑**：game 用 `tcp.Connector` 连 activity（默认 8907），`RegisterActivity` 携带 `server_id/index/server_open_at` 并做 HMAC 握手；activity 校验同 `serverId` 后注册成功即回 `ActivitySync` 全量活动，开始/结束/配置重载也广播 `ActivitySync`。客户端请求仍走 `client → gate → game`，game 本地计算与发奖，不转发 activity。
-2. **配置**：activity 从 `config/activity.yaml` 的 `activities[]` 加载，支持 `SIGHUP` 热重载；非法配置保留旧值。条件为 `level|login`，登录仅 `EnterGame` 计数。`schedule.type` 支持 `fixed`（固定起止）、`weekly_range`（开服后每周区间，支持跨周）、`weekly_daily`（每周固定日期时段，不支持跨午夜）、`cycle`（开服后按自然日循环）；周/循环活动由 game 上报的 `serverOpenAt` 锚定，每轮使用新 `startAt/endAt`，轮次间保持 `ended`。
+1. **拓扑**：game 用 `tcp.Connector` 连 activity（默认 8907），`RegisterActivity` 携带 `server_id/index/server_open_at` 并做 HMAC 握手；activity 校验同 `serverId` 后注册成功即回 `ActivitySync` 全量活动，开始/结束/数据重载也广播 `ActivitySync`。客户端请求仍走 `client → gate → game`，game 本地计算与发奖，不转发 activity。
+2. **数据**：activity 从 `config/activity.yaml` 的 `data.activitiesFile` 加载 `activities.pb`（源数据 `data/excel/activities.xlsx`），支持 `SIGHUP` 热重载；非法数据保留旧值。条件为 `level|login`，登录仅 `EnterGame` 计数。`schedule.type` 支持 `fixed`（固定起止）、`weekly_range`（开服后每周区间，支持跨周）、`weekly_daily`（每周固定日期时段，不支持跨午夜）、`cycle`（开服后按自然日循环）；周/循环活动由 game 上报的 `serverOpenAt` 锚定，每轮使用新 `startAt/endAt`，轮次间保持 `ended`。
 3. **存储**：game 把进度内嵌到 `roles.activities[]`（`activity_id/round_start/progress/claimed/last_login_date`），`UpdateRoleActivities` 只更新该字段；每轮 `startAt` 变化时重置进度/领奖/登录日期；activity 本身无 Mongo/Redis。
 4. **领奖**：校验活动进行中、进度达标、未领取；先持久化 `claimed` 防重复，再 `GrantGoods` 发道具/货币，失败回滚。
-5. **失败语义**：activity 不可用不致命，game 活动列表为空/领奖失败；activity 自身配置非法启动失败。
+5. **失败语义**：activity 不可用不致命，game 活动列表为空/领奖失败；activity 自身数据非法启动失败，SIGHUP 重载非法时保留旧数据。
 
 ## 服务注册与发现
 
@@ -316,7 +351,9 @@ etcdctl get --prefix /mgame/services/            # 查看注册结果
 详见 [AGENTS.md](./AGENTS.md)。要点：
 
 - 改 `.proto` 后运行 `./proto/gen.sh` 重新生成，勿手改 `*.pb.go` / `msgid.go`
+- 改 Excel 数据后运行 `./tools/excelgen/gen.sh`，同时提交 `data/generated/*.pb` 与 `gamedata/pb/*.go`
 - `gate.proto` 与 `inner.proto` 必须同属 proto package `gate`；msgid 只由 `inner.proto` 生成一份 `proto/msgid.go`
+- `data/proto/*.proto` 独立生成数据表，不加入 `proto/gen.sh`，避免污染 `msgid.go`
 - 提交前：`gofmt -l .`、`go build ./...`、`go vet ./...`、`go test ./...`
 
 ## License
