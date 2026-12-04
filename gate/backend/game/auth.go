@@ -1,5 +1,5 @@
-// Package backend 与 game 服务通信侧：连接池、实例发现、内网 HMAC 握手。
-package backend
+// Package game gate→game 通信侧：连接池、实例发现、内网 HMAC 握手与登录回包。
+package game
 
 import (
 	"crypto/rand"

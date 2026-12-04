@@ -4,10 +4,13 @@ package session
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/davyxu/cellnet"
 )
+
+const uidLockShards = 256
 
 // LoginInfo 登录态记录（不保存原始 token）
 type LoginInfo struct {
@@ -15,40 +18,200 @@ type LoginInfo struct {
 	Account   string
 	UID       int64
 	LoginAt   time.Time
-	ExpireAt  time.Time // 零值 = 不过期
+
+	// expireAtUnix 为 0 表示不过期；lastTouchUnix 用于按秒节流活跃刷新。
+	// 两者用原子读写，避免每条业务消息都争抢 Manager 写锁。
+	expireAtUnix  atomic.Int64
+	lastTouchUnix atomic.Int64
+}
+
+// PendingLogin 一次等待 game 回包的登录尝试。
+type PendingLogin struct {
+	LoginID   int64
+	UID       int64
+	SessionID int64
+	CreatedAt time.Time
 }
 
 // Manager 网关登录态注册表 + 广播。
-// 事件回调在单 EventQueue 内串行执行；加锁是为后续 game 等外部 goroutine 调用广播预留。
+// ws 事件在各自连接 goroutine 中处理，backend 回包仍在全局队列，二者通过内部锁共享状态。
 type Manager struct {
 	mu        sync.RWMutex
 	byUID     map[int64]*LoginInfo // uid → 登录态
 	bySession map[int64]int64      // sessionID → uid
 	ttl       time.Duration        // 会话有效期，0 = 不过期
+
+	uidLocks [uidLockShards]sync.Mutex // 按 uid 分片，串行化登录/退出/断线状态迁移
+
+	loginSeq         int64
+	pendingByID      map[int64]*PendingLogin
+	pendingByUID     map[int64]map[int64]struct{}
+	pendingBySession map[int64]map[int64]struct{}
 }
 
 // New 创建登录态注册表；ttl 为会话有效期（0 = 不过期），
 // 由 gate 入口按 auth.tokenTTL 注入。
 func New(ttl time.Duration) *Manager {
 	return &Manager{
-		byUID:     make(map[int64]*LoginInfo),
-		bySession: make(map[int64]int64),
-		ttl:       ttl,
+		byUID:            make(map[int64]*LoginInfo),
+		bySession:        make(map[int64]int64),
+		ttl:              ttl,
+		pendingByID:      make(map[int64]*PendingLogin),
+		pendingByUID:     make(map[int64]map[int64]struct{}),
+		pendingBySession: make(map[int64]map[int64]struct{}),
 	}
 }
 
-// Touch 刷新会话过期时间（业务消息活跃时调用）
-func (m *Manager) Touch(sessionID int64) {
+// LockUID 获取 uid 对应分片锁，返回解锁函数。
+// 调用方须保证锁顺序：uid 锁 → Manager 内部锁 → backend/game.Pool 锁。
+func (m *Manager) LockUID(uid int64) func() {
+	idx := int(uint64(uid) % uidLockShards)
+	lock := &m.uidLocks[idx]
+	lock.Lock()
+	return lock.Unlock
+}
+
+// NewLoginAttempt 登记一次登录尝试并返回 loginID。
+func (m *Manager) NewLoginAttempt(uid, sessionID int64) int64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	uid, ok := m.bySession[sessionID]
-	if !ok || m.ttl <= 0 {
+	m.loginSeq++
+	p := &PendingLogin{
+		LoginID:   m.loginSeq,
+		UID:       uid,
+		SessionID: sessionID,
+		CreatedAt: time.Now(),
+	}
+	m.pendingByID[p.LoginID] = p
+	addPendingIndex(m.pendingByUID, uid, p.LoginID)
+	addPendingIndex(m.pendingBySession, sessionID, p.LoginID)
+	return p.LoginID
+}
+
+// TakeLoginAttempt 取出并删除登录尝试；不存在返回 false。
+func (m *Manager) TakeLoginAttempt(loginID int64) (*PendingLogin, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	p, ok := m.pendingByID[loginID]
+	if !ok {
+		return nil, false
+	}
+	m.removePendingLocked(p)
+	return p, true
+}
+
+// CancelLoginAttemptsByUID 取消该 uid 的所有等待回包登录。
+func (m *Manager) CancelLoginAttemptsByUID(uid int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cancelPendingByUIDLocked(uid)
+}
+
+// CancelLoginAttemptsBySession 取消该会话的所有等待回包登录。
+func (m *Manager) CancelLoginAttemptsBySession(sessionID int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cancelPendingBySessionLocked(sessionID)
+}
+
+// SessionIDByUID 返回 uid 当前登录会话 ID。
+func (m *Manager) SessionIDByUID(uid int64) (int64, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	info, ok := m.byUID[uid]
+	if !ok {
+		return 0, false
+	}
+	return info.SessionID, true
+}
+
+func addPendingIndex(index map[int64]map[int64]struct{}, key, loginID int64) {
+	ids := index[key]
+	if ids == nil {
+		ids = make(map[int64]struct{})
+		index[key] = ids
+	}
+	ids[loginID] = struct{}{}
+}
+
+func removePendingIndex(index map[int64]map[int64]struct{}, key, loginID int64) {
+	ids := index[key]
+	if ids == nil {
 		return
 	}
-	if info, ok := m.byUID[uid]; ok && info.SessionID == sessionID {
-		info.ExpireAt = time.Now().Add(m.ttl)
+	delete(ids, loginID)
+	if len(ids) == 0 {
+		delete(index, key)
 	}
+}
+
+func (m *Manager) removePendingLocked(p *PendingLogin) {
+	delete(m.pendingByID, p.LoginID)
+	removePendingIndex(m.pendingByUID, p.UID, p.LoginID)
+	removePendingIndex(m.pendingBySession, p.SessionID, p.LoginID)
+}
+
+func (m *Manager) cancelPendingByUIDLocked(uid int64) {
+	ids := m.pendingByUID[uid]
+	if len(ids) == 0 {
+		return
+	}
+	for loginID := range ids {
+		p := m.pendingByID[loginID]
+		if p == nil {
+			continue
+		}
+		delete(m.pendingByID, loginID)
+		removePendingIndex(m.pendingBySession, p.SessionID, loginID)
+	}
+	delete(m.pendingByUID, uid)
+}
+
+func (m *Manager) cancelPendingBySessionLocked(sessionID int64) {
+	ids := m.pendingBySession[sessionID]
+	if len(ids) == 0 {
+		return
+	}
+	for loginID := range ids {
+		p := m.pendingByID[loginID]
+		if p == nil {
+			continue
+		}
+		delete(m.pendingByID, loginID)
+		removePendingIndex(m.pendingByUID, p.UID, loginID)
+	}
+	delete(m.pendingBySession, sessionID)
+}
+
+// Touch 刷新会话过期时间（业务消息活跃时调用）。
+// 每条消息只做 RLock 查找，过期时间按秒节流后原子更新，避免写锁争抢。
+func (m *Manager) Touch(sessionID int64) {
+	if m.ttl <= 0 {
+		return
+	}
+
+	m.mu.RLock()
+	uid, ok := m.bySession[sessionID]
+	if !ok {
+		m.mu.RUnlock()
+		return
+	}
+	info, ok := m.byUID[uid]
+	if !ok || info.SessionID != sessionID {
+		m.mu.RUnlock()
+		return
+	}
+
+	now := time.Now()
+	nowUnix := now.UnixNano()
+	last := info.lastTouchUnix.Load()
+	if nowUnix-last >= int64(time.Second) && info.lastTouchUnix.CompareAndSwap(last, nowUnix) {
+		info.expireAtUnix.Store(now.Add(m.ttl).UnixNano())
+	}
+	m.mu.RUnlock()
 }
 
 // Expired 会话是否已过期（未登录/不过期返回 false）
@@ -61,10 +224,11 @@ func (m *Manager) Expired(sessionID int64) bool {
 		return false
 	}
 	info, ok := m.byUID[uid]
-	if !ok || info.SessionID != sessionID || info.ExpireAt.IsZero() {
+	if !ok || info.SessionID != sessionID {
 		return false
 	}
-	return time.Now().After(info.ExpireAt)
+	expireAt := info.expireAtUnix.Load()
+	return expireAt > 0 && time.Now().UnixNano() > expireAt
 }
 
 // Login 登记登录态。顶号：同 uid 已在线时返回旧会话，
@@ -82,11 +246,17 @@ func (m *Manager) Login(ses cellnet.Session, info *LoginInfo) cellnet.Session {
 			old = sessionLookup(prev.SessionID)
 		}
 	}
+	// 新登录使该 uid/会话之前等待回包的登录全部失效。
+	m.cancelPendingByUIDLocked(info.UID)
+	m.cancelPendingBySessionLocked(ses.ID())
 
 	info.SessionID = ses.ID()
 	info.LoginAt = time.Now()
+	info.lastTouchUnix.Store(info.LoginAt.UnixNano())
 	if m.ttl > 0 {
-		info.ExpireAt = info.LoginAt.Add(m.ttl)
+		info.expireAtUnix.Store(info.LoginAt.Add(m.ttl).UnixNano())
+	} else {
+		info.expireAtUnix.Store(0)
 	}
 	m.byUID[info.UID] = info
 	m.bySession[ses.ID()] = info.UID
@@ -107,6 +277,7 @@ func (m *Manager) Logout(ses cellnet.Session) *LoginInfo {
 	delete(m.bySession, ses.ID())
 	info := m.byUID[uid]
 	delete(m.byUID, uid)
+	m.cancelPendingBySessionLocked(ses.ID())
 	setOnlineGauge(len(m.byUID))
 	return info
 }
@@ -119,12 +290,14 @@ func (m *Manager) RemoveBySession(sessionID int64) {
 
 	uid, ok := m.bySession[sessionID]
 	if !ok {
+		m.cancelPendingBySessionLocked(sessionID)
 		return
 	}
 	delete(m.bySession, sessionID)
 	if info, ok := m.byUID[uid]; ok && info.SessionID == sessionID {
 		delete(m.byUID, uid)
 	}
+	m.cancelPendingBySessionLocked(sessionID)
 	setOnlineGauge(len(m.byUID))
 }
 

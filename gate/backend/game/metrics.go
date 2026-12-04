@@ -1,4 +1,4 @@
-package backend
+package game
 
 import "github.com/zhenhuasu/mgame/core/metrics"
 

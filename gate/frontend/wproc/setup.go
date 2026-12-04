@@ -12,7 +12,8 @@ func init() {
 	proc.RegisterProcessor("gate.ws", func(bundle proc.ProcessorBundle, userCallback cellnet.EventCallback) {
 		bundle.SetTransmitter(new(WSTransmitter))
 		bundle.SetHooker(new(MsgHooker))
-		// 必须入会话队列，保持与 net 单队列串行分发一致
+		// 保留 queued callback：peer queue 为 nil 时它走 SessionQueuedCall，
+		// 直接在连接 recvLoop 执行，仍保证单连接消息串行。
 		bundle.SetCallback(proc.NewQueuedEventCallback(userCallback))
 	})
 }

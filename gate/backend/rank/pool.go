@@ -1,4 +1,5 @@
-package rankclient
+// Package rank gate→rank 通信侧：连接池、实例发现、内网 HMAC 握手与排行榜 RPC。
+package rank
 
 import (
 	"context"
@@ -17,7 +18,7 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var log = logx.New("gate.rankclient")
+var log = logx.New("gate.backend.rank")
 
 var backendMetrics = metrics.Backends()
 

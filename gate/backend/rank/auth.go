@@ -1,4 +1,4 @@
-package rankclient
+package rank
 
 import (
 	"crypto/rand"

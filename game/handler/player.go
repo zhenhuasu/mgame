@@ -35,14 +35,14 @@ func (h *Handler) onPlayerLogin(ev cellnet.Event) {
 	if err != nil {
 		gameLogins.WithLabelValues("failed").Inc()
 		log.Errorf("login user account=%s uid=%d: %v", msg.Account, msg.Uid, err)
-		ses.Send(&pb.PlayerLoginAck{Uid: msg.Uid, Code: 1, Reason: err.Error()})
+		ses.Send(&pb.PlayerLoginAck{Uid: msg.Uid, Code: 1, Reason: err.Error(), LoginId: msg.LoginId})
 		return
 	}
 
 	gameLogins.WithLabelValues("ok").Inc()
 	log.Infof("login ok uid=%d account=%s ip=%s version=%s roles=%d",
 		msg.Uid, u.Account, u.IP, u.Version, len(roles))
-	ses.Send(&pb.PlayerLoginAck{Uid: msg.Uid, Code: 0, Roles: toRoleInfo(roles)})
+	ses.Send(&pb.PlayerLoginAck{Uid: msg.Uid, Code: 0, Roles: toRoleInfo(roles), LoginId: msg.LoginId})
 }
 
 // onPlayerOnline 玩家上线（断线重连后 gate 补登记，内存缺失时从仓储恢复）

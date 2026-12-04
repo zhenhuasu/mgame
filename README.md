@@ -23,9 +23,10 @@ mgame/
 ├── gate/                # 网关服务：ws/wss 接入客户端，tcp 连 game/rank
 │   ├── main.go          # 入口：配置 + net.Init
 │   ├── app.go           # 装配：前端/后端/rank/登录态接线 + 自注册 + 事件循环
-│   ├── frontend/        # 与客户端通信：ws 装配、客户端 handler、token 鉴权、RankListReq
-│   ├── backend/         # 与 game 通信：连接池、实例发现（core/discover）、内网 HMAC 握手
-│   ├── rankclient/      # gate→rank 连接池、握手、RankListReq RPC
+│   ├── frontend/        # 与客户端通信：ws 装配（连接内串行，不挂全局队列）、客户端 handler、token 鉴权、RankListReq
+│   ├── backend/         # 后端连接总目录
+│   │   ├── game/        # gate→game：连接池、实例发现（core/discover）、内网 HMAC 握手、登录回包
+│   │   └── rank/        # gate→rank：连接池、握手、RankListReq RPC
 │   └── session/         # 共享登录态（顶号 / 过期 / 广播）
 ├── game/                # 游戏服务：用户/角色、在线管理、业务
 │   ├── main.go          # 入口：配置 + net.Init + Mongo/Redis/仓储/管理器装配
@@ -261,9 +262,9 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 
 ## 登录、角色与进入游戏
 
-1. 客户端发 `LoginReq{account,uid,token,version}` → gate `VerifyToken` 校验 → `session.Manager` 登录（顶号踢旧连接）→ RoundRobin 分配 game → 发 `PlayerLogin{uid,account,ip,version}`（ip 为 gate 采集的客户端出口地址）。
+1. 客户端发 `LoginReq{account,uid,token,version}` → gate `VerifyToken` 校验 → 按 uid 加锁后 `session.Manager` 登录（顶号踢旧连接）→ RoundRobin 分配 game → 生成 `login_id` 并发 `PlayerLogin{uid,account,ip,version,login_id}`（ip 为 gate 采集的客户端出口地址）。gate 的 ws 连接各自在 recvLoop 串行处理，不占用 game/rank 共用队列。
 2. game `UserManager.Login`：Mongo `users` 幂等 upsert（刷新 uid/ip/version）→ 账号有角色时按 `roles.account` 加载角色基本信息 → 登记在线表；缓存装饰器随后失效该账号缓存。
-3. game 回 `PlayerLoginAck{code,roles}` → gate `onPlayerLoginAck` 回投 `LoginAck{code,reason,uid,roles}`；失败则回滚路由与登录态。**新账号此时 roles 为空，登录不创建角色**。
+3. game 回 `PlayerLoginAck{code,roles,login_id}` → gate `onPlayerLoginAck` 按 `login_id` 取 pending、校验 uid/session 仍是当前登录后回投 `LoginAck{code,reason,uid,roles}`；旧/迟到回包丢弃，失败则回滚路由与登录态，5s 未回包回 `login timeout`。**新账号此时 roles 为空，登录不创建角色**。
 4. 无 game 可用时 gate 直接回 `LoginAck{code:1, reason:"no game available"}`（快速失败，不等待）。
 5. 客户端随后走进入流程：
    - `CreateRoleReq{name}` → `RoleIDGen` 从 Redis `mgame:role:id` **INCR** 取全局 ID（单命令原子，**无需分布式锁**，失败只留空洞）→ 插 `roles` 集合（**角色名全局唯一**，重名被唯一索引拦截，回 `code=1 reason=role name already exists`）→ `CreateRoleAck{role}`；

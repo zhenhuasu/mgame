@@ -41,6 +41,7 @@ message PlayerLogin {
   string account = 2; // 唯一键
   string ip = 3;      // 客户端出口 IP（gate 采集）
   string version = 4; // 客户端版本号
+  int64 login_id = 5; // gate 生成，用于关联本次登录
 }
 
 // 登录结果（game → gate），code=0 时 roles 为该账号角色列表
@@ -49,6 +50,7 @@ message PlayerLoginAck {
   int32 code = 2; // 0=成功
   string reason = 3;
   repeated RoleInfo roles = 4;
+  int64 login_id = 5; // 原样回传 gate 的 PlayerLogin.login_id
 }
 
 // 通用服务间上行信封（gate→game、game→guild；后续服务间通用）。

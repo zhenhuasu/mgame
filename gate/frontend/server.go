@@ -1,5 +1,6 @@
 // Package frontend 与客户端通信侧：ws 装配（gorillaws.Acceptor / wss 证书），
-// 队列用 net.Queue()、分发用 net.Bind(p,"gate.ws")，自注册与事件循环由 gate 入口负责。
+// ws 连接不挂共享 EventQueue（每个连接在自己的 recvLoop 串行处理），
+// 分发仍用 net.Bind(p,"gate.ws")，自注册与事件循环由 gate 入口负责。
 package frontend
 
 import (
@@ -23,8 +24,9 @@ func (s *Server) Start() error {
 	// 注册 ws 侧处理函数（含 SessionClosed 分流，须在起循环前）
 	s.registerHandlers()
 
-	// 地址需含 scheme/path；cellnet 按 path 注册 HTTP 升级路由
-	p := peer.NewGenericPeer("gorillaws.Acceptor", "gate", s.cfg.Addr(), net.Queue())
+	// 地址需含 scheme/path；cellnet 按 path 注册 HTTP 升级路由。
+	// queue 传 nil：ws 事件在连接自身 recvLoop 串行处理，不再争抢共享 EventQueue。
+	p := peer.NewGenericPeer("gorillaws.Acceptor", "gate", s.cfg.Addr(), nil)
 
 	// wss: 提供证书后底层走 ServeTLS
 	if s.cfg.Protocol == "wss" {

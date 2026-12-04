@@ -14,17 +14,19 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-// GameRouter 前端所需的后端路由能力（由 backend.Pool 实现）。
-// frontend 只依赖此接口，不 import backend，避免循环依赖。
+const loginTimeout = 5 * time.Second
+
+// GameRouter 前端所需的后端路由能力（由 backend/game.Pool 实现）。
+// frontend 只依赖此接口，不 import backend/game，避免循环依赖。
 type GameRouter interface {
 	// Assign 轮询分配 game 实例，返回 (新地址, 旧地址, 是否成功)
 	Assign(uid int64, account string) (string, string, bool)
 	// Unassign 移除路由，返回原地址
 	Unassign(uid int64) (string, bool)
-	// RouteOf 查询 uid 当前路由的 game 地址
-	RouteOf(uid int64) (string, bool)
 	// SendTo 向指定 game 地址发消息
 	SendTo(addr string, msg interface{}) bool
+	// SendToUID 向 uid 当前路由的 game 发消息（查路由与发送原子化）
+	SendToUID(uid int64, msg interface{}) bool
 }
 
 type RankQuerier interface {
@@ -73,14 +75,23 @@ func (s *Server) onClosed(ev cellnet.Event) {
 		return
 	}
 	msg := ev.Message().(*cellnet.SessionClosed)
+	sid := ev.Session().ID()
 
-	if uid, ok := s.mgr.UIDBySession(ev.Session().ID()); ok {
-		if addr, ok := s.games.Unassign(uid); ok {
-			s.games.SendTo(addr, &pb.PlayerOffline{Uid: uid, Reason: 1})
+	if uid, ok := s.mgr.UIDBySession(sid); ok {
+		unlock := s.mgr.LockUID(uid)
+		defer unlock()
+
+		// 顶号后旧会话的 SessionClosed 可能晚到，重新确认仍是该 uid 的当前会话。
+		if cur, still := s.mgr.UIDBySession(sid); still && cur == uid {
+			if addr, ok := s.games.Unassign(uid); ok {
+				s.games.SendTo(addr, &pb.PlayerOffline{Uid: uid, Reason: 1})
+			}
+			s.mgr.RemoveBySession(sid)
 		}
+	} else {
+		s.mgr.CancelLoginAttemptsBySession(sid)
 	}
-	s.mgr.RemoveBySession(ev.Session().ID())
-	log.Infof("session closed id=%d reason=%v", ev.Session().ID(), msg.Reason)
+	log.Infof("session closed id=%d reason=%v", sid, msg.Reason)
 }
 
 // onPing 心跳回包
@@ -153,6 +164,10 @@ func (s *Server) handleLogin(ev cellnet.Event, req *pb.LoginReq) {
 		return
 	}
 
+	// 同一 uid 的登录/退出/断线/回包串行化，避免顶号与旧回包交错。
+	unlock := s.mgr.LockUID(uid)
+	defer unlock()
+
 	old := s.mgr.Login(ses, &session.LoginInfo{
 		Account: account,
 		UID:     uid,
@@ -178,25 +193,58 @@ func (s *Server) handleLogin(ev cellnet.Event, req *pb.LoginReq) {
 		s.games.SendTo(prev, &pb.PlayerOffline{Uid: uid, Reason: 2})
 	}
 
+	sid := ses.ID()
+	loginID := s.mgr.NewLoginAttempt(uid, sid)
+
 	// 登录握手：由 game 加载用户并回 PlayerLoginAck，成功后经 backend 回 LoginAck（含角色）
-	// TODO 若 game 一直不回包，客户端会等待；后续补登录超时
 	if !s.games.SendTo(addr, &pb.PlayerLogin{
 		Uid:     uid,
 		Account: account,
 		Ip:      clientIP(ses),
 		Version: req.Version,
+		LoginId: loginID,
 	}) {
 		gateLogins.WithLabelValues("game_unavailable").Inc()
 		log.Warnf("send PlayerLogin failed uid=%d addr=%s", uid, addr)
+		s.mgr.CancelLoginAttemptsByUID(uid)
 		s.games.Unassign(uid)
-		s.mgr.RemoveBySession(ses.ID())
+		s.mgr.RemoveBySession(sid)
 		ses.Send(&pb.LoginAck{Code: 1, Reason: "game unavailable"})
 		return
 	}
+	time.AfterFunc(loginTimeout, func() {
+		s.failLoginTimeout(uid, sid, loginID)
+	})
 
 	gateLogins.WithLabelValues("accepted").Inc()
 	log.Infof("login accepted session=%d account=%s uid=%d addr=%s version=%q online=%d",
-		ses.ID(), account, uid, addr, req.Version, s.mgr.OnlineCount())
+		sid, account, uid, addr, req.Version, s.mgr.OnlineCount())
+}
+
+// failLoginTimeout game 未在时限内回包时回滚登录态，避免会话永久等待。
+func (s *Server) failLoginTimeout(uid, sid, loginID int64) {
+	unlock := s.mgr.LockUID(uid)
+	defer unlock()
+
+	p, ok := s.mgr.TakeLoginAttempt(loginID)
+	if !ok || p.UID != uid || p.SessionID != sid {
+		return
+	}
+	if cur, ok := s.mgr.SessionIDByUID(uid); !ok || cur != sid {
+		return
+	}
+	ses := s.mgr.SessionByUID(uid)
+	if ses == nil || ses.ID() != sid {
+		return
+	}
+
+	if addr, ok := s.games.Unassign(uid); ok {
+		s.games.SendTo(addr, &pb.PlayerOffline{Uid: uid, Reason: 1})
+	}
+	s.mgr.RemoveBySession(sid)
+	gateLogins.WithLabelValues("timeout").Inc()
+	log.Warnf("login timeout session=%d uid=%d", sid, uid)
+	ses.Send(&pb.LoginAck{Code: 1, Reason: "login timeout"})
 }
 
 // clientIP 从会话底层连接取客户端出口 IP（取不到返回空）
@@ -215,26 +263,54 @@ func clientIP(ses cellnet.Session) string {
 // requireLogin 校验会话已登录且未过期；过期则踢下线。通过时刷新活跃时间。
 func (s *Server) requireLogin(ev cellnet.Event) (int64, bool) {
 	ses := ev.Session()
-	uid, ok := s.mgr.UIDBySession(ses.ID())
+	sid := ses.ID()
+	uid, ok := s.mgr.UIDBySession(sid)
 	if !ok {
 		return 0, false
 	}
-	if s.mgr.Expired(ses.ID()) {
-		log.Infof("session expired id=%d uid=%d", ses.ID(), uid)
+	if s.mgr.Expired(sid) {
+		unlock := s.mgr.LockUID(uid)
+		defer unlock()
+
+		// 加锁后重新确认，避免误踢刚完成顶号的新会话。
+		cur, ok := s.mgr.UIDBySession(sid)
+		if !ok || cur != uid {
+			return 0, false
+		}
+		if !s.mgr.Expired(sid) {
+			s.mgr.Touch(sid)
+			return uid, true
+		}
+
+		log.Infof("session expired id=%d uid=%d", sid, uid)
 		if addr, ok := s.games.Unassign(uid); ok {
 			s.games.SendTo(addr, &pb.PlayerOffline{Uid: uid, Reason: 1})
 		}
-		s.mgr.RemoveBySession(ses.ID())
+		s.mgr.RemoveBySession(sid)
 		ses.Send(&pb.KickNtf{Reason: "session expired"})
 		ses.Close()
 		return 0, false
 	}
-	s.mgr.Touch(ses.ID())
+	s.mgr.Touch(sid)
 	return uid, true
 }
 
 func (s *Server) handleLogout(ev cellnet.Event) {
 	ses := ev.Session()
+	sid := ses.ID()
+
+	uid, ok := s.mgr.UIDBySession(sid)
+	if !ok {
+		ses.Send(&pb.LogoutAck{Code: 1, Reason: "not logged in"})
+		return
+	}
+	unlock := s.mgr.LockUID(uid)
+	defer unlock()
+
+	if cur, ok := s.mgr.UIDBySession(sid); !ok || cur != uid {
+		ses.Send(&pb.LogoutAck{Code: 1, Reason: "not logged in"})
+		return
+	}
 
 	info := s.mgr.Logout(ses)
 	if info == nil {
@@ -246,7 +322,7 @@ func (s *Server) handleLogout(ev cellnet.Event) {
 		s.games.SendTo(addr, &pb.PlayerOffline{Uid: info.UID, Reason: 0})
 	}
 
-	log.Infof("logout session=%d uid=%d online=%d", ses.ID(), info.UID, s.mgr.OnlineCount())
+	log.Infof("logout session=%d uid=%d online=%d", sid, info.UID, s.mgr.OnlineCount())
 	ses.Send(&pb.LogoutAck{Code: 0})
 }
 
@@ -264,21 +340,15 @@ func (s *Server) forwardC2S(ev cellnet.Event) {
 		log.Debugf("drop unlogged/expired msg %T session=%d", msg, ses.ID())
 		return
 	}
-	addr, ok := s.games.RouteOf(uid)
-	if !ok {
-		gateForwards.WithLabelValues("no_route").Inc()
-		log.Warnf("no game route uid=%d msg=%T", uid, msg)
-		return
-	}
 	fwd, err := EncodeTransmit(uid, msg)
 	if err != nil {
 		gateForwards.WithLabelValues("encode_error").Inc()
 		log.Errorf("encode forward uid=%d msg=%T: %v", uid, msg, err)
 		return
 	}
-	if !s.games.SendTo(addr, fwd) {
+	if !s.games.SendToUID(uid, fwd) {
 		gateForwards.WithLabelValues("unavailable").Inc()
-		log.Warnf("game unavailable addr=%s uid=%d msg=%T", addr, uid, msg)
+		log.Warnf("game unavailable uid=%d msg=%T", uid, msg)
 		return
 	}
 	gateForwards.WithLabelValues("ok").Inc()
