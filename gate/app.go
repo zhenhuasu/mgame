@@ -57,8 +57,12 @@ func run(ctx context.Context, cfg *config.Gate) error {
 		Service:  registry.ServiceGate,
 		ServerID: cfg.ServerID,
 		ID:       cfg.GateID,
-		Addr:     cfg.Advertise,
-		Meta:     map[string]string{"protocol": cfg.Protocol},
+		Addr:     cfg.PublicURL(),
+		Meta: map[string]string{
+			"protocol":    cfg.Protocol,
+			"path":        cfg.Path,
+			"server_name": cfg.ServerName,
+		},
 	})
 	if err != nil {
 		gateLog.Warnf("register gate self failed: %v", err)

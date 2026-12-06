@@ -1,0 +1,66 @@
+# 中心服配置
+listen: "127.0.0.1:8808"
+mode: release # debug | release
+logLevel: debug # debug | info | warn | error
+
+log:
+  format: json # json（Loki/Promtail 友好）| console
+  file:
+    enabled: true
+    path: logs/center.log
+    maxSizeMB: 100
+    maxBackups: 10
+    maxAgeDays: 7
+    compress: true
+  loki:
+    enabled: false
+    url: ""
+    batchSize: 200
+    flushIntervalMs: 1000
+    timeoutMs: 3000
+    maxRetries: 3
+    labels: {}
+metrics:
+  enabled: true
+  listen: "0.0.0.0:9109"
+  path: "/metrics"
+
+serverId: "1"
+centerId: "" # 空 = center-<pid>
+advertise: "http://127.0.0.1:8808"
+registry:
+  endpoints: ["127.0.0.1:2379"] # center 强依赖 etcd 发现 gate
+  prefix: ""
+  ttl: 10
+
+mongo:
+  uri: "mongodb://127.0.0.1:27017"
+  database: "mgame"
+
+redis:
+  addr: "127.0.0.1:6379"
+  password: ""
+  db: 0
+
+cache:
+  prefix: "mgame:center:"
+  ttlSeconds: 60
+
+client:
+  defaultPlatform: "android"
+  defaultChannel: "default"
+
+admin:
+  jwtSecret: "dev-center-admin-secret" # 生产必须替换
+  tokenTTLSeconds: 7200
+  bootstrapUsername: "admin"
+  bootstrapPassword: "admin123" # 仅首次建号使用，生产必须修改或留空
+
+http:
+  readTimeoutSeconds: 10
+  writeTimeoutSeconds: 10
+  idleTimeoutSeconds: 60
+  maxBodyBytes: 1048576
+
+cors:
+  allowedOrigins: ["*"]

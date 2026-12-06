@@ -2,7 +2,9 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
+	"strings"
 )
 
 // Gate 网关服务配置（config/gate.yaml）
@@ -23,6 +25,8 @@ type Gate struct {
 	Metrics  Metrics `yaml:"metrics"`
 	// 服务器组 ID（必填；只能连接同 serverId 的服务）
 	ServerID string `yaml:"serverId"`
+	// 客户端展示的服务器名（空 = 回退 serverId；注册到 etcd 供 center 聚合）
+	ServerName string `yaml:"serverName"`
 	// gate 实例标识（注册到 game；空 = 进程启动时生成随机值）
 	GateID string `yaml:"gateId"`
 	// game 服务地址列表（后续可由 etcd 发现替换）
@@ -101,6 +105,10 @@ func (g *Gate) validate() error {
 	if g.ServerID == "" {
 		return errf("serverId required")
 	}
+	g.ServerName = strings.TrimSpace(g.ServerName)
+	if g.ServerName == "" {
+		g.ServerName = g.ServerID
+	}
 	if g.GateID == "" {
 		g.GateID = fmt.Sprintf("gate-%d", os.Getpid())
 	}
@@ -133,4 +141,28 @@ func (g *Gate) Addr() string {
 		scheme = "wss"
 	}
 	return scheme + "://" + g.Listen + g.Path
+}
+
+// PublicURL 返回注册到 etcd 的客户端可连接地址。
+// advertise 支持 host:port、host:port/path 或完整 ws/wss URL；空则回退 listen。
+func (g *Gate) PublicURL() string {
+	scheme := "ws"
+	if g.Protocol == "wss" {
+		scheme = "wss"
+	}
+	raw := strings.TrimSpace(g.Advertise)
+	if raw == "" {
+		raw = g.Listen
+	}
+	if !strings.Contains(raw, "://") {
+		raw = scheme + "://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return strings.TrimRight(raw, "/") + g.Path
+	}
+	if u.Path == "" || u.Path == "/" {
+		u.Path = g.Path
+	}
+	return u.String()
 }

@@ -20,6 +20,7 @@ const (
 	ServiceChat     = "chat"
 	ServiceMail     = "mail"
 	ServiceActivity = "activity"
+	ServiceCenter   = "center"
 )
 
 // Instance 注册的服务实例

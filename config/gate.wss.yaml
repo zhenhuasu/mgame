@@ -30,8 +30,9 @@ metrics:
   path: "/metrics"
 
 serverId: "1"
+serverName: "1区"
 gateId: ""
-advertise: ""
+advertise: "wss://127.0.0.1:8802/ws"
 registry:
   endpoints: []
   prefix: ""

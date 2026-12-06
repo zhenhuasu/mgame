@@ -46,3 +46,8 @@ scrape_configs:
           service: activity
           server_id: "1"
           instance_id: activity-1
+      - targets: ["host.docker.internal:9109"]
+        labels:
+          service: center
+          server_id: "1"
+          instance_id: center-1

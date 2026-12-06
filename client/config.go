@@ -1,0 +1,113 @@
+package main
+
+import (
+	"flag"
+	"time"
+)
+
+type cliOptions struct {
+	addr        string
+	account     string
+	uid         int64
+	token       string
+	jwtSecret   string
+	version     string
+	broadcast   bool
+	uids        string
+	content     string
+	logout      bool
+	hello       bool
+	roleID      int64
+	flow        string
+	roleName    string
+	wait        time.Duration
+	guildOp     string
+	guildName   string
+	guildID     int64
+	targetRole  int64
+	targetName  string
+	notice      string
+	joinMode    string
+	position    string
+	accept      bool
+	rankOp      string
+	rankBoard   string
+	rankOffset  int
+	rankLimit   int
+	taskOp      string
+	taskID      string
+	itemOp      string
+	itemID      int64
+	itemCount   int64
+	chatOp      string
+	chatContent string
+	chatTo      int64
+	chatChannel string
+	chatAfter   int64
+	chatLimit   int
+	chatSeq     int64
+	mailOp      string
+	mailID      int64
+	mailOffset  int
+	mailLimit   int
+	mailUnread  bool
+	activityOp  string
+	activityID  string
+	logLevel    string
+	logFormat   string
+}
+
+func parseFlags() *cliOptions {
+	o := &cliOptions{}
+	flag.StringVar(&o.addr, "addr", "ws://127.0.0.1:8801/ws", "ws:// 或 wss:// 地址")
+	flag.StringVar(&o.account, "account", "", "账号（空=仅 Ping 测试）")
+	flag.Int64Var(&o.uid, "uid", 0, "uid（>0 触发登录流程）")
+	flag.StringVar(&o.token, "token", "", "token")
+	flag.StringVar(&o.jwtSecret, "jwt-secret", "", "非空则本地签发 HS256 token（覆盖 -token）")
+	flag.StringVar(&o.version, "version", "1.0.0", "客户端版本号（随登录上报）")
+	flag.BoolVar(&o.broadcast, "broadcast", false, "登录后触发一次广播")
+	flag.StringVar(&o.uids, "uids", "", "广播 uid 列表，逗号分隔；空=全局")
+	flag.StringVar(&o.content, "content", "hello", "广播内容")
+	flag.BoolVar(&o.logout, "logout", false, "广播后发送退出")
+	flag.BoolVar(&o.hello, "hello", false, "登录后发送 HelloReq（经 gate→game 全链路）")
+	flag.Int64Var(&o.roleID, "role", 0, "进入游戏的角色 id（0=按 -flow 自动处理；-flow enter 时 0 原样交服务端默认处理）")
+	flag.StringVar(&o.flow, "flow", "", "进入流程：create=先建角色；enter=按 -role 直接进入；空=有角色进入/无角色先建")
+	flag.StringVar(&o.roleName, "role-name", "", "CreateRole 角色名（空=账号名）")
+	flag.DurationVar(&o.wait, "wait", 2*time.Second, "登录/广播后等待通知的时长")
+	flag.StringVar(&o.guildOp, "guild", "", "公会操作: create|join|leave|kick|transfer|notice|disband|info|list|invite|invites|respond|set-join-mode|set-position")
+	flag.StringVar(&o.guildName, "guild-name", "", "创建公会名")
+	flag.Int64Var(&o.guildID, "guild-id", 0, "公会 id（join/info/respond/set-* 用；info 0=自己所在公会）")
+	flag.Int64Var(&o.targetRole, "target-role", 0, "目标角色 id（kick/transfer/invite/set-position）")
+	flag.StringVar(&o.targetName, "target-name", "", "目标角色名（invite 且 -target-role=0 时按名解析）")
+	flag.StringVar(&o.notice, "notice", "", "公告内容（notice）")
+	flag.StringVar(&o.joinMode, "join-mode", "", "加入方式: open|invite_only")
+	flag.StringVar(&o.position, "position", "", "职位: vice|member")
+	flag.BoolVar(&o.accept, "accept", false, "响应邀请：true=接受，false=拒绝")
+	flag.StringVar(&o.rankOp, "rank", "", "排行榜操作: list")
+	flag.StringVar(&o.rankBoard, "rank-board", "power", "榜单: power|level")
+	flag.IntVar(&o.rankOffset, "rank-offset", 0, "榜单偏移")
+	flag.IntVar(&o.rankLimit, "rank-limit", 20, "榜单条数")
+	flag.StringVar(&o.taskOp, "task", "", "任务操作: list|claim")
+	flag.StringVar(&o.taskID, "task-id", "", "任务 id（claim 用）")
+	flag.StringVar(&o.itemOp, "item", "", "道具操作: list|use")
+	flag.Int64Var(&o.itemID, "item-id", 0, "道具 id（use 用）")
+	flag.Int64Var(&o.itemCount, "item-count", 1, "使用数量（use 用）")
+	flag.StringVar(&o.chatOp, "chat", "", "聊天操作: world|guild|private|history|read")
+	flag.StringVar(&o.chatContent, "chat-content", "hello", "聊天内容")
+	flag.Int64Var(&o.chatTo, "chat-to", 0, "私聊/历史/已读的对端角色 id")
+	flag.StringVar(&o.chatChannel, "chat-channel", "world", "历史/已读频道: world|guild|private")
+	flag.Int64Var(&o.chatAfter, "chat-after", 0, "历史起点 seq，>0 取之后；0=最近")
+	flag.IntVar(&o.chatLimit, "chat-limit", 20, "历史条数")
+	flag.Int64Var(&o.chatSeq, "chat-seq", 0, "已读推进到的 seq")
+	flag.StringVar(&o.mailOp, "mail", "", "邮件操作: list|detail|read|claim")
+	flag.Int64Var(&o.mailID, "mail-id", 0, "邮件 id（detail/read/claim 用）")
+	flag.IntVar(&o.mailOffset, "mail-offset", 0, "邮件列表偏移")
+	flag.IntVar(&o.mailLimit, "mail-limit", 20, "邮件列表条数")
+	flag.BoolVar(&o.mailUnread, "mail-unread", false, "邮件列表只看未读")
+	flag.StringVar(&o.activityOp, "activity", "", "活动操作: list|claim")
+	flag.StringVar(&o.activityID, "activity-id", "", "活动 id（claim 用）")
+	flag.StringVar(&o.logLevel, "log-level", "debug", "日志级别: debug|info|warn|error")
+	flag.StringVar(&o.logFormat, "log-format", "console", "日志格式: json|console")
+	flag.Parse()
+	return o
+}

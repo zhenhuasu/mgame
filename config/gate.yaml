@@ -30,6 +30,7 @@ metrics:
   path: "/metrics"
 
 serverId: "1"
+serverName: "1区" # 客户端展示名；空 = 回退 serverId
 gateId: ""       # 空 = 自动 gate-<pid>
 gameServers:     # game 实例地址（后续可由 etcd 发现替换）
   - "127.0.0.1:8901"
@@ -48,8 +49,8 @@ gateSecret: "dev-gate-secret"
 rankServers: ["127.0.0.1:8904"]
 rankSecret: "dev-rank-secret"
 
-# 对外可达地址（注册到 etcd 用，空 = 回退 listen）
-advertise: ""
+# 对外可达地址（注册到 etcd 用；etcd 场景必须配置客户端可达 host，不能是 0.0.0.0）
+advertise: "ws://127.0.0.1:8801/ws"
 # 服务注册与发现（etcd）；endpoints 空 = 不启用（game 连接回退 gameServers）
 registry:
   endpoints: [] # 如 ["127.0.0.1:2379"]

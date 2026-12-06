@@ -1,9 +1,9 @@
 # mgame
 
-Go 分布式游戏服务器骨架：**gate（网关）+ game（游戏服）+ guild（公会服）+ rank（排行榜服）+ chat（聊天服）+ mail（邮件服）+ activity（活动服）七服务**，支持 etcd 服务注册发现、JWT 客户端鉴权、gate↔game / game↔guild / gate·game↔rank / game↔chat·mail·activity HMAC 内网握手。
+Go 分布式游戏服务器骨架：**gate（网关）+ game（游戏服）+ guild（公会服）+ rank（排行榜服）+ chat（聊天服）+ mail（邮件服）+ activity（活动服）+ center（中心服）八服务**，支持 etcd 服务注册发现、JWT 客户端鉴权、gate↔game / game↔guild / gate·game↔rank / game↔chat·mail·activity HMAC 内网握手；center 提供 Gin HTTP 后台配置与客户端版本/热更/服务器列表接口。
 
 - 模块路径：`github.com/zhenhuasu/mgame`
-- 单 Go 模块，`go build ./...` 即可运行；**用户/角色持久化在 MongoDB（users/roles 两集合），公会持久化在同一库的 guilds/guild_members/guild_invites 三集合，聊天消息/已读在 chat_messages/chat_reads，邮件在 mailboxes/mail_jobs；排行榜用 Redis ZSET（不落 Mongo）；Redis 另做读缓存与全局 roleId/guildId/chatSeq/mailId 自增**，game/guild/chat/mail 依赖 Mongo+Redis，rank 只依赖 Redis，activity 无 Mongo/Redis
+- 单 Go 模块，`go build ./...` 即可运行；**用户/角色持久化在 MongoDB（users/roles 两集合），公会持久化在同一库的 guilds/guild_members/guild_invites 三集合，聊天消息/已读在 chat_messages/chat_reads，邮件在 mailboxes/mail_jobs；排行榜用 Redis ZSET（不落 Mongo）；center 配置在 center_admins/center_client_versions/center_hot_updates/center_activities/center_gifts（服务器列表来自 etcd 发现的 gate，不落库），公开配置缓存与登录失败计数用 Redis；Redis 另做读缓存与全局 roleId/guildId/chatSeq/mailId 自增**，game/guild/chat/mail/center 依赖 Mongo+Redis，rank 只依赖 Redis，activity 无 Mongo/Redis
 
 ## 目录结构
 
@@ -78,6 +78,17 @@ mgame/
 │   ├── service/         # Manager（状态推导/开始结束调度/替换校验）
 │   ├── model/           # Definition / Reward / ActivityState / View
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
+├── center/              # 中心服：独立 Gin HTTP，无 cellnet；Mongo 配置 + Redis 公开缓存 + etcd 发现 gate
+│   ├── main.go          # 入口：配置 + logx/metrics + signal.NotifyContext
+│   ├── app.go           # Mongo/Redis/Registry/GateDirectory/Repo/Manager/Auth/Handler/Router/Network 装配 + 自注册
+│   ├── discovery/       # 订阅 gate 注册，按 serverId 分组 + 客户端 IP 一致性哈希选 gate
+│   ├── handler/         # 管理端登录/CRUD、客户端版本/热更/服务器公开接口
+│   ├── middleware/      # RequestID/Recovery/CORS/BodyLimit/Bearer JWT
+│   ├── router/          # Gin 路由与 healthz/readyz
+│   ├── repo/            # center_* 五集合 + Redis 版本化缓存（按功能分文件）
+│   ├── service/         # Auth（bcrypt/JWT/登录限流）+ 配置校验/CRUD + 服务器视图 + semver
+│   ├── model/           # Admin / ClientVersion / HotUpdate / ActivityConfig / GiftPack
+│   └── network/         # HTTP server（优雅关闭）
 ├── data/                # Excel 数据源 + 生成的 protobuf 二进制
 │   ├── excel/           # items.xlsx / tasks.xlsx / activities.xlsx
 │   ├── proto/           # 数据表 schema（独立于 proto/，不进 msgid）
@@ -93,7 +104,7 @@ mgame/
 
 ## 快速开始
 
-需要 Go 1.26+、本机 MongoDB（27017）与 Redis（6379）；game/guild/chat/mail 依赖两者，rank 只依赖 Redis，activity 不依赖 Mongo/Redis；缺失时对应服务启动失败。
+需要 Go 1.26+、本机 MongoDB（27017）与 Redis（6379）；game/guild/chat/mail/center 依赖两者，rank 只依赖 Redis，activity 不依赖 Mongo/Redis；缺失时对应服务启动失败。
 
 ```bash
 go build ./...
@@ -116,6 +127,12 @@ go run ./mail -config config/mail.yaml
 
 # 1.3 起活动服（默认 127.0.0.1:8907；可选，无 Mongo/Redis；SIGHUP 热重载）
 go run ./activity -config config/activity.yaml
+
+# 1.4 起中心服（默认 127.0.0.1:8808，metrics 9109；需 Mongo + Redis + etcd，registry.endpoints 必填）
+go run ./center -config config/center.yaml
+curl -s http://127.0.0.1:8808/healthz
+curl -s -X POST http://127.0.0.1:8808/api/v1/admin/login -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}'
+curl -s 'http://127.0.0.1:8808/api/v1/client/bootstrap?platform=android&channel=default&version=1.0.0'
 
 # 2. 起游戏服（默认 127.0.0.1:8901；需本机 MongoDB + Redis）
 go run ./game -config config/game.yaml
@@ -177,7 +194,7 @@ mongosh mgame --quiet --eval 'db.mail_jobs.find().toArray()'           # 全服�
 redis-cli get mgame:mail:seq                                           # 全局邮件 ID
 ```
 
-> 构建二进制请输出到 `bin/`（`go build -o bin/ ./gate ./game ./guild ./rank ./chat ./mail ./activity`），`/bin/` 已被 gitignore。
+> 构建二进制请输出到 `bin/`（`go build -o bin/ ./gate ./game ./guild ./rank ./chat ./mail ./activity ./center`），`/bin/` 已被 gitignore。
 
 ## 配置
 
@@ -186,11 +203,12 @@ redis-cli get mgame:mail:seq                                           # 全局�
 | 字段 | 说明 |
 |---|---|
 | `serverId` | **所有服务必填**；注册到 etcd 并参与发现/内网握手过滤，只允许同服通信 |
+| `serverName` | gate 注册的服务器展示名（客户端服务器列表），空 = 回退 `serverId` |
 | `logLevel` | 全局日志级别：`debug` / `info` / `warn` / `error` |
 | `log.format` | `json`（默认，适合 Loki/Promtail）或 `console` |
 | `log.file.*` | 可选本地文件轮转；`enabled=false` 时仅 stdout，适合容器 |
 | `log.loki.*` | 可选 Loki HTTP 直推；`enabled=true` 且配置 `url` 后批量推送 |
-| `metrics.enabled` / `metrics.listen` | 是否暴露 Prometheus 指标端点及监听地址（默认各服务 `9101`-`9108`） |
+| `metrics.enabled` / `metrics.listen` | 是否暴露 Prometheus 指标端点及监听地址（默认各服务 `9101`-`9109`） |
 | `metrics.path` | 指标路径，默认 `/metrics` |
 | `listen` / `path` / `protocol` | 监听地址与协议（`ws` / `wss`） |
 | `index` | game 实例序号（同 `serverId` 可多实例，活动服仅记录） |
@@ -215,11 +233,14 @@ redis-cli get mgame:mail:seq                                           # 全局�
 | `activitySecret` | game↔activity 内网 HMAC 共享密钥，空 = 不校验（仅联调） |
 | `data.itemsFile` / `data.tasksFile` | game 道具/任务 protobuf 路径，默认 `data/generated/items.pb`、`tasks.pb`；SIGHUP 成对重载 |
 | `data.activitiesFile` | activity 活动 protobuf 路径，默认 `data/generated/activities.pb`；SIGHUP 重载 |
+| `center.admin.*` | center 管理员 JWT secret/TTL 与首次启动 bootstrap 账号（用户名密码须成对） |
+| `center.cache.*` | center 公开配置 Redis 缓存前缀/TTL，默认 `mgame:center:`/60s |
+| `center.http.*` / `center.cors.*` | center HTTP 超时/请求体限制与允许跨域来源 |
 | `role.expBase` / `role.powerPerLevel` | 升级所需经验基数、每级战力增量，默认 100/100 |
 | `role.maxLevel` | 角色最高等级，默认 100 |
 | `rank.defaultLimit` / `rank.maxLimit` | rank 查询默认/最大条数，默认 20/100 |
 | `advertise` | 注册到 etcd 的对外地址，空 = 回退 `listen` |
-| `registry.endpoints` | etcd 地址，**非空即启用**；空 = 不启用，gate 回退静态 `gameServers` |
+| `registry.endpoints` | etcd 地址，**非空即启用**；空 = 不启用，gate 回退静态 `gameServers`；**center 必填** |
 | `registry.prefix` | etcd 键前缀，空 = `/mgame` |
 | `registry.ttl` | 租约秒数，默认 10s |
 | `mongo.uri` | MongoDB 连接串，**空 = game/guild 启动失败** |
@@ -334,7 +355,7 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 启用 `registry.endpoints` 后：
 
 - 各服务注册的 record 含 `server_id`；game 监听就绪后注册 `/mgame/services/game/<id>`，gate 注册 `/mgame/services/gate/<id>`，guild/rank/chat/mail/activity 分别注册 `guild`/`rank`/`chat`/`mail`/`activity`
-- gate 通过 etcd watch 发现 game；game 发现 guild/rank/chat/mail/activity；gate 也发现 rank；发现结果只保留与本服务 `serverId` 相同的实例；未启用时分别回退静态 `gameServers` / `guildServers` / `rankServers` / `chatServers` / `mailServers` / `activityServers`
+- gate 通过 etcd watch 发现 game；game 发现 guild/rank/chat/mail/activity；gate 也发现 rank；center 发现 gate 并按 `serverId` 聚合成服务器列表；发现结果只保留与本服务 `serverId` 相同的实例；未启用时 gate/game 分别回退静态 `gameServers` / `guildServers` / `rankServers` / `chatServers` / `mailServers` / `activityServers`（center 不支持回退）
 - `SIGINT` / `SIGTERM` 优雅下线：注销自身键后再退出
 
 ```bash
