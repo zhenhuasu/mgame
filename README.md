@@ -85,7 +85,7 @@ mgame/
 │   ├── handler/         # 管理端登录/CRUD、客户端版本/热更/服务器公开接口
 │   ├── middleware/      # RequestID/Recovery/CORS/BodyLimit/Bearer JWT
 │   ├── router/          # Gin 路由与 healthz/readyz
-│   ├── repo/            # center_* 五集合 + Redis 版本化缓存（按功能分文件）
+│   ├── repo/            # 仓储接口 + mongo/ 五集合实现 + cache/ Redis 版本化缓存
 │   ├── service/         # Auth（bcrypt/JWT/登录限流）+ 配置校验/CRUD + 服务器视图 + semver
 │   ├── model/           # Admin / ClientVersion / HotUpdate / ActivityConfig / GiftPack
 │   └── network/         # HTTP server（优雅关闭）

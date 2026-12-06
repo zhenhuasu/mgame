@@ -1,4 +1,4 @@
-// Package repo 中心服仓储：Mongo 为唯一持久层，Redis 做公开配置缓存。
+// Package repo 中心服仓储接口定义；具体实现见 mongo/cache 子包。
 package repo
 
 import (

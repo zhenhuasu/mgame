@@ -1,4 +1,4 @@
-package repo
+package mongo
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	mongodrv "go.mongodb.org/mongo-driver/v2/mongo"
 
+	"github.com/zhenhuasu/mgame/center/repo"
 	coreMongo "github.com/zhenhuasu/mgame/core/mongo"
 )
 
@@ -18,17 +19,19 @@ const (
 	collGifts      = "center_gifts"
 )
 
-// MongoRepo Mongo 实现。
-type MongoRepo struct {
+// Repo Mongo 实现。
+type Repo struct {
 	db *mongodrv.Database
 }
 
-// NewMongo 创建 Mongo 仓储。
-func NewMongo(db *mongodrv.Database) *MongoRepo {
-	return &MongoRepo{db: db}
+var _ repo.Repo = (*Repo)(nil)
+
+// New 创建 Mongo 仓储。
+func New(db *mongodrv.Database) *Repo {
+	return &Repo{db: db}
 }
 
-func (r *MongoRepo) coll(name string) *mongodrv.Collection {
+func (r *Repo) coll(name string) *mongodrv.Collection {
 	return r.db.Collection(name)
 }
 
@@ -39,23 +42,23 @@ func wrapWriteErr(err error) error {
 		return nil
 	}
 	if coreMongo.IsDuplicate(err) {
-		return fmt.Errorf("%w: %v", ErrConflict, err)
+		return fmt.Errorf("%w: %v", repo.ErrConflict, err)
 	}
 	return err
 }
 
-func (r *MongoRepo) replaceByID(ctx context.Context, coll *mongodrv.Collection, id string, doc any) error {
+func (r *Repo) replaceByID(ctx context.Context, coll *mongodrv.Collection, id string, doc any) error {
 	res, err := coll.ReplaceOne(ctx, bson.M{"_id": id}, doc)
 	if err != nil {
 		return wrapWriteErr(fmt.Errorf("mongo %s: replace %s: %w", coll.Name(), id, err))
 	}
 	if res.MatchedCount == 0 {
-		return ErrNotFound
+		return repo.ErrNotFound
 	}
 	return nil
 }
 
-func (r *MongoRepo) deleteByID(ctx context.Context, coll *mongodrv.Collection, id string) (bool, error) {
+func (r *Repo) deleteByID(ctx context.Context, coll *mongodrv.Collection, id string) (bool, error) {
 	n, err := coreMongo.DeleteOne(ctx, coll, bson.M{"_id": id})
 	return n > 0, err
 }

@@ -1,4 +1,4 @@
-package repo
+package mongo
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 )
 
 // EnsureIndexes 创建中心服基础索引。
-func (r *MongoRepo) EnsureIndexes(ctx context.Context) error {
+func (r *Repo) EnsureIndexes(ctx context.Context) error {
 	if err := coreMongo.Ensure(ctx, r.coll(collAdmins),
 		mongodrv.IndexModel{
 			Keys:    bson.D{{Key: "username", Value: 1}},

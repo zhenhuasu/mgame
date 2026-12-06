@@ -10,7 +10,8 @@ import (
 	"github.com/zhenhuasu/mgame/center/discovery"
 	"github.com/zhenhuasu/mgame/center/handler"
 	"github.com/zhenhuasu/mgame/center/network"
-	"github.com/zhenhuasu/mgame/center/repo"
+	repocache "github.com/zhenhuasu/mgame/center/repo/cache"
+	repomongo "github.com/zhenhuasu/mgame/center/repo/mongo"
 	"github.com/zhenhuasu/mgame/center/router"
 	"github.com/zhenhuasu/mgame/center/service"
 	"github.com/zhenhuasu/mgame/config"
@@ -55,11 +56,11 @@ func run(ctx context.Context, cfg *config.Center) error {
 		return fmt.Errorf("init gate discovery: %w", err)
 	}
 
-	inner := repo.NewMongo(mongoClient.Database())
+	inner := repomongo.New(mongoClient.Database())
 	if err := inner.EnsureIndexes(ctx); err != nil {
 		return fmt.Errorf("ensure center indexes: %w", err)
 	}
-	cached := repo.NewCached(inner, kv, cfg.Cache.Prefix, time.Duration(cfg.Cache.TTLSeconds)*time.Second)
+	cached := repocache.New(inner, kv, cfg.Cache.Prefix, time.Duration(cfg.Cache.TTLSeconds)*time.Second)
 
 	configMgr := service.NewManager(cached, cfg.Client, gates)
 	auth := service.NewAuth(cached, cfg.Admin, kv, cfg.Cache.Prefix)
