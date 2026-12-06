@@ -1,9 +1,9 @@
 # mgame
 
-Go 分布式游戏服务器骨架：**gate（网关）+ game（游戏服）+ guild（公会服）+ rank（排行榜服）+ chat（聊天服）+ mail（邮件服）+ activity（活动服）+ center（中心服）八服务**，支持 etcd 服务注册发现、JWT 客户端鉴权、gate↔game / game↔guild / gate·game↔rank / game↔chat·mail·activity HMAC 内网握手；center 提供 Gin HTTP 后台配置与客户端版本/热更/服务器列表接口。
+Go 分布式游戏服务器骨架：**gate（网关）+ game（游戏服）+ guild（公会服）+ rank（排行榜服）+ chat（聊天服）+ mail（邮件服）+ activity（活动服）+ center（中心服）八服务**，支持 etcd 服务注册发现、JWT 客户端鉴权、gate↔game / game↔guild / gate·game↔rank / game↔chat·mail·activity HMAC 内网握手；center 提供 Gin HTTP 后台配置、客户端版本/热更/服务器列表接口，并托管 Web-GM 管理后台（登录、礼包、活动、版本、热更、服务器只读列表、操作日志）。
 
 - 模块路径：`github.com/zhenhuasu/mgame`
-- 单 Go 模块，`go build ./...` 即可运行；**用户/角色持久化在 MongoDB（users/roles 两集合），公会持久化在同一库的 guilds/guild_members/guild_invites 三集合，聊天消息/已读在 chat_messages/chat_reads，邮件在 mailboxes/mail_jobs；排行榜用 Redis ZSET（不落 Mongo）；center 配置在 center_admins/center_client_versions/center_hot_updates/center_activities/center_gifts（服务器列表来自 etcd 发现的 gate，不落库），公开配置缓存与登录失败计数用 Redis；Redis 另做读缓存与全局 roleId/guildId/chatSeq/mailId 自增**，game/guild/chat/mail/center 依赖 Mongo+Redis，rank 只依赖 Redis，activity 无 Mongo/Redis
+- 单 Go 模块，`go build ./...` 即可运行；**用户/角色持久化在 MongoDB（users/roles 两集合），公会持久化在同一库的 guilds/guild_members/guild_invites 三集合，聊天消息/已读在 chat_messages/chat_reads，邮件在 mailboxes/mail_jobs；排行榜用 Redis ZSET（不落 Mongo）；center 配置在 center_admins/center_client_versions/center_hot_updates/center_activities/center_gifts，操作日志在 center_operation_logs（TTL 90 天；服务器列表来自 etcd 发现的 gate，不落库），公开配置缓存与登录失败计数用 Redis；Redis 另做读缓存与全局 roleId/guildId/chatSeq/mailId 自增**，game/guild/chat/mail/center 依赖 Mongo+Redis，rank 只依赖 Redis，activity 无 Mongo/Redis
 
 ## 目录结构
 
@@ -80,15 +80,17 @@ mgame/
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
 ├── center/              # 中心服：独立 Gin HTTP，无 cellnet；Mongo 配置 + Redis 公开缓存 + etcd 发现 gate
 │   ├── main.go          # 入口：配置 + logx/metrics + signal.NotifyContext
-│   ├── app.go           # Mongo/Redis/Registry/GateDirectory/Repo/Manager/Auth/Handler/Router/Network 装配 + 自注册
+│   ├── app.go           # Mongo/Redis/Registry/GateDirectory/Repo/Manager/Auth/Auditor/Handler/Router/Network 装配 + 自注册
 │   ├── discovery/       # 订阅 gate 注册，按 serverId 分组 + 客户端 IP 一致性哈希选 gate
-│   ├── handler/         # 管理端登录/CRUD、客户端版本/热更/服务器公开接口
-│   ├── middleware/      # RequestID/Recovery/CORS/BodyLimit/Bearer JWT
-│   ├── router/          # Gin 路由与 healthz/readyz
-│   ├── repo/            # 仓储接口 + mongo/ 五集合实现 + cache/ Redis 版本化缓存
-│   ├── service/         # Auth（bcrypt/JWT/登录限流）+ 配置校验/CRUD + 服务器视图 + semver
-│   ├── model/           # Admin / ClientVersion / HotUpdate / ActivityConfig / GiftPack
+│   ├── handler/         # 管理端登录/CRUD/操作日志、客户端版本/热更/服务器公开接口
+│   ├── middleware/      # RequestID/Recovery/CORS/BodyLimit/Bearer JWT/操作日志
+│   ├── router/          # Gin 路由、healthz/readyz、Web-GM SPA 兜底
+│   ├── repo/            # 仓储接口 + mongo/ 六集合实现 + cache/ Redis 版本化缓存
+│   ├── service/         # Auth（bcrypt/JWT/登录限流）+ 配置校验/CRUD + 服务器视图 + Auditor + semver
+│   ├── model/           # Admin / ClientVersion / HotUpdate / ActivityConfig / GiftPack / OperationLog
+│   ├── webui/           # //go:embed 托管 Web-GM 构建产物
 │   └── network/         # HTTP server（优雅关闭）
+├── web/                 # Web-GM 前端：Vue3 + TypeScript + Vite + Element Plus + Pinia + Vue Router
 ├── data/                # Excel 数据源 + 生成的 protobuf 二进制
 │   ├── excel/           # items.xlsx / tasks.xlsx / activities.xlsx
 │   ├── proto/           # 数据表 schema（独立于 proto/，不进 msgid）
@@ -104,7 +106,7 @@ mgame/
 
 ## 快速开始
 
-需要 Go 1.26+、本机 MongoDB（27017）与 Redis（6379）；game/guild/chat/mail/center 依赖两者，rank 只依赖 Redis，activity 不依赖 Mongo/Redis；缺失时对应服务启动失败。
+需要 Go 1.26+、本机 etcd（2379）、MongoDB（27017）与 Redis（6379）；game/guild/chat/mail/center 依赖 MongoDB 与 Redis，rank 只依赖 Redis，activity 不依赖 Mongo/Redis；各服务默认启用 etcd 注册发现，缺失 etcd 时 center 启动失败、gate 无法被发现。
 
 ```bash
 go build ./...
@@ -113,7 +115,10 @@ go vet ./...
 # 修改 data/excel/*.xlsx 后重新生成 protobuf（生成物纳入版本库，日常构建无需执行）
 ./tools/excelgen/gen.sh
 
-# 0. 起排行榜服（默认 127.0.0.1:8904；需 Redis）
+# 0. 起 etcd（默认配置已启用 registry.endpoints；center 发现 gate 依赖它）
+etcd
+
+# 0.1 起排行榜服（默认 127.0.0.1:8904；需 Redis）
 go run ./rank -config config/rank.yaml
 
 # 1. 起公会服（默认 127.0.0.1:8903；可选，game 启动后连它）
@@ -128,8 +133,10 @@ go run ./mail -config config/mail.yaml
 # 1.3 起活动服（默认 127.0.0.1:8907；可选，无 Mongo/Redis；SIGHUP 热重载）
 go run ./activity -config config/activity.yaml
 
-# 1.4 起中心服（默认 127.0.0.1:8808，metrics 9109；需 Mongo + Redis + etcd，registry.endpoints 必填）
+# 1.4 起中心服（默认 127.0.0.1:8808，metrics 9109；需 Mongo + Redis + etcd，gate 也需启用 registry）
+cd web && npm ci && npm run build && cd ..   # 构建 Web-GM 到 center/webui/dist（再 go build 才会嵌入）
 go run ./center -config config/center.yaml
+# 前端开发模式（热更新，/api 代理到 8808）：cd web && npm run dev
 curl -s http://127.0.0.1:8808/healthz
 curl -s -X POST http://127.0.0.1:8808/api/v1/admin/login -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}'
 curl -s 'http://127.0.0.1:8808/api/v1/client/bootstrap?platform=android&channel=default&version=1.0.0'
@@ -196,6 +203,17 @@ redis-cli get mgame:mail:seq                                           # 全局�
 
 > 构建二进制请输出到 `bin/`（`go build -o bin/ ./gate ./game ./guild ./rank ./chat ./mail ./activity ./center`），`/bin/` 已被 gitignore。
 
+## Web-GM 管理后台
+
+- **技术栈**：Vue3 + TypeScript + Vite + Element Plus + Pinia + Vue Router，源码在 `web/`；构建需要 Node 20+（本项目用 Node 24 验证）；构建产物输出到 `center/webui/dist`，由 center 通过 `//go:embed all:dist` 托管到 `http://127.0.0.1:8808/`。
+- **页面**：登录、礼包、活动、版本、热更、服务器列表（只读）、操作日志；管理端使用 Bearer JWT，`src/router` 负责登录守卫。
+- **构建/开发**：
+  - 发布：`cd web && npm ci && npm run build && cd .. && go build -o bin/ ./center`
+  - 开发：`cd web && npm run dev`（Vite 监听 5173，`/api` 代理到 `127.0.0.1:8808`）
+- **管理端接口**：`/api/v1/admin/{login,me,versions,hot-updates,servers,activities,gifts,operation-logs}`；`servers` 仅只读，数据来自 etcd 中的 gate 注册。
+- **操作日志**：记录登录成功/失败与管理端写操作（礼包/活动/版本/热更的 create/update/delete），不记录 GET、密码和请求体；字段含操作人、动作、方法、路径、目标 ID、IP、request_id、状态码、结果、说明、时间；`center_operation_logs.created_at` 建 90 天 TTL 索引。
+- **初始管理员**：由 `config/center.yaml` 的 `admin.bootstrap*` 在管理员表为空时创建。
+
 ## 配置
 
 各服务配置在 `config/*.yaml`：
@@ -240,7 +258,7 @@ redis-cli get mgame:mail:seq                                           # 全局�
 | `role.maxLevel` | 角色最高等级，默认 100 |
 | `rank.defaultLimit` / `rank.maxLimit` | rank 查询默认/最大条数，默认 20/100 |
 | `advertise` | 注册到 etcd 的对外地址，空 = 回退 `listen` |
-| `registry.endpoints` | etcd 地址，**非空即启用**；空 = 不启用，gate 回退静态 `gameServers`；**center 必填** |
+| `registry.endpoints` | etcd 地址，**非空即启用**；仓库默认已启用；空 = 不注册且回退静态，center 无法发现 gate |
 | `registry.prefix` | etcd 键前缀，空 = `/mgame` |
 | `registry.ttl` | 租约秒数，默认 10s |
 | `mongo.uri` | MongoDB 连接串，**空 = game/guild 启动失败** |
@@ -352,7 +370,7 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 
 ## 服务注册与发现
 
-启用 `registry.endpoints` 后：
+仓库默认配置已启用 `registry.endpoints`，启动服务前先启动 etcd；关闭后各服务回退静态配置，但 center 无法发现 gate。
 
 - 各服务注册的 record 含 `server_id`；game 监听就绪后注册 `/mgame/services/game/<id>`，gate 注册 `/mgame/services/gate/<id>`，guild/rank/chat/mail/activity 分别注册 `guild`/`rank`/`chat`/`mail`/`activity`
 - gate 通过 etcd watch 发现 game；game 发现 guild/rank/chat/mail/activity；gate 也发现 rank；center 发现 gate 并按 `serverId` 聚合成服务器列表；发现结果只保留与本服务 `serverId` 相同的实例；未启用时 gate/game 分别回退静态 `gameServers` / `guildServers` / `rankServers` / `chatServers` / `mailServers` / `activityServers`（center 不支持回退）
@@ -377,7 +395,7 @@ etcdctl get --prefix /mgame/services/            # 查看注册结果
 - 改 Excel 数据后运行 `./tools/excelgen/gen.sh`，同时提交 `data/generated/*.pb` 与 `gamedata/pb/*.go`
 - `gate.proto` 与 `inner.proto` 必须同属 proto package `gate`；msgid 只由 `inner.proto` 生成一份 `proto/msgid.go`
 - `data/proto/*.proto` 独立生成数据表，不加入 `proto/gen.sh`，避免污染 `msgid.go`
-- 提交前：`gofmt -l .`、`go build ./...`、`go vet ./...`、`go test ./...`
+- 提交前：`gofmt -l .`、`go build ./...`、`go vet ./...`、`go test ./...`；改前端后另跑 `cd web && npm run typecheck && npm run build`
 
 ## License
 

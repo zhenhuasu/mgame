@@ -35,9 +35,9 @@ gateSecret: "dev-gate-secret"
 # 实例标识与对外可达地址（注册到 etcd 用，空 = 自动生成 / 回退 listen）
 gameId: ""
 advertise: ""
-# 服务注册与发现（etcd）；endpoints 空 = 不注册
+# 服务注册与发现（etcd）；endpoints 空 = 不注册且回退静态
 registry:
-  endpoints: [] # 如 ["127.0.0.1:2379"]
+  endpoints: ["127.0.0.1:2379"]
   prefix: ""    # 空 = /mgame
   ttl: 10       # 租约秒数
 

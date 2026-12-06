@@ -34,6 +34,6 @@ serverName: "1区"
 gateId: ""
 advertise: "wss://127.0.0.1:8802/ws"
 registry:
-  endpoints: []
+  endpoints: ["127.0.0.1:2379"]
   prefix: ""
   ttl: 10

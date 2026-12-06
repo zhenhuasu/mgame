@@ -26,3 +26,10 @@
 /data/generated/gamedata.desc
 __pycache__/
 *.pyc
+
+# Web-GM
+/web/node_modules/
+/web/.env.local
+/web/dist/
+/center/webui/dist/*
+!/center/webui/dist/.keep

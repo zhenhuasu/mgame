@@ -33,9 +33,9 @@ rankSecret: "dev-rank-secret"
 # 实例标识与对外可达地址（注册到 etcd 用，空 = 自动生成 / 回退 listen）
 rankId: ""
 advertise: ""
-# 服务注册与发现（etcd）；endpoints 空 = 不注册
+# 服务注册与发现（etcd）；endpoints 空 = 不注册且回退静态
 registry:
-  endpoints: []
+  endpoints: ["127.0.0.1:2379"]
   prefix: ""
   ttl: 10
 

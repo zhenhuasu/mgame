@@ -8,13 +8,14 @@ import (
 	"github.com/zhenhuasu/mgame/center/service"
 )
 
-func registerAdmin(g gin.IRouter, h *handler.Handler, auth *service.Auth) {
+func registerAdmin(g gin.IRouter, h *handler.Handler, auth *service.Auth, audit *service.Auditor) {
 	g.POST("/login", h.AdminLogin)
 
 	secured := g.Group("")
-	secured.Use(middleware.AdminAuth(auth))
+	secured.Use(middleware.AdminAuth(auth), middleware.OperationLog(audit))
 	{
 		secured.GET("/me", h.AdminMe)
+		secured.GET("/operation-logs", h.ListOperationLogs)
 
 		secured.GET("/versions", h.ListVersions)
 		secured.POST("/versions", h.CreateVersion)

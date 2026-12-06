@@ -22,4 +22,5 @@ type Repo interface {
 	HotUpdateRepo
 	ActivityRepo
 	GiftRepo
+	OperationLogRepo
 }

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Go 游戏服务器项目：gate/game/guild/rank/chat/mail/activity/center 八服务，单模块；已 git 初始化（远端 `github.com/zhenhuasu/mgame`，分支 `main`），有 `README.md` 与 MIT `LICENSE`；无 CI / lint 配置，已有少量 `go test`。构建输出请用 `go build -o bin/ ./gate ./game ./guild ./rank ./chat ./mail ./activity ./center ./client`（`/gate`、`/game`、`/guild`、`/rank`、`/chat`、`/mail`、`/activity`、`/center` 是源码目录，构建产物放 `bin/`，`.gitignore` 已忽略 `/bin/`）。
+Go 游戏服务器项目：gate/game/guild/rank/chat/mail/activity/center 八服务，单模块；已 git 初始化（远端 `github.com/zhenhuasu/mgame`，分支 `main`），有 `README.md` 与 MIT `LICENSE`；无 CI / lint 配置，已有少量 `go test`。构建输出请用 `go build -o bin/ ./gate ./game ./guild ./rank ./chat ./mail ./activity ./center ./client`（`/gate`、`/game`、`/guild`、`/rank`、`/chat`、`/mail`、`/activity`、`/center` 是源码目录，构建产物放 `bin/`，`.gitignore` 已忽略 `/bin/`）。`web/` 是 center 托管的 Web-GM 前端（Vue3 + Element Plus + Vite），发布前先 `cd web && npm ci && npm run build`，产物写入 `center/webui/dist` 并由 `go:embed` 打进 center 二进制。
 
 ## 架构（已确认的意图）
 
@@ -80,15 +80,17 @@ Go 游戏服务器项目：gate/game/guild/rank/chat/mail/activity/center 八服
   - `activity/service/` — `Manager`：`SetServerOpenAt` 首个上报生效（冲突告警保留首个），动态调度绑定前不排期；`schedule.go` 解析固定/周区间/周时段/循环轮次（`weekly_range` 支持跨周、`weekly_daily` 不支持跨午夜、`cycle` 按自然日），轮次间保持 ENDED；`Start`/`Replace` 用 `core/scheduler` 在开始/结束时刻全量广播并重排；`Definitions` 快照；开始/结束/重载均走事件队列串行
   - `activity/handler/` — `RegisterActivity`（HMAC + `serverId` 校验；动态活动要求 `serverOpenAt>0`；失败回 `RegisterActivityAck{code:1}` 并 Close）、注册成功即发 `ActivitySync` 全量活动；`SyncActivities` 广播给全部已握手 game；`ActivityStateNotify` 由 `ActivitySync` 驱动 game 侧推送
   - `activity/network/` — `Listen`：注册 handler → `mgr.Start(ctx,net.Queue())` → `net.Listen` → `net.RegisterSelf(ServiceActivity)` → `net.RunContext`
-- `center/` — 中心服（**独立 HTTP 服务**：Gin，无 cellnet；Mongo 为后台配置持久层，Redis 做公开配置缓存与登录失败计数；**服务器列表不落库，改为 etcd 发现 gate**；gate/game 零改动）
+- `center/` — 中心服（**独立 HTTP 服务**：Gin，无 cellnet；Mongo 为后台配置持久层，Redis 做公开配置缓存与登录失败计数；**服务器列表不落库，改为 etcd 发现 gate**；托管 Web-GM 前端并嵌入二进制；gate/game 零改动）
   - `center/main.go` — 加载 `config/center.yaml` → `logx.Init` → `metrics.Init` → `signal.NotifyContext` → `run`；`app.go` 装配 Mongo/Redis/Registry/GateDirectory/Repo/Manager/Auth/Handler/Router/Network，监听成功后注册 `ServiceCenter`，退出优雅关闭 HTTP/注册中心/Mongo/Redis
   - `center/discovery/` — **gate 目录**：`gate.go` 订阅 `registry.ServiceGate`，同步首快照后后台 latest-wins；按 `serverId` 分组、地址归一化（完整 `ws/wss://host:port/path` 或 `host:port` + meta，过滤空/非法/`0.0.0.0`/`::`）、解析 `server_name/server_status/server_recommended/server_open_at`，每个 serverId 独立 `hash/crc32` 一致性哈希环（每 gate 128 虚拟节点，`Pick(serverID, clientIP)`）；同 serverId 元数据冲突按 gate ID 稳定选择并告警
-  - `center/model/` — `Admin`、`ClientVersion`、`HotUpdate`、`ActivityConfig`、`GiftPack`；**无 GameServer**，服务器视图由 discovery 提供；**活动/礼包本期仅后台配置 CRUD，不接入 activity/game，不实现兑换**
-  - `center/repo/` — 外层仅 `Repo` 组合接口 + 按功能分文件（`admin.go`/`version.go`/`hotupdate.go`/`activity.go`/`gift.go`）与 `ErrNotFound`/`ErrConflict`；具体实现分 `repo/mongo/`（五集合：`center_admins` username 唯一、`center_client_versions`/`center_hot_updates` platform+channel 唯一、`center_activities` activity_id 唯一、`center_gifts` code 唯一）与 `repo/cache/`（公开读缓存按 `mgame:center:cfgver:{version|hotupdate}` 版本化，写后 `INCR`，旧 key 自然过期）；管理端读写直连 Mongo
-  - `center/service/` — `Auth`：bcrypt 密码、JWT HS256（issuer `mgame-center`）、Redis 登录失败限流（`ratelimit.go`）、空表时按 `admin.bootstrap*` 建超级管理员；`Manager`：版本/热更/活动/礼包校验与 CRUD、公开 bootstrap 聚合、客户端服务器列表（经 discovery 按 IP 选 gate）与后台只读分组视图；`semver.go` 本地数字点分 semver 比较（支持 `v` 前缀/prerelease）
-  - `center/handler/` + `middleware/` + `router/` — 均按功能分文件；Gin 统一响应 `{code,message,request_id,data}`；RequestID/Recovery/CORS/BodyLimit；管理端 Bearer JWT 鉴权；公开接口 `/api/v1/client/{bootstrap,version,hot-update,servers}`、健康检查 `/healthz`/`/readyz`、管理端 `/api/v1/admin/{login,me,versions,hot-updates,servers,activities,gifts}`（**servers 仅只读**）
+  - `center/model/` — `Admin`、`ClientVersion`、`HotUpdate`、`ActivityConfig`、`GiftPack`、`OperationLog`；**无 GameServer**，服务器视图由 discovery 提供；**活动/礼包本期仅后台配置 CRUD，不接入 activity/game，不实现兑换**
+  - `center/repo/` — 外层仅 `Repo` 组合接口 + 按功能分文件（`admin.go`/`version.go`/`hotupdate.go`/`activity.go`/`gift.go`/`operationlog.go`）与 `ErrNotFound`/`ErrConflict`；具体实现分 `repo/mongo/`（六集合：`center_admins` username 唯一、`center_client_versions`/`center_hot_updates` platform+channel 唯一、`center_activities` activity_id 唯一、`center_gifts` code 唯一、`center_operation_logs` created_at TTL 90 天）与 `repo/cache/`（公开读缓存按 `mgame:center:cfgver:{version|hotupdate}` 版本化，写后 `INCR`，旧 key 自然过期；操作日志直通 Mongo）；管理端读写直连 Mongo
+  - `center/service/` — `Auth`：bcrypt 密码、JWT HS256（issuer `mgame-center`）、Redis 登录失败限流（`ratelimit.go`）、空表时按 `admin.bootstrap*` 建超级管理员；`Manager`：版本/热更/活动/礼包校验与 CRUD、公开 bootstrap 聚合、客户端服务器列表（经 discovery 按 IP 选 gate）与后台只读分组视图；`Auditor`：操作日志写入/分页查询（默认 20、上限 100，审计写入不阻断业务）；`semver.go` 本地数字点分 semver 比较（支持 `v` 前缀/prerelease）
+  - `center/handler/` + `middleware/` + `router/` — 均按功能分文件；Gin 统一响应 `{code,message,request_id,data}`；RequestID/Recovery/CORS/BodyLimit；管理端 Bearer JWT 鉴权；公开接口 `/api/v1/client/{bootstrap,version,hot-update,servers}`、健康检查 `/healthz`/`/readyz`、管理端 `/api/v1/admin/{login,me,versions,hot-updates,servers,activities,gifts,operation-logs}`（**servers 仅只读**）；`middleware/operation_log.go` 记录已鉴权写操作（登录成功/失败单独记），非 API GET/HEAD 未命中回退 Web-GM `index.html`
+  - `center/webui/` — `//go:embed all:dist` 托管 Vue Web-GM；`dist/.keep` 入库保证未构建也能 `go build`，`web/scripts/ensure-dist.mjs` 在 Vite 构建后重建；SPA 静态资源 + 前端路由兜底
   - `center/network/` — HTTP server 装配（监听成功回调注册、ctx 取消优雅 Shutdown）
-  - **端口**：HTTP `127.0.0.1:8808`，metrics `0.0.0.0:9109`；`centerId` 空自动 `center-<pid>`；`advertise` 注册到 etcd；**`registry.endpoints` 必填，缺失启动失败**（gate 发现依赖 etcd）
+  - **端口**：HTTP `127.0.0.1:8808`（同时提供 Web-GM 页面与 API），metrics `0.0.0.0:9109`；`centerId` 空自动 `center-<pid>`；`advertise` 注册到 etcd；**`registry.endpoints` 必填，缺失启动失败**（gate 发现依赖 etcd）
+- `web/` — **Web-GM 前端**：Vue3 + TypeScript + Vite + Element Plus + Pinia + Vue Router；`src/api` 统一 axios 封装（Bearer token、401 清理登录态、统一错误提示），`src/stores/auth.ts` 登录态，`src/router` 路由守卫，`src/views` 登录/礼包/活动/版本/热更/服务器/操作日志；`vite.config.ts` 开发代理 `/api` → `127.0.0.1:8808`，`build.outDir=../center/webui/dist`；`scripts/ensure-dist.mjs` 构建后重建 `dist/.keep`
 - `data/` — **Excel 静态数据源**：`excel/items.xlsx`、`tasks.xlsx`、`activities.xlsx`；`proto/*.proto` 数据表 schema（独立于 `proto/`，不生成 `msgid.go`）；`generated/{items,tasks,activities}.pb` 为提交到仓库的原始 protobuf 二进制；`gamedata.desc` 为生成中间产物（gitignore）
 - `gamedata/` — **数据表 Go 层**：`pb/*.pb.go` 由 `protoc-gen-gogofaster` 生成（勿手改）；`load.go` `LoadItems/LoadTasks/LoadActivities`（gogo `proto.Unmarshal`）；`validate.go` `ValidateItems/ValidateTasks/ValidateTaskItems/ValidateActivities`（重复 ID、奖励类型/数量、前置存在/环、usable 效果、schedule 非空）
 - `tools/excelgen/` — **Excel → protobuf 生成器**：`gen.py` 读取三张 Excel、校验并写入 `.pb`；使用 `protoc --descriptor_set_out` + Python 动态 descriptor（`descriptor_pb2`/`descriptor_pool`/`message_factory`）避免 protoc 与 Python gencode 版本不匹配；写 `.pb` 使用临时文件 + `Path.replace` 原子覆盖，避免热更读到半写文件；`gen.sh` 先生成 descriptor/Go pb 再调用 Python；`requirements.txt` 声明 `openpyxl`/`protobuf`
@@ -118,8 +120,10 @@ go run ./mail -config config/mail.yaml      # 127.0.0.1:8906
 go run ./activity -config config/activity.yaml  # 127.0.0.1:8907
 kill -HUP <activity-pid>                         # 热重载 activities.pb
 
-# center（可选；后台配置 + 客户端版本/热更/服务器列表；Gin HTTP，需 Mongo+Redis）
+# center（可选；后台配置 + Web-GM + 客户端版本/热更/服务器列表；Gin HTTP，需 Mongo+Redis）
+cd web && npm ci && npm run build && cd ..   # 构建 Web-GM 到 center/webui/dist
 go run ./center -config config/center.yaml     # 127.0.0.1:8808，metrics 9109
+# 前端开发模式（热更新，/api 代理到 8808）：cd web && npm run dev
 curl -s http://127.0.0.1:8808/healthz
 curl -s -X POST http://127.0.0.1:8808/api/v1/admin/login -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}'
 curl -s 'http://127.0.0.1:8808/api/v1/client/bootstrap?platform=android&channel=default&version=1.0.0'
@@ -210,7 +214,7 @@ mongosh mgame --quiet --eval 'db.roles.find().toArray()'                 # roles
 redis-cli get mgame:user:a    # 读缓存（登录/改角色后失效，miss 回源回填）
 redis-cli get mgame:role:id   # 全局角色 ID 计数器（INCR）
 
-# 注册发现（把各 yaml 的 registry.endpoints 设为 ["127.0.0.1:2379"] 后）
+# 注册发现（仓库默认配置已启用 registry.endpoints；etcd 不可用则 center 启动失败、gate 不注册）
 etcd   # 或 docker run -d -p 2379:2379 quay.io/coreos/etcd:v3.5.0 etcd --advertise-client-urls http://127.0.0.1:2379 --listen-client-urls http://0.0.0.0:2379
 etcdctl get --prefix /mgame/services/            # 看注册结果
 go run ./game -config config/game.yaml             # 启动即注册 /mgame/services/game/<id>
@@ -331,7 +335,7 @@ kill -TERM <pid>                                    # 优雅下线：键立即�
 ## 服务注册与发现（etcd）
 
 - **键布局**：`{prefix}/services/{service}/{id}` → `{"addr":"...","server_id":"...","meta":{...}}`；服务名常量 `registry.ServiceGate`/`ServiceGame`/`ServiceGuild`/`ServiceRank`/`ServiceChat`/`ServiceMail`/`ServiceActivity`/`ServiceCenter`。
-- **配置**：各服务 `serverId` 必填；`registry.endpoints` 非空即启用（默认 `prefix=/mgame`、`ttl=10s`）；`endpoints` 空 = 不启用——gate 回退静态 `gameServers`/`rankServers`，game 回退静态 `guildServers`/`rankServers`/`chatServers`/`mailServers`/`activityServers`；**center 的 `registry.endpoints` 必填**（未配置启动失败），否则无法发现 gate。
+- **配置**：各服务 `serverId` 必填；`registry.endpoints` 非空即启用（默认 `prefix=/mgame`、`ttl=10s`），仓库默认 yaml 已启用；`endpoints` 空 = 不注册且回退静态——gate 回退 `gameServers`/`rankServers`，game 回退 `guildServers`/`rankServers`/`chatServers`/`mailServers`/`activityServers`；**center 的 `registry.endpoints` 必填**（未配置启动失败）；gate 未启用 registry 时日志会 warn，center 服务器列表为空。
 - **注册时机**：都在**监听启动之后**注册（game/rank 在 `net.Listen` 后、gate 在 `p.Start()` 后、center 在 HTTP `net.Listen` 后），确保别人拿到地址即可拨号；`GameID`/`GateID` 为空自动生成 `<service>-<pid>`，`advertise` 为空回退 `listen`（多机部署必须配，`0.0.0.0` 注册出来拨不通）。
 - **租约**：`Grant+Put(WithLease)+KeepAlive` 后台续约；续约通道关闭（etcd 不可达/租约过期）自动重新 Grant+Put；进程崩溃由 ttl 自动清理。
 - **优雅下线**：main 用 `net.SignalContext()`（SIGINT/SIGTERM）→ ctx 取消 → `net.RunContext` 停事件循环 → `defer` 执行 `Registration.Close()`（删键，`gate/app.go` 的 `run` 内）与 `net.CloseRegistry()`。**`net.Run` 无此语义，各服务已改用 `RunContext`。**
@@ -368,7 +372,7 @@ python3 -m pip install -r tools/excelgen/requirements.txt
 ## Prometheus 指标（core/metrics）
 
 - **开关**：各服务 `metrics.enabled`（默认 yaml 已开启）+ `metrics.listen` + `metrics.path`，`enabled=true` 且 `listen` 空启动失败；`defer net.CloseMetrics()` 优雅关闭。
-- **端口**：gate `9101`、game `9102`、game2 `9103`、guild `9104`、rank `9105`、chat `9106`、mail `9107`、activity `9108`。
+- **端口**：gate `9101`、game `9102`、game2 `9103`、guild `9104`、rank `9105`、chat `9106`、mail `9107`、activity `9108`、center `9109`。
 - **标签**：服务身份由 Prometheus target labels 注入 `service/server_id/instance_id`；应用内不重复注册 `service`，`mgame_build_info{version,go_version}` 只保留版本信息。业务 label 仅低基数（result/board/channel/op 等），禁止 role_id/guild_id。
 - **通用指标**：Go/process collector、`mgame_connections_*`、`mgame_dispatch_*`、`mgame_backend_*`（共享 `BackendMetrics`，gate/game 后端池复用）。
 - **业务指标**：gate 登录/在线/转发/rank 查询/广播；game 在线/经验/升级/建角/进入/任务/道具/活动领取；guild 操作；rank 更新/查询/变化；chat 消息/历史/已读/公会同步/推送；mail 发送/列表/详情/已读/领取/补偿/全服分发；activity 注册/同步/状态变化/运行中数量。
@@ -381,5 +385,5 @@ python3 -m pip install -r tools/excelgen/requirements.txt
 - `.idea/` 中 `workspace.xml` 等已被 `.idea/.gitignore` 忽略，勿提交无关 IDE 文件；`certs/`、构建产物见根 `.gitignore`。
 - 已 `git init`（远端 `github.com/zhenhuasu/mgame`，分支 `main`）。
 - 数据表改 `data/excel/*.xlsx` 后跑 `./tools/excelgen/gen.sh`，提交 `data/generated/*.pb` 与 `gamedata/pb/*.go`；`data/proto` 不加入 `proto/gen.sh`，避免 `msgid.go` 重复注册；game/activity 运行中可 `kill -HUP <pid>` 热更，多实例需逐进程发送。
-- 验证命令：`gofmt -l .`、`go build ./...`、`go vet ./...`、`go test ./...`；新增工具链后必须同步更新本文件。
+- 验证命令：`gofmt -l .`、`go build ./...`、`go vet ./...`、`go test ./...`；改 `web/` 后另跑 `cd web && npm run typecheck && npm run build`；新增工具链后必须同步更新本文件。
 - 文档与代码冲突时，以代码为准。

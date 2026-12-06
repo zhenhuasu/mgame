@@ -12,11 +12,12 @@ import (
 )
 
 const (
-	collAdmins     = "center_admins"
-	collVersions   = "center_client_versions"
-	collHotUpdates = "center_hot_updates"
-	collActivities = "center_activities"
-	collGifts      = "center_gifts"
+	collAdmins        = "center_admins"
+	collVersions      = "center_client_versions"
+	collHotUpdates    = "center_hot_updates"
+	collActivities    = "center_activities"
+	collGifts         = "center_gifts"
+	collOperationLogs = "center_operation_logs"
 )
 
 // Repo Mongo 实现。

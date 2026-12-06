@@ -67,7 +67,8 @@ func run(ctx context.Context, cfg *config.Center) error {
 	if err := auth.EnsureBootstrap(ctx); err != nil {
 		return fmt.Errorf("ensure bootstrap admin: %w", err)
 	}
-	h := handler.New(configMgr, auth)
+	auditor := service.NewAuditor(cached)
+	h := handler.New(configMgr, auth, auditor)
 
 	ready := func(ctx context.Context) error {
 		if err := a.mongo.Raw().Ping(ctx, readpref.Primary()); err != nil {
@@ -78,7 +79,7 @@ func run(ctx context.Context, cfg *config.Center) error {
 		}
 		return nil
 	}
-	engine := router.New(cfg, h, auth, ready)
+	engine := router.New(cfg, h, auth, auditor, ready)
 
 	var registration registry.Registration
 	defer func() {

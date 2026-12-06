@@ -17,12 +17,13 @@ import (
 type Handler struct {
 	config *service.Manager
 	auth   *service.Auth
+	audit  *service.Auditor
 	log    *logx.Logger
 }
 
 // New 创建 handler。
-func New(config *service.Manager, auth *service.Auth) *Handler {
-	return &Handler{config: config, auth: auth, log: logx.New("center.handler")}
+func New(config *service.Manager, auth *service.Auth, audit *service.Auditor) *Handler {
+	return &Handler{config: config, auth: auth, audit: audit, log: logx.New("center.handler")}
 }
 
 func (h *Handler) fail(c *gin.Context, err error) {

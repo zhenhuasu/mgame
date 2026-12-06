@@ -51,8 +51,8 @@ rankSecret: "dev-rank-secret"
 
 # 对外可达地址（注册到 etcd 用；etcd 场景必须配置客户端可达 host，不能是 0.0.0.0）
 advertise: "ws://127.0.0.1:8801/ws"
-# 服务注册与发现（etcd）；endpoints 空 = 不启用（game 连接回退 gameServers）
+# 服务注册与发现（etcd）；endpoints 空 = 不注册且回退静态（center 无法发现 gate）
 registry:
-  endpoints: [] # 如 ["127.0.0.1:2379"]
+  endpoints: ["127.0.0.1:2379"]
   prefix: ""    # 空 = /mgame
   ttl: 10       # 租约秒数

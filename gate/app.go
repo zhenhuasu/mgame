@@ -30,9 +30,14 @@ func run(ctx context.Context, cfg *config.Gate) error {
 	// 客户端登录态（frontend 维护，backend 回投时查询）
 	mgr := session.New(time.Duration(cfg.Auth.TokenTTL) * time.Second)
 
+	reg := net.Registry()
+	if reg == nil {
+		gateLog.Warnf("registry disabled: gate will not be discoverable by center")
+	}
+
 	// 后端连接池：registry 启用时按注册中心发现 game，否则静态 GameServers
 	var dis discover.Discovery = discover.Static(cfg.GameServers)
-	if reg := net.Registry(); reg != nil {
+	if reg != nil {
 		dis = discover.NewRegistry(reg, registry.ServiceGame, cfg.ServerID, dis)
 	}
 	pool := backendgame.New(cfg.GateID, cfg.ServerID, dis, mgr)
@@ -40,7 +45,7 @@ func run(ctx context.Context, cfg *config.Gate) error {
 
 	// rank 连接池：registry 启用时按注册中心发现 rank，否则静态 RankServers
 	var rdis discover.Discovery = discover.Static(cfg.RankServers)
-	if reg := net.Registry(); reg != nil {
+	if reg != nil {
 		rdis = discover.NewRegistry(reg, registry.ServiceRank, cfg.ServerID, rdis)
 	}
 	rpool := backendrank.New(cfg.GateID, cfg.ServerID, rdis)
@@ -68,6 +73,9 @@ func run(ctx context.Context, cfg *config.Gate) error {
 		gateLog.Warnf("register gate self failed: %v", err)
 	} else {
 		defer r.Close()
+		if reg != nil {
+			gateLog.Infof("gate registered service=%s id=%s addr=%s", registry.ServiceGate, cfg.GateID, cfg.PublicURL())
+		}
 	}
 
 	gateLog.Infof("gate listening %s (protocol=%s) gateId=%s games=%v", cfg.Addr(), cfg.Protocol, cfg.GateID, cfg.GameServers)
