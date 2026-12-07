@@ -1,0 +1,38 @@
+listen: "0.0.0.0:8801"
+path: "/ws"
+protocol: ws
+certFile: ""
+keyFile: ""
+logLevel: info
+
+log:
+  format: json
+  file:
+    enabled: false
+  loki:
+    enabled: false
+
+metrics:
+  enabled: true
+  listen: "0.0.0.0:9101"
+  path: "/metrics"
+
+serverId: "1"
+serverName: "1区"
+gateId: ""
+gameServers: ["game:8901"]
+
+auth:
+  mode: dev
+  jwtSecret: ""
+  tokenTTL: 7200
+
+gateSecret: "dev-gate-secret"
+rankServers: ["rank:8904"]
+rankSecret: "dev-rank-secret"
+advertise: "ws://127.0.0.1:8801/ws"
+
+registry:
+  endpoints: ["etcd:2379"]
+  prefix: ""
+  ttl: 10

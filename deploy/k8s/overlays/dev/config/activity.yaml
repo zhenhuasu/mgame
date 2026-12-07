@@ -1,0 +1,27 @@
+listen: "0.0.0.0:8907"
+logLevel: info
+
+log:
+  format: json
+  file:
+    enabled: false
+  loki:
+    enabled: false
+
+metrics:
+  enabled: true
+  listen: "0.0.0.0:9108"
+  path: "/metrics"
+
+serverId: "1"
+activitySecret: "dev-activity-secret"
+activityId: ""
+advertise: "activity:8907"
+
+registry:
+  endpoints: ["etcd:2379"]
+  prefix: ""
+  ttl: 10
+
+data:
+  activitiesFile: "data/generated/activities.pb"

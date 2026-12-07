@@ -378,6 +378,17 @@ python3 -m pip install -r tools/excelgen/requirements.txt
 - **业务指标**：gate 登录/在线/转发/rank 查询/广播；game 在线/经验/升级/建角/进入/任务/道具/活动领取；guild 操作；rank 更新/查询/变化；chat 消息/历史/已读/公会同步/推送；mail 发送/列表/详情/已读/领取/补偿/全服分发；activity 注册/同步/状态变化/运行中数量。
 - **监控栈**：`deploy/monitoring` 的 Compose 启动 Prometheus/Grafana，Prometheus 抓 `host.docker.internal:910x`，Grafana 自动加载 `mgame Overview` 面板；宿主服务先启动。
 
+## Docker / Compose / Kubernetes
+
+- **Dockerfile**：根目录多目标 `gate/game/guild/rank/chat/mail/activity/center`；Go/Node builder 用 `BUILDPLATFORM` 交叉编译，最终 Alpine 运行时非 root（uid 10001）、关闭文件日志依赖、内置对应 `deploy/docker/config/*.yaml`；game 内置 items/tasks，activity 内置 activities，center 先由 `web-builder` 构建 `center/webui/dist` 再 `go:embed`。
+- **镜像**：默认 `registry.example.com/mgame/<service>:dev`；`game2` 复用 game 镜像，`gate-wss` 复用 gate 镜像；多架构 `linux/amd64,linux/arm64`。
+- **容器配置**：`deploy/docker/config/*.yaml` 与本地 `config/*.yaml` 分离；容器内 `listen=0.0.0.0`、`registry.endpoints=["etcd:2379"]`、`mongo=mongodb://mongo:27017`、`redis=redis:6379`、`log.file.enabled=false`；`advertise` 用 Compose 服务名/客户端可达地址。
+- **Compose**：`deploy/docker/docker-compose.yml` 含 etcd/Mongo/Redis + 8 服务；gate 8801、center 8808 默认绑 `127.0.0.1`；metrics 9101-9109 绑本机供 `deploy/monitoring` 抓取；`game2`/`gate-wss` 用 Compose profile。
+- **K8s**：`deploy/k8s/base` 为外部 etcd/Mongo/Redis + 全部单副本；`overlays/dev` 引入 `dev-deps`（单副本 StatefulSet）并替换 dev 配置；`overlays/prod` 切换 tag，生产地址/密钥需替换 `base/config` 或 External Secrets。配置文件走 `secretGenerator`（完整 YAML 挂载，因 `config.LoadYAML` 无环境变量插值），Secret 不是加密。
+- **K8s 探针**：center `/healthz` + `/readyz`；其他服务 liveness 走 metrics `/metrics`，readiness/startup 走 TCP 业务端口；`strategy: Recreate` + 单副本，避免静态 `advertise` 同时注册两个 Pod。
+- **限制**：多副本需 StatefulSet/headless 或每 Pod 配置注入；etcd client 仅支持 endpoints，不支持 TLS 证书；gate/game 滚动更新会丢进程内在线态，客户端需重连/重登。
+- **命令**：`make docker-build`、`make docker-push`（buildx 多架构）、`docker compose -f deploy/docker/docker-compose.yml up -d --build`、`make k8s-dev`、`make k8s-render`。
+
 ## 约定与怪癖
 
 - **文件组织**：同一包内按功能拆文件（如 `handler.go` 公共/注册、`lifecycle.go` 握手/断连、`query.go`/`update.go` 按协议分类；`mongo.go` 类型/构造，`mongo_*.go` 按实体，`cache.go` 缓存；`service` 按 Create/Query/Progress/Invite 等业务域拆）。新增功能沿用同级同名模块拆分，避免继续堆大文件；同类功能需要多文件时放到新增同级目录。

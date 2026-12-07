@@ -1,0 +1,375 @@
+name: mgame
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-build-args: &default-build-args
+  GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.0
+    command:
+      - etcd
+      - --name=etcd
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd:2380
+      - --initial-cluster=etcd=http://etcd:2380
+      - --initial-cluster-state=new
+    volumes:
+      - etcd-data:/etcd-data
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [mgame]
+
+  mongo:
+    image: mongo:7
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [mgame]
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [mgame]
+
+  guild:
+    build:
+      context: ../..
+      target: guild
+      args: *default-build-args
+    image: ${REGISTRY:-registry.example.com/mgame}/guild:${TAG:-dev}
+    ports:
+      - "127.0.0.1:8903:8903"
+      - "127.0.0.1:9104:9104"
+    volumes:
+      - ./config/guild.yaml:/app/config/guild.yaml:ro
+    depends_on:
+      etcd:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9104/metrics >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging: *default-logging
+    networks: [mgame]
+
+  rank:
+    build:
+      context: ../..
+      target: rank
+      args: *default-build-args
+    image: ${REGISTRY:-registry.example.com/mgame}/rank:${TAG:-dev}
+    ports:
+      - "127.0.0.1:8904:8904"
+      - "127.0.0.1:9105:9105"
+    volumes:
+      - ./config/rank.yaml:/app/config/rank.yaml:ro
+    depends_on:
+      etcd:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9105/metrics >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging: *default-logging
+    networks: [mgame]
+
+  chat:
+    build:
+      context: ../..
+      target: chat
+      args: *default-build-args
+    image: ${REGISTRY:-registry.example.com/mgame}/chat:${TAG:-dev}
+    ports:
+      - "127.0.0.1:8905:8905"
+      - "127.0.0.1:9106:9106"
+    volumes:
+      - ./config/chat.yaml:/app/config/chat.yaml:ro
+    depends_on:
+      etcd:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9106/metrics >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging: *default-logging
+    networks: [mgame]
+
+  mail:
+    build:
+      context: ../..
+      target: mail
+      args: *default-build-args
+    image: ${REGISTRY:-registry.example.com/mgame}/mail:${TAG:-dev}
+    ports:
+      - "127.0.0.1:8906:8906"
+      - "127.0.0.1:9107:9107"
+    volumes:
+      - ./config/mail.yaml:/app/config/mail.yaml:ro
+    depends_on:
+      etcd:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9107/metrics >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging: *default-logging
+    networks: [mgame]
+
+  activity:
+    build:
+      context: ../..
+      target: activity
+      args: *default-build-args
+    image: ${REGISTRY:-registry.example.com/mgame}/activity:${TAG:-dev}
+    ports:
+      - "127.0.0.1:8907:8907"
+      - "127.0.0.1:9108:9108"
+    volumes:
+      - ./config/activity.yaml:/app/config/activity.yaml:ro
+      - ../../data/generated:/app/data/generated:ro
+    depends_on:
+      etcd:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9108/metrics >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging: *default-logging
+    networks: [mgame]
+
+  game:
+    build:
+      context: ../..
+      target: game
+      args: *default-build-args
+    image: ${REGISTRY:-registry.example.com/mgame}/game:${TAG:-dev}
+    ports:
+      - "127.0.0.1:8901:8901"
+      - "127.0.0.1:9102:9102"
+    volumes:
+      - ./config/game.yaml:/app/config/game.yaml:ro
+      - ../../data/generated:/app/data/generated:ro
+    depends_on:
+      etcd:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      guild:
+        condition: service_started
+      rank:
+        condition: service_started
+      chat:
+        condition: service_started
+      mail:
+        condition: service_started
+      activity:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9102/metrics >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging: *default-logging
+    networks: [mgame]
+
+  game2:
+    profiles: ["game2"]
+    build:
+      context: ../..
+      target: game
+      args: *default-build-args
+    image: ${REGISTRY:-registry.example.com/mgame}/game:${TAG:-dev}
+    command: ["-config", "/app/config/game2.yaml"]
+    ports:
+      - "127.0.0.1:8902:8902"
+      - "127.0.0.1:9103:9103"
+    volumes:
+      - ./config/game2.yaml:/app/config/game2.yaml:ro
+      - ../../data/generated:/app/data/generated:ro
+    depends_on:
+      etcd:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9103/metrics >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging: *default-logging
+    networks: [mgame]
+
+  gate:
+    build:
+      context: ../..
+      target: gate
+      args: *default-build-args
+    image: ${REGISTRY:-registry.example.com/mgame}/gate:${TAG:-dev}
+    ports:
+      - "127.0.0.1:8801:8801"
+      - "127.0.0.1:9101:9101"
+    volumes:
+      - ./config/gate.yaml:/app/config/gate.yaml:ro
+    depends_on:
+      etcd:
+        condition: service_healthy
+      game:
+        condition: service_started
+      rank:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9101/metrics >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging: *default-logging
+    networks: [mgame]
+
+  gate-wss:
+    profiles: ["wss"]
+    build:
+      context: ../..
+      target: gate
+      args: *default-build-args
+    image: ${REGISTRY:-registry.example.com/mgame}/gate:${TAG:-dev}
+    command: ["-config", "/app/config/gate.wss.yaml"]
+    ports:
+      - "127.0.0.1:8802:8802"
+      - "127.0.0.1:9111:9111"
+    volumes:
+      - ./config/gate.wss.yaml:/app/config/gate.wss.yaml:ro
+      - ../../certs:/app/certs:ro
+    depends_on:
+      etcd:
+        condition: service_healthy
+      game:
+        condition: service_started
+      rank:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9111/metrics >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging: *default-logging
+    networks: [mgame]
+
+  center:
+    build:
+      context: ../..
+      target: center
+      args: *default-build-args
+    image: ${REGISTRY:-registry.example.com/mgame}/center:${TAG:-dev}
+    ports:
+      - "127.0.0.1:8808:8808"
+      - "127.0.0.1:9109:9109"
+    volumes:
+      - ./config/center.yaml:/app/config/center.yaml:ro
+    depends_on:
+      etcd:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      gate:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8808/healthz >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging: *default-logging
+    networks: [mgame]
+
+volumes:
+  etcd-data:
+  mongo-data:
+  redis-data:
+
+networks:
+  mgame:
+    driver: bridge

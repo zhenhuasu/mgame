@@ -1,0 +1,38 @@
+listen: "0.0.0.0:8903"
+logLevel: info
+
+log:
+  format: json
+  file:
+    enabled: false
+  loki:
+    enabled: false
+
+metrics:
+  enabled: true
+  listen: "0.0.0.0:9104"
+  path: "/metrics"
+
+serverId: "1"
+guildSecret: "CHANGE_ME_GUILD_SECRET"
+guildId: ""
+advertise: "guild:8903"
+
+registry:
+  endpoints: ["etcd.example.com:2379"]
+  prefix: ""
+  ttl: 10
+
+mongo:
+  uri: "mongodb://mongo.example.com:27017"
+  database: "mgame"
+
+redis:
+  addr: "redis.example.com:6379"
+  password: ""
+  db: 0
+
+guild:
+  maxMembers: 50
+  nameMaxLen: 24
+  noticeMaxLen: 200

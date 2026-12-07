@@ -100,7 +100,12 @@ mgame/
 ├── client/              # 测试客户端（Ping / 登录 / 广播 / Hello / 公会 / 排行榜 / 任务 / 道具 / 聊天 / 邮件 / 活动）
 ├── proto/               # protobuf（gate.proto 客户端协议 + inner.proto 内网协议）
 ├── config/              # 配置加载与各服务 yaml
-├── deploy/monitoring/   # Prometheus + Grafana（Compose / 抓取配置 / 预置面板）
+├── deploy/
+│   ├── docker/          # 容器专用配置 + Compose
+│   ├── k8s/             # Kustomize base / overlays / dev-deps
+│   └── monitoring/      # Prometheus + Grafana（Compose / 抓取配置 / 预置面板）
+├── Dockerfile           # 8 服务多目标镜像
+├── Makefile             # Docker / Compose / K8s 快捷命令
 └── AGENTS.md            # 项目约定与实现细节
 ```
 
@@ -213,6 +218,44 @@ redis-cli get mgame:mail:seq                                           # 全局�
 - **管理端接口**：`/api/v1/admin/{login,me,versions,hot-updates,servers,activities,gifts,operation-logs}`；`servers` 仅只读，数据来自 etcd 中的 gate 注册。
 - **操作日志**：记录登录成功/失败与管理端写操作（礼包/活动/版本/热更的 create/update/delete），不记录 GET、密码和请求体；字段含操作人、动作、方法、路径、目标 ID、IP、request_id、状态码、结果、说明、时间；`center_operation_logs.created_at` 建 90 天 TTL 索引。
 - **初始管理员**：由 `config/center.yaml` 的 `admin.bootstrap*` 在管理员表为空时创建。
+
+## Docker / Compose / Kubernetes
+
+- **镜像**：`Dockerfile` 提供 `gate/game/guild/rank/chat/mail/activity/center` 八个 target，默认镜像仓库 `registry.example.com/mgame`、tag `dev`；`game2` 复用 game 镜像，`gate-wss` 复用 gate 镜像。
+- **容器配置**：`deploy/docker/config/*.yaml` 是容器专用配置，本地 `config/*.yaml` 保持不变。容器配置把监听地址改为 `0.0.0.0`、etcd/Mongo/Redis 改为 Compose 服务名、关闭文件日志并开启 metrics。
+- **多架构**：默认 `linux/amd64,linux/arm64`，通过 `docker buildx` 构建；Go/Node builder 使用 `BUILDPLATFORM`，最终镜像才切目标架构。
+- **Compose**：包含 etcd/Mongo/Redis + 8 服务，gate `8801`、center `8808` 默认只绑定 `127.0.0.1`；metrics `9101-9109` 绑定本机供现有 `deploy/monitoring` 抓取。
+- **K8s**：`deploy/k8s/base` 连接外部 etcd/Mongo/Redis 并全部单副本；`deploy/k8s/overlays/dev` 引入单副本 `dev-deps`；`overlays/prod` 只切换镜像 tag，生产地址/密钥需替换 `base/config` 或使用 External Secrets。
+- **单副本限制**：当前 `advertise` 是静态配置，K8s 多副本会让多个 Pod 注册同一地址；需要多 game 副本时再改 StatefulSet/headless 或每 Pod 配置注入。
+
+```bash
+# 本地单架构构建（网络受限时可指定 GOPROXY）
+make docker-build
+GOPROXY=https://goproxy.cn,direct make docker-build
+
+# 多架构构建并推送（需要先 docker buildx create --use）
+make docker-push REGISTRY=registry.example.com/mgame TAG=dev
+
+# Compose 全栈（默认 gate 8801、center 8808；metrics 9101-9109）
+docker compose -f deploy/docker/docker-compose.yml up -d --build
+curl -s http://127.0.0.1:8808/healthz
+curl -s http://127.0.0.1:8808/api/v1/client/servers
+
+# 可选：第二个 game 实例 / wss gate（需要 certs/ 下证书）
+docker compose -f deploy/docker/docker-compose.yml --profile game2 up -d game2
+docker compose -f deploy/docker/docker-compose.yml --profile wss up -d gate-wss
+
+# K8s（需先安装 kubectl/kustomize；base 的 etcd/Mongo/Redis 为外部占位地址）
+make k8s-dev
+kubectl -n mgame get pods
+kubectl -n mgame port-forward svc/gate 8801:8801
+kubectl -n mgame port-forward svc/center 8808:8808
+
+# 仅渲染 K8s 清单
+make k8s-render
+```
+
+> 生产 secret（HMAC/JWT/Mongo/Redis/admin）不要提交；K8s Secret 不是加密，建议使用 External Secrets / Sealed Secrets。当前 etcd client 仅支持 endpoints，不支持 TLS 证书配置。
 
 ## 配置
 

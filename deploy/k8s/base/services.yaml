@@ -1,0 +1,159 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: gate
+  namespace: mgame
+  labels:
+    app.kubernetes.io/name: gate
+    app.kubernetes.io/part-of: mgame
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: gate
+  ports:
+    - name: ws
+      port: 8801
+      targetPort: svc
+    - name: metrics
+      port: 9101
+      targetPort: metrics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: game
+  namespace: mgame
+  labels:
+    app.kubernetes.io/name: game
+    app.kubernetes.io/part-of: mgame
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: game
+  ports:
+    - name: tcp
+      port: 8901
+      targetPort: svc
+    - name: metrics
+      port: 9102
+      targetPort: metrics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: guild
+  namespace: mgame
+  labels:
+    app.kubernetes.io/name: guild
+    app.kubernetes.io/part-of: mgame
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: guild
+  ports:
+    - name: tcp
+      port: 8903
+      targetPort: svc
+    - name: metrics
+      port: 9104
+      targetPort: metrics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rank
+  namespace: mgame
+  labels:
+    app.kubernetes.io/name: rank
+    app.kubernetes.io/part-of: mgame
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: rank
+  ports:
+    - name: tcp
+      port: 8904
+      targetPort: svc
+    - name: metrics
+      port: 9105
+      targetPort: metrics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat
+  namespace: mgame
+  labels:
+    app.kubernetes.io/name: chat
+    app.kubernetes.io/part-of: mgame
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: chat
+  ports:
+    - name: tcp
+      port: 8905
+      targetPort: svc
+    - name: metrics
+      port: 9106
+      targetPort: metrics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mail
+  namespace: mgame
+  labels:
+    app.kubernetes.io/name: mail
+    app.kubernetes.io/part-of: mgame
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: mail
+  ports:
+    - name: tcp
+      port: 8906
+      targetPort: svc
+    - name: metrics
+      port: 9107
+      targetPort: metrics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: activity
+  namespace: mgame
+  labels:
+    app.kubernetes.io/name: activity
+    app.kubernetes.io/part-of: mgame
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: activity
+  ports:
+    - name: tcp
+      port: 8907
+      targetPort: svc
+    - name: metrics
+      port: 9108
+      targetPort: metrics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: center
+  namespace: mgame
+  labels:
+    app.kubernetes.io/name: center
+    app.kubernetes.io/part-of: mgame
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: center
+  ports:
+    - name: http
+      port: 8808
+      targetPort: svc
+    - name: metrics
+      port: 9109
+      targetPort: metrics

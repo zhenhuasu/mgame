@@ -1,0 +1,60 @@
+listen: "0.0.0.0:8902"
+logLevel: info
+
+log:
+  format: json
+  file:
+    enabled: false
+  loki:
+    enabled: false
+
+metrics:
+  enabled: true
+  listen: "0.0.0.0:9103"
+  path: "/metrics"
+
+serverId: "1"
+index: 2
+serverOpenAt: "2026-01-01T00:00:00+08:00"
+gateSecret: "dev-gate-secret"
+gameId: ""
+advertise: "game2:8902"
+
+registry:
+  endpoints: ["etcd:2379"]
+  prefix: ""
+  ttl: 10
+
+mongo:
+  uri: "mongodb://mongo:27017"
+  database: "mgame"
+
+redis:
+  addr: "redis:6379"
+  password: ""
+  db: 0
+
+user:
+  prefix: "mgame:user:"
+  ttl: 300
+  autoCreateRole: true
+
+guildServers: ["guild:8903"]
+guildSecret: "dev-guild-secret"
+rankServers: ["rank:8904"]
+rankSecret: "dev-rank-secret"
+chatServers: ["chat:8905"]
+chatSecret: "dev-chat-secret"
+mailServers: ["mail:8906"]
+mailSecret: "dev-mail-secret"
+activityServers: ["activity:8907"]
+activitySecret: "dev-activity-secret"
+
+role:
+  expBase: 100
+  powerPerLevel: 100
+  maxLevel: 100
+
+data:
+  itemsFile: "data/generated/items.pb"
+  tasksFile: "data/generated/tasks.pb"

@@ -1,0 +1,39 @@
+listen: "0.0.0.0:8905"
+logLevel: info
+
+log:
+  format: json
+  file:
+    enabled: false
+  loki:
+    enabled: false
+
+metrics:
+  enabled: true
+  listen: "0.0.0.0:9106"
+  path: "/metrics"
+
+serverId: "1"
+chatSecret: "dev-chat-secret"
+chatId: ""
+advertise: "chat:8905"
+
+registry:
+  endpoints: ["etcd:2379"]
+  prefix: ""
+  ttl: 10
+
+mongo:
+  uri: "mongodb://mongo:27017"
+  database: "mgame"
+
+redis:
+  addr: "redis:6379"
+  password: ""
+  db: 0
+
+chat:
+  maxContentLen: 500
+  defaultHistory: 20
+  maxHistory: 100
+  retentionDays: 30

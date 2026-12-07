@@ -33,3 +33,7 @@ __pycache__/
 /web/dist/
 /center/webui/dist/*
 !/center/webui/dist/.keep
+
+# 容器/K8s 本地覆盖
+/deploy/docker/config/*.local.yaml
+/deploy/k8s/overlays/prod/config/

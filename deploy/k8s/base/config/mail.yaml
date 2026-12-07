@@ -1,0 +1,45 @@
+listen: "0.0.0.0:8906"
+logLevel: info
+
+log:
+  format: json
+  file:
+    enabled: false
+  loki:
+    enabled: false
+
+metrics:
+  enabled: true
+  listen: "0.0.0.0:9107"
+  path: "/metrics"
+
+serverId: "1"
+mailSecret: "CHANGE_ME_MAIL_SECRET"
+mailId: ""
+advertise: "mail:8906"
+
+registry:
+  endpoints: ["etcd.example.com:2379"]
+  prefix: ""
+  ttl: 10
+
+mongo:
+  uri: "mongodb://mongo.example.com:27017"
+  database: "mgame"
+
+redis:
+  addr: "redis.example.com:6379"
+  password: ""
+  db: 0
+
+mail:
+  maxTitleLen: 100
+  maxContentLen: 2000
+  maxAttachments: 20
+  defaultPageSize: 20
+  maxPageSize: 100
+  defaultExpireDays: 30
+  batchSize: 200
+  batchIntervalMs: 50
+  cacheTTLSeconds: 30
+  rolesCollection: "roles"

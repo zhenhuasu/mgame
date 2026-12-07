@@ -21,9 +21,9 @@ func Ensure(ctx context.Context, coll *mongo.Collection, models ...mongo.IndexMo
 	return nil
 }
 
-// DropIfExists 删除索引；索引不存在视为成功（便于索引演进幂等）
+// DropIfExists 删除索引；索引或集合不存在视为成功（便于索引演进幂等）
 func DropIfExists(ctx context.Context, coll *mongo.Collection, name string) error {
-	if err := coll.Indexes().DropOne(ctx, name); err != nil && !isIndexNotFound(err) {
+	if err := coll.Indexes().DropOne(ctx, name); err != nil && !isIndexNotFound(err) && !isNamespaceNotFound(err) {
 		return fmt.Errorf("mongo %s: drop index %s: %w", coll.Name(), name, err)
 	}
 	return nil
@@ -62,4 +62,16 @@ func isIndexNotFound(err error) bool {
 		return true
 	}
 	return strings.Contains(err.Error(), "index not found")
+}
+
+// isNamespaceNotFound 判断 DropOne 目标集合尚未创建（CommandError code 26 NamespaceNotFound）
+func isNamespaceNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	var ce mongo.CommandError
+	if errors.As(err, &ce) && ce.Code == 26 {
+		return true
+	}
+	return strings.Contains(err.Error(), "ns not found")
 }

@@ -1,0 +1,33 @@
+listen: "0.0.0.0:8904"
+logLevel: info
+
+log:
+  format: json
+  file:
+    enabled: false
+  loki:
+    enabled: false
+
+metrics:
+  enabled: true
+  listen: "0.0.0.0:9105"
+  path: "/metrics"
+
+serverId: "1"
+rankSecret: "dev-rank-secret"
+rankId: ""
+advertise: "rank:8904"
+
+registry:
+  endpoints: ["etcd:2379"]
+  prefix: ""
+  ttl: 10
+
+redis:
+  addr: "redis:6379"
+  password: ""
+  db: 0
+
+rank:
+  defaultLimit: 20
+  maxLimit: 100

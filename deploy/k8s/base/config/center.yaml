@@ -1,0 +1,56 @@
+listen: "0.0.0.0:8808"
+mode: release
+logLevel: info
+
+log:
+  format: json
+  file:
+    enabled: false
+  loki:
+    enabled: false
+
+metrics:
+  enabled: true
+  listen: "0.0.0.0:9109"
+  path: "/metrics"
+
+serverId: "1"
+centerId: ""
+advertise: "https://gm.example.com"
+
+registry:
+  endpoints: ["etcd.example.com:2379"]
+  prefix: ""
+  ttl: 10
+
+mongo:
+  uri: "mongodb://mongo.example.com:27017"
+  database: "mgame"
+
+redis:
+  addr: "redis.example.com:6379"
+  password: ""
+  db: 0
+
+cache:
+  prefix: "mgame:center:"
+  ttlSeconds: 60
+
+client:
+  defaultPlatform: "android"
+  defaultChannel: "default"
+
+admin:
+  jwtSecret: "CHANGE_ME_CENTER_ADMIN_JWT_SECRET"
+  tokenTTLSeconds: 7200
+  bootstrapUsername: "admin"
+  bootstrapPassword: "CHANGE_ME_ADMIN_PASSWORD"
+
+http:
+  readTimeoutSeconds: 10
+  writeTimeoutSeconds: 10
+  idleTimeoutSeconds: 60
+  maxBodyBytes: 1048576
+
+cors:
+  allowedOrigins: ["https://gm.example.com"]
