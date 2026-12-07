@@ -225,7 +225,7 @@ redis-cli get mgame:mail:seq                                           # 全局�
 - **容器配置**：`deploy/docker/config/*.yaml` 是容器专用配置，本地 `config/*.yaml` 保持不变。容器配置把监听地址改为 `0.0.0.0`、etcd/Mongo/Redis 改为 Compose 服务名、关闭文件日志并开启 metrics。
 - **多架构**：默认 `linux/amd64,linux/arm64`，通过 `docker buildx` 构建；Go/Node builder 使用 `BUILDPLATFORM`，最终镜像才切目标架构。
 - **Compose**：包含 etcd/Mongo/Redis + 8 服务，gate `8801`、center `8808` 默认只绑定 `127.0.0.1`；metrics `9101-9109` 绑定本机供现有 `deploy/monitoring` 抓取。
-- **K8s**：`deploy/k8s/base` 连接外部 etcd/Mongo/Redis 并全部单副本；`deploy/k8s/overlays/dev` 引入单副本 `dev-deps`；`overlays/prod` 只切换镜像 tag，生产地址/密钥需替换 `base/config` 或使用 External Secrets。
+- **K8s**：`deploy/k8s/base` 连接外部 etcd/Mongo/Redis 并全部单副本；`deploy/k8s/overlays/dev` 引入单副本 `dev-deps`；`overlays/prod` 只切换镜像 tag，生产地址/密钥需替换 `base/config` 或使用 External Secrets。详细部署步骤与每个文件的作用见 [deploy/k8s/README.md](deploy/k8s/README.md)。
 - **单副本限制**：当前 `advertise` 是静态配置，K8s 多副本会让多个 Pod 注册同一地址；需要多 game 副本时再改 StatefulSet/headless 或每 Pod 配置注入。
 
 ```bash

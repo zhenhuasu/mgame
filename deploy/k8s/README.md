@@ -1,0 +1,495 @@
+# mgame Kubernetes 部署说明
+
+本文档说明如何在 Kubernetes 中部署 mgame 的 8 个服务：
+
+`gate`、`game`、`guild`、`rank`、`chat`、`mail`、`activity`、`center`。
+
+部署清单使用 Kustomize 管理，分为三层：
+
+- `base/`：所有环境共用的 Deployment / Service / Ingress / 基础配置，默认连接**外部** etcd、MongoDB、Redis。
+- `dev-deps/`：仅开发环境使用，在集群内部署单副本 etcd / MongoDB / Redis。
+- `overlays/dev/`：开发环境 overlay，引入 `dev-deps` 并替换为开发配置。
+- `overlays/prod/`：生产环境 overlay，只切换镜像 tag，依赖外部 etcd / MongoDB / Redis。
+
+> 当前所有服务都是**单副本**，且 `advertise` 是静态配置（写死在每个服务的 YAML 中）。
+> 直接扩成多副本会让多个 Pod 注册相同地址，因此当前清单使用 `strategy: Recreate`，不支持滚动多副本。
+
+---
+
+## 1. 前置条件
+
+### 1.1 本地工具
+
+需要至少安装：
+
+- `kubectl`（推荐 1.28+，自带 `kubectl kustomize`）
+- 可选：独立 `kustomize`（v5+）
+- 可选：`docker` / `docker buildx`，用于构建和推送镜像
+
+检查：
+
+```bash
+kubectl version --client
+kubectl kustomize deploy/k8s/overlays/dev >/dev/null && echo "kustomize ok"
+```
+
+### 1.2 集群依赖
+
+生产 / base 部署需要提前准备：
+
+- 可访问的 etcd：`etcd.example.com:2379`（占位地址，需替换）
+- 可访问的 MongoDB：`mongodb://mongo.example.com:27017`（占位地址，需替换）
+- 可访问的 Redis：`redis.example.com:6379`（占位地址，需替换）
+- 镜像仓库可被集群拉取
+- Ingress Controller（默认清单使用 `ingressClassName: nginx`）
+- TLS 证书 Secret（默认名为 `mgame-tls`）
+
+开发 overlay 会自带 etcd / MongoDB / Redis，但要求集群有可用的默认 `StorageClass`，因为三个依赖都使用 PVC：
+
+| 依赖 | 存储请求 |
+|---|---|
+| etcd | `1Gi` |
+| MongoDB | `2Gi` |
+| Redis | `1Gi` |
+
+如果没有默认 StorageClass，需要先给 `deploy/k8s/dev-deps/*.yaml` 的 `volumeClaimTemplates` 补上 `storageClassName`。
+
+### 1.3 端口规划
+
+| 服务 | 业务端口 | metrics 端口 |
+|---|---:|---:|
+| gate | 8801 | 9101 |
+| game | 8901 | 9102 |
+| guild | 8903 | 9104 |
+| rank | 8904 | 9105 |
+| chat | 8905 | 9106 |
+| mail | 8906 | 9107 |
+| activity | 8907 | 9108 |
+| center | 8808 | 9109 |
+
+业务端口通过 `Service` 在集群内暴露；外部访问通过 Ingress 或 `kubectl port-forward`。
+
+---
+
+## 2. 目录结构与文件职责
+
+```text
+deploy/k8s/
+├── README.md                         # 本文档
+├── base/
+│   ├── namespace.yaml                # 命名空间
+│   ├── deployments.yaml              # 8 个服务的 Deployment
+│   ├── services.yaml                 # 8 个服务的 ClusterIP Service
+│   ├── ingress.yaml                  # gate WebSocket + center HTTP 的 Ingress
+│   ├── kustomization.yaml            # base 资源入口 + 基础配置 secretGenerator
+│   └── config/
+│       ├── gate.yaml                 # gate 基础配置（外部依赖占位）
+│       ├── game.yaml                 # game 基础配置（外部依赖占位）
+│       ├── guild.yaml                # guild 基础配置（外部依赖占位）
+│       ├── rank.yaml                 # rank 基础配置（外部依赖占位）
+│       ├── chat.yaml                 # chat 基础配置（外部依赖占位）
+│       ├── mail.yaml                 # mail 基础配置（外部依赖占位）
+│       ├── activity.yaml             # activity 基础配置（外部依赖占位）
+│       └── center.yaml               # center 基础配置（外部依赖占位）
+├── dev-deps/
+│   ├── kustomization.yaml            # dev-deps 入口
+│   ├── etcd.yaml                     # 开发用单副本 etcd
+│   ├── mongo.yaml                    # 开发用单副本 MongoDB
+│   └── redis.yaml                    # 开发用单副本 Redis
+└── overlays/
+    ├── dev/
+    │   ├── kustomization.yaml        # 开发环境入口（base + dev-deps + dev 配置）
+    │   └── config/
+    │       ├── gate.yaml             # 开发环境 gate 配置
+    │       ├── game.yaml             # 开发环境 game 配置
+    │       ├── guild.yaml            # 开发环境 guild 配置
+    │       ├── rank.yaml             # 开发环境 rank 配置
+    │       ├── chat.yaml             # 开发环境 chat 配置
+    │       ├── mail.yaml             # 开发环境 mail 配置
+    │       ├── activity.yaml         # 开发环境 activity 配置
+    │       └── center.yaml           # 开发环境 center 配置
+    └── prod/
+        └── kustomization.yaml        # 生产环境入口（base + prod 镜像 tag）
+```
+
+### 2.1 `base/` 文件说明
+
+| 文件 | 作用 |
+|---|---|
+| `namespace.yaml` | 创建 `mgame` 命名空间，所有资源默认部署到该 namespace。 |
+| `deployments.yaml` | 定义 8 个服务的 Deployment：单副本、`Recreate` 更新策略、非 root、只读根文件系统、资源限制、启动/存活/就绪探针。 |
+| `services.yaml` | 定义 8 个 ClusterIP Service，同时暴露业务端口和 metrics 端口，供集群内部访问与 Prometheus 抓取。 |
+| `ingress.yaml` | 定义 nginx Ingress：`game.example.com/ws` 转发到 gate `8801`，`gm.example.com/` 转发到 center `8808`；包含 WebSocket 超时/关闭缓冲配置和 TLS。 |
+| `kustomization.yaml` | base 入口：引用上述资源，并用 `secretGenerator` 把 `base/config/*.yaml` 打成 `mgame-config` Secret。 |
+
+### 2.2 `base/config/` 文件说明
+
+这些是生产/基础环境配置，默认使用外部依赖占位地址，并包含 `CHANGE_ME_*` 密钥占位。
+
+| 文件 | 作用与关键点 |
+|---|---|
+| `gate.yaml` | gate 配置：`protocol: ws`、监听 `8801`、metrics `9101`、`auth.mode: jwt`、etcd `etcd.example.com:2379`、`advertise: wss://game.example.com/ws`。需要替换 JWT/HMAC 密钥和域名。 |
+| `game.yaml` | game 配置：监听 `8901`、metrics `9102`、Mongo/Redis 外部地址、guild/rank/chat/mail/activity 外部地址，以及 `items.pb` / `tasks.pb` 路径。 |
+| `guild.yaml` | guild 配置：监听 `8903`、metrics `9104`、Mongo/Redis 外部地址、etcd 发现。 |
+| `rank.yaml` | rank 配置：监听 `8904`、metrics `9105`、Redis 外部地址。rank 只依赖 Redis。 |
+| `chat.yaml` | chat 配置：监听 `8905`、metrics `9106`、Mongo/Redis 外部地址，以及消息保留天数等参数。 |
+| `mail.yaml` | mail 配置：监听 `8906`、metrics `9107`、Mongo/Redis 外部地址，以及分页/附件/缓存等参数。 |
+| `activity.yaml` | activity 配置：监听 `8907`、metrics `9108`、`activities.pb` 路径；不依赖 Mongo/Redis。 |
+| `center.yaml` | center 配置：HTTP 监听 `8808`、metrics `9109`、etcd/Mongo/Redis 外部地址、JWT Secret、初始管理员、CORS。 |
+
+> 所有配置文件都会被 `secretGenerator` 打成 **一个** `mgame-config` Secret。
+> Pod 通过 `subPath` 只挂载自己需要的那个 YAML 到 `/app/config/<service>.yaml`。
+
+### 2.3 `dev-deps/` 文件说明
+
+仅用于开发环境，不要在共享/生产集群直接使用。
+
+| 文件 | 作用 |
+|---|---|
+| `kustomization.yaml` | 引用 `etcd.yaml`、`mongo.yaml`、`redis.yaml` 三个开发依赖。 |
+| `etcd.yaml` | 单副本 etcd 3.5：headless Service `etcd` + StatefulSet + `1Gi` PVC；供服务通过 `etcd:2379` 注册/发现。 |
+| `mongo.yaml` | 单副本 MongoDB 7：headless Service `mongo` + StatefulSet + `2Gi` PVC；供 game/guild/chat/mail/center 使用。 |
+| `redis.yaml` | 单副本 Redis 7（AOF 开启）：headless Service `redis` + StatefulSet + `1Gi` PVC；供 game/rank/guild/chat/mail/center 使用。 |
+
+### 2.4 `overlays/dev/` 文件说明
+
+| 文件 | 作用 |
+|---|---|
+| `kustomization.yaml` | 组合 `base` + `dev-deps`；把镜像 tag 固定为 `dev`；用 `secretGenerator behavior: replace` 替换 `mgame-config` 为开发配置。 |
+| `config/gate.yaml` | 开发 gate 配置：`advertise: ws://127.0.0.1:8801/ws`，便于本机 `port-forward` 后客户端连接；使用开发密钥。 |
+| `config/game.yaml` | 开发 game 配置：连接 `etcd:2379`、`mongodb://mongo:27017`、`redis:6379`。 |
+| `config/guild.yaml` | 开发 guild 配置：连接集群内 `etcd:2379`、`mongo:27017`、`redis:6379`。 |
+| `config/rank.yaml` | 开发 rank 配置：连接集群内 `etcd:2379`、`redis:6379`。 |
+| `config/chat.yaml` | 开发 chat 配置：连接集群内 `etcd:2379`、`mongo:27017`、`redis:6379`。 |
+| `config/mail.yaml` | 开发 mail 配置：连接集群内 `etcd:2379`、`mongo:27017`、`redis:6379`。 |
+| `config/activity.yaml` | 开发 activity 配置：连接集群内 `etcd:2379`。 |
+| `config/center.yaml` | 开发 center 配置：连接集群内 `etcd:2379`、`mongo:27017`、`redis:6379`，`advertise: http://center:8808`。 |
+
+### 2.5 `overlays/prod/` 文件说明
+
+| 文件 | 作用 |
+|---|---|
+| `kustomization.yaml` | 生产入口：引用 `base`，把 8 个服务镜像 tag 切换为 `prod`。它**不包含** `dev-deps`，因此生产必须提供外部 etcd / MongoDB / Redis。 |
+
+> 当前 `overlays/prod/kustomization.yaml` 只切换 tag，生产地址和密钥需要改 `base/config/*.yaml`，或改用 External Secrets / Sealed Secrets 注入。
+> `/deploy/k8s/overlays/prod/config/` 已被 `.gitignore` 忽略，可用于本地生产覆盖配置；如新增该目录，需要在 `overlays/prod/kustomization.yaml` 中自行添加对应的 `secretGenerator`。
+
+---
+
+## 3. 部署前准备
+
+### 3.1 构建并推送镜像
+
+本地单架构构建：
+
+```bash
+make docker-build
+# 网络受限时：
+GOPROXY=https://goproxy.cn,direct make docker-build
+```
+
+多架构构建并推送（需要先创建 buildx builder）：
+
+```bash
+docker buildx create --name mgame --use
+make docker-push REGISTRY=registry.example.com/mgame TAG=dev
+```
+
+也可以单独构建某个服务：
+
+```bash
+docker build --target center \
+  --build-arg GOPROXY=https://goproxy.cn,direct \
+  -t registry.example.com/mgame/center:dev .
+docker push registry.example.com/mgame/center:dev
+```
+
+镜像默认名称：
+
+```text
+registry.example.com/mgame/<service>:<tag>
+```
+
+如果使用其他仓库，需要同步修改 `overlays/*/kustomization.yaml` 中的 `images`，或直接编辑对应 Deployment 的 `image`。
+
+### 3.2 配置外部 etcd / MongoDB / Redis
+
+生产 / base 部署前至少修改：
+
+- `base/config/gate.yaml`、`game.yaml`、`guild.yaml`、`rank.yaml`、`chat.yaml`、`mail.yaml`、`activity.yaml`、`center.yaml` 中的 `registry.endpoints`。
+- 所有使用 Mongo / Redis 的服务配置中的 `mongo.uri`、`redis.addr`、密码和 DB。
+- 所有 `CHANGE_ME_*`：
+  - `gate.auth.jwtSecret`
+  - `gate.gateSecret`
+  - `gate.rankSecret`
+  - `game.gateSecret`
+  - `game.guildSecret`
+  - `game.rankSecret`
+  - `game.chatSecret`
+  - `game.mailSecret`
+  - `game.activitySecret`
+  - `center.admin.jwtSecret` / `admin.bootstrapUsername` / `admin.bootstrapPassword`
+
+> `config.LoadYAML` **不支持环境变量插值**，所以不要把 `${VAR}` 写进 YAML。
+> 生产建议使用 External Secrets / Sealed Secrets，把完整 YAML 内容注入为 `mgame-config` Secret。
+
+### 3.3 配置域名、advertise 和 Ingress
+
+需要保证 `advertise` 是客户端/其他服务真实可达的地址：
+
+- `base/config/gate.yaml`：`advertise: wss://game.example.com/ws`
+- `base/config/center.yaml`：`advertise: https://gm.example.com`
+- 其他服务使用集群内 Service DNS，如 `game:8901`、`guild:8903`、`rank:8904`、`chat:8905`、`mail:8906`、`activity:8907`。
+
+`base/ingress.yaml` 默认：
+
+| Host | Path | Backend |
+|---|---|---|
+| `game.example.com` | `/ws` | `gate:8801` |
+| `gm.example.com` | `/` | `center:8808` |
+
+按实际域名修改 `ingress.yaml` 的 hosts、TLS hosts，以及上面的 `advertise`。
+
+### 3.4 创建命名空间和 TLS Secret
+
+`base` / `dev` / `prod` 的 Kustomization 都会创建 `mgame` 命名空间。
+如果希望先创建 TLS Secret，可先单独应用命名空间：
+
+```bash
+kubectl apply -f deploy/k8s/base/namespace.yaml
+```
+
+使用自签或正式证书创建 Ingress TLS Secret：
+
+```bash
+kubectl -n mgame create secret tls mgame-tls \
+  --cert=/path/to/fullchain.pem \
+  --key=/path/to/privkey.pem
+```
+
+如果使用 cert-manager 或其他证书管理方案，可以保留 `mgame-tls` 名称并让证书控制器创建，或修改 `base/ingress.yaml` 的 `tls.secretName`。
+
+---
+
+## 4. 部署开发环境
+
+开发 overlay 会同时部署：
+
+- `mgame` 命名空间
+- 8 个业务服务
+- 单副本 etcd / MongoDB / Redis（带 PVC）
+
+命令：
+
+```bash
+make k8s-dev
+# 等价于：
+kubectl apply -k deploy/k8s/overlays/dev
+```
+
+等待就绪：
+
+```bash
+kubectl -n mgame get pods
+kubectl -n mgame get svc
+kubectl -n mgame get pvc
+kubectl -n mgame rollout status deploy/game
+```
+
+本地访问：
+
+```bash
+# center Web-GM / API
+kubectl -n mgame port-forward svc/center 8808:8808
+curl -s http://127.0.0.1:8808/healthz
+curl -s http://127.0.0.1:8808/api/v1/client/servers
+
+# gate WebSocket（开发配置 advertise 为 ws://127.0.0.1:8801/ws）
+kubectl -n mgame port-forward svc/gate 8801:8801
+go run ./client -addr ws://127.0.0.1:8801/ws -account k8s-dev -uid 990001 -token t -version v1.0.0 -wait 1s -logout
+```
+
+查看 etcd 注册结果：
+
+```bash
+kubectl -n mgame exec -it etcd-0 -- \
+  etcdctl get --prefix /mgame/services/
+```
+
+开发 overlay 默认不依赖 Ingress；如果集群已有 nginx Ingress，也可以按需修改 hosts 和 TLS 后通过域名访问。
+
+---
+
+## 5. 部署生产 / 外部依赖环境
+
+生产 overlay 不部署 etcd / MongoDB / Redis，使用外部依赖。部署前确认：
+
+1. 已按第 3 节替换 `base/config/*.yaml` 中的外部地址和密钥。
+2. 已确认 `advertise`、Ingress host、TLS Secret 与实际域名一致。
+3. 镜像 `:prod` 已推送到集群可拉取的仓库。
+4. 外部 etcd / MongoDB / Redis 已允许 `mgame` 命名空间内的 Pod 访问。
+
+部署：
+
+```bash
+make k8s-prod
+# 等价于：
+kubectl apply -k deploy/k8s/overlays/prod
+```
+
+或先只渲染检查：
+
+```bash
+kubectl kustomize deploy/k8s/overlays/prod > /tmp/mgame-prod.yaml
+kubectl apply -f /tmp/mgame-prod.yaml
+```
+
+生产更新流程建议：
+
+```bash
+# 1. 构建并推送新 tag，例如 v1.2.3
+make docker-push REGISTRY=registry.example.com/mgame TAG=v1.2.3
+
+# 2. 修改 deploy/k8s/overlays/prod/kustomization.yaml 的 newTag 为 v1.2.3
+# 3. 应用
+kubectl apply -k deploy/k8s/overlays/prod
+
+# 4. 查看滚动/重建状态
+kubectl -n mgame rollout status deploy/gate
+kubectl -n mgame rollout status deploy/game
+kubectl -n mgame rollout status deploy/center
+```
+
+> 当前 Deployment 使用 `strategy: Recreate` + 单副本，更新时会有短暂中断。
+> gate/game 进程内的在线态不会跨 Pod 保留，客户端需要重连/重登。
+
+---
+
+## 6. 验证与排障
+
+### 6.1 基础检查
+
+```bash
+kubectl -n mgame get pods -o wide
+kubectl -n mgame get svc
+kubectl -n mgame get ingress
+kubectl -n mgame get events --sort-by=.lastTimestamp
+```
+
+所有 Pod 应处于 `Running` 且 readiness 通过。
+
+### 6.2 查看日志
+
+```bash
+kubectl -n mgame logs deploy/gate --tail=200
+kubectl -n mgame logs deploy/game --tail=200
+kubectl -n mgame logs deploy/center --tail=200
+kubectl -n mgame logs mongo-0 --tail=200
+```
+
+### 6.3 健康检查
+
+- center：`/healthz`（存活/启动）、`/readyz`（就绪）
+- 其他服务：liveness 使用 metrics `/metrics`，startup/readiness 使用 TCP 业务端口
+
+手动验证 center：
+
+```bash
+kubectl -n mgame port-forward svc/center 8808:8808
+curl -fsS http://127.0.0.1:8808/healthz
+curl -fsS http://127.0.0.1:8808/readyz
+curl -fsS 'http://127.0.0.1:8808/api/v1/client/servers'
+```
+
+### 6.4 metrics
+
+每个 Service 都暴露 metrics 端口，可在集群内抓取：
+
+```bash
+kubectl -n mgame port-forward svc/game 9102:9102
+curl -fsS http://127.0.0.1:9102/metrics | grep mgame_
+```
+
+Prometheus 在集群内抓取时，target 可直接使用：
+
+```text
+gate.mgame.svc:9101
+game.mgame.svc:9102
+guild.mgame.svc:9104
+rank.mgame.svc:9105
+chat.mgame.svc:9106
+mail.mgame.svc:9107
+activity.mgame.svc:9108
+center.mgame.svc:9109
+```
+
+### 6.5 配置不生效
+
+Pod 通过 `subPath` 挂载 `mgame-config` Secret 中的单个文件。
+更新 Secret / 配置后，`subPath` 不会自动刷新到运行中的容器，需要重启对应 Deployment：
+
+```bash
+kubectl -n mgame rollout restart deploy/gate
+kubectl -n mgame rollout restart deploy/game
+```
+
+### 6.6 Ingress / WebSocket 排障
+
+```bash
+kubectl -n mgame describe ingress mgame
+kubectl -n ingress-nginx logs deploy/ingress-nginx-controller --tail=200
+```
+
+确认：
+
+- `advertise` 的 host/path 与 Ingress 一致
+- TLS Secret 存在且证书匹配域名
+- WebSocket 路径为 `/ws`
+- Ingress 注解保留了长连接配置（`proxy-read-timeout` / `proxy-send-timeout` / `proxy-buffering`）
+
+---
+
+## 7. 更新、回滚与卸载
+
+### 7.1 更新镜像
+
+修改 `overlays/*/kustomization.yaml` 里的 `newTag`，或直接编辑 Deployment 的 `image`，然后：
+
+```bash
+kubectl apply -k deploy/k8s/overlays/prod
+kubectl -n mgame rollout status deploy/game
+```
+
+### 7.2 回滚
+
+```bash
+kubectl -n mgame rollout undo deploy/game
+kubectl -n mgame rollout undo deploy/gate
+```
+
+### 7.3 卸载
+
+```bash
+# 开发环境：会删除 dev-deps、业务资源以及命名空间
+kubectl delete -k deploy/k8s/overlays/dev
+
+# 生产环境：删除 mgame 命名空间及其中业务资源；外部 etcd/Mongo/Redis 不受影响
+kubectl delete -k deploy/k8s/overlays/prod
+```
+
+> 删除命名空间会级联删除其中的 PVC。开发环境如需要保留数据，请先备份或单独保留 PVC。
+
+---
+
+## 8. 注意事项与限制
+
+- **单副本限制**：当前 `advertise` 是静态配置，多副本会注册相同地址。需要多 game 副本时，应改为 StatefulSet/headless，或为每个 Pod 注入不同配置。
+- **更新中断**：`strategy: Recreate` + 单副本意味着更新期间服务短暂不可用。
+- **在线态不持久**：gate/game 的在线会话在进程内存中，Pod 重建后客户端需要重连/重登。
+- **配置无环境变量插值**：`config.LoadYAML` 不解析 `${VAR}`，配置文件必须直接写具体值，或通过 Secret 管理完整 YAML。
+- **Secret 不是加密存储**：K8s Secret 只是 base64 编码，生产应使用 External Secrets / Sealed Secrets / KMS 等方案。
+- **etcd client 只支持 endpoints**：当前服务端 etcd 客户端不支持 TLS 证书配置；生产 etcd 需要允许集群内明文访问，或后续扩展客户端 TLS 支持。
+- **dev-deps 仅限开发**：单副本、无认证、无 TLS，不要用于生产。
+- **数据持久化**：dev-deps 使用 PVC；删除命名空间或 PVC 会丢失数据。
+- **activity 热更**：容器内 `activities.pb` 来自镜像。K8s 中如需热更，需要额外挂载可写数据卷并执行 `kill -HUP <pid>`，或直接构建新镜像。
+- **metrics 没有 ServiceMonitor**：当前只提供 Service metrics 端口，未包含 Prometheus Operator 的 ServiceMonitor；可复用仓库 `deploy/monitoring` 的抓取方式或自行配置集群内发现。
