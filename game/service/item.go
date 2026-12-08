@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 
 	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/repo"
@@ -433,4 +434,30 @@ func itemCount(role *model.Role, itemID int64) int64 {
 		}
 	}
 	return 0
+}
+
+// GrantPayRewards 支付订单发货：按订单号幂等，奖励与 pay_orders 一次持久化。
+// 返回 already=true 表示该订单此前已发货。
+func (m *UserManager) GrantPayRewards(ctx context.Context, uid, roleID, orderID int64, rewards []model.TaskReward) (bool, error) {
+	ou, ok := m.users[uid]
+	if !ok || ou.User.OnlineRole == nil {
+		return false, repo.ErrNotOnline
+	}
+	role := ou.User.OnlineRole
+	if role.ID != roleID {
+		return false, fmt.Errorf("role %d not online", roleID)
+	}
+	key := strconv.FormatInt(orderID, 10)
+	for _, id := range role.PayOrders {
+		if id == key {
+			return true, nil
+		}
+	}
+	before := append([]string(nil), role.PayOrders...)
+	role.PayOrders = append(role.PayOrders, key)
+	if err := m.grantGoodsToRole(ctx, role, rewards); err != nil {
+		role.PayOrders = before
+		return false, err
+	}
+	return false, nil
 }

@@ -1,0 +1,76 @@
+# 支付服务配置（Apple / Google IAP）
+listen: "127.0.0.1:8908"
+httpListen: "127.0.0.1:8809"
+logLevel: debug
+
+log:
+  format: json
+  file:
+    enabled: true
+    path: logs/pay.log
+    maxSizeMB: 100
+    maxBackups: 10
+    maxAgeDays: 7
+    compress: true
+  loki:
+    enabled: false
+    url: ""
+    batchSize: 200
+    flushIntervalMs: 1000
+    timeoutMs: 3000
+    maxRetries: 3
+    labels: {}
+
+metrics:
+  enabled: true
+  listen: "0.0.0.0:9110"
+  path: "/metrics"
+
+serverId: "1"
+
+# game↔pay 内网共享密钥（RegisterPay HMAC）；空=不校验，仅联调
+paySecret: "dev-pay-secret"
+
+# 实例标识与对外可达地址（注册到 etcd 用，空 = 自动生成 / 回退 listen）
+payId: ""
+advertise: ""
+registry:
+  endpoints: ["127.0.0.1:2379"]
+  prefix: ""
+  ttl: 10
+
+mongo:
+  uri: "mongodb://127.0.0.1:27017"
+  database: "mgame"
+
+redis:
+  addr: "127.0.0.1:6379"
+  password: ""
+  db: 0
+
+data:
+  productsFile: "data/generated/payments.pb"
+
+order:
+  expireSeconds: 900
+  deliverTimeoutMs: 3000
+  deliverMaxAttempts: 5
+  retryIntervalMs: 5000
+  mailTitle: "支付到账通知"
+  mailContent: "您的购买已到账，请查收附件。"
+
+# Apple verifyReceipt + App Store Server Notifications V2
+apple:
+  enabled: true
+  bundleId: "com.example.game"
+  sharedSecret: ""
+  environment: "production"
+  allowSandbox: true
+  notificationEnabled: true
+  rootCertFile: ""
+
+# Google Play Android Publisher API
+google:
+  enabled: false
+  packageName: "com.example.game"
+  serviceAccountFile: ""

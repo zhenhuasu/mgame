@@ -122,6 +122,18 @@ func handleEvent(msg interface{}, events chan<- evt, done chan struct{}) {
 		}
 		events <- evt{"mailnotify", msg}
 
+	case *pb.PayProductListAck:
+		events <- evt{"payproductlistack", msg}
+	case *pb.PayCreateOrderAck:
+		events <- evt{"paycreateorderack", msg}
+	case *pb.PaySubmitReceiptAck:
+		events <- evt{"paysubmitreceiptack", msg}
+	case *pb.PayOrderQueryAck:
+		events <- evt{"payorderqueryack", msg}
+	case *pb.PayOrderNotify:
+		log.Infof("PayOrderNotify order=%d status=%d rewards=[%s]", msg.OrderId, msg.Status, rewardText(msg.Rewards))
+		events <- evt{"payordernotify", msg}
+
 	case *pb.ActivityListAck:
 		events <- evt{"activitylistack", msg}
 	case *pb.ClaimActivityRewardAck:

@@ -1,9 +1,9 @@
 # mgame
 
-Go 分布式游戏服务器骨架：**gate（网关）+ game（游戏服）+ guild（公会服）+ rank（排行榜服）+ chat（聊天服）+ mail（邮件服）+ activity（活动服）+ center（中心服）八服务**，支持 etcd 服务注册发现、JWT 客户端鉴权、gate↔game / game↔guild / gate·game↔rank / game↔chat·mail·activity HMAC 内网握手；center 提供 Gin HTTP 后台配置、客户端版本/热更/服务器列表接口，并托管 Web-GM 管理后台（登录、礼包、活动、版本、热更、服务器只读列表、操作日志）。
+Go 分布式游戏服务器骨架：**gate（网关）+ game（游戏服）+ guild（公会服）+ rank（排行榜服）+ chat（聊天服）+ mail（邮件服）+ activity（活动服）+ pay（支付服）+ center（中心服）九服务**，支持 etcd 服务注册发现、JWT 客户端鉴权、gate↔game / game↔guild / gate·game↔rank / game↔chat·mail·activity·pay HMAC 内网握手；center 提供 Gin HTTP 后台配置、客户端版本/热更/服务器列表接口，并托管 Web-GM 管理后台（登录、礼包、活动、版本、热更、服务器只读列表、操作日志）。
 
 - 模块路径：`github.com/zhenhuasu/mgame`
-- 单 Go 模块，`go build ./...` 即可运行；**用户/角色持久化在 MongoDB（users/roles 两集合），公会持久化在同一库的 guilds/guild_members/guild_invites 三集合，聊天消息/已读在 chat_messages/chat_reads，邮件在 mailboxes/mail_jobs；排行榜用 Redis ZSET（不落 Mongo）；center 配置在 center_admins/center_client_versions/center_hot_updates/center_activities/center_gifts，操作日志在 center_operation_logs（TTL 90 天；服务器列表来自 etcd 发现的 gate，不落库），公开配置缓存与登录失败计数用 Redis；Redis 另做读缓存与全局 roleId/guildId/chatSeq/mailId 自增**，game/guild/chat/mail/center 依赖 Mongo+Redis，rank 只依赖 Redis，activity 无 Mongo/Redis
+- 单 Go 模块，`go build ./...` 即可运行；**用户/角色持久化在 MongoDB（users/roles 两集合），公会持久化在同一库的 guilds/guild_members/guild_invites 三集合，聊天消息/已读在 chat_messages/chat_reads，邮件在 mailboxes/mail_jobs，支付订单在 pay_orders；排行榜用 Redis ZSET（不落 Mongo）；center 配置在 center_admins/center_client_versions/center_hot_updates/center_activities/center_gifts，操作日志在 center_operation_logs（TTL 90 天；服务器列表来自 etcd 发现的 gate，不落库），公开配置缓存与登录失败计数用 Redis；Redis 另做读缓存与全局 roleId/guildId/chatSeq/mailId/payOrderId 自增**，game/guild/chat/mail/center/pay 依赖 Mongo+Redis，rank 只依赖 Redis，activity 无 Mongo/Redis
 
 ## 目录结构
 
@@ -13,7 +13,7 @@ mgame/
 │   ├── net/             # cellnet 装配、事件队列、统一消息分发、注册中心托管
 │   ├── svcproc/         # 后端通信自定义 proc（LTV 帧 + Transmit 解包）
 │   ├── auth/            # 内网 HMAC-SHA256 签名/校验（SignPeer/VerifyPeer）
-│   ├── discover/        # 通用实例发现（静态 / etcd watch，gate→game、game→guild、gate/game→rank、game→chat/mail/activity）
+│   ├── discover/        # 通用实例发现（静态 / etcd watch，gate→game、game→guild、gate/game→rank、game→chat/mail/activity/pay）
 │   ├── registry/        # 服务注册与发现（etcd / 内存静态实现）
 │   ├── redis/           # Redis 连接与 get/set/del/incr（fail-fast）
 │   ├── redislock/       # 基于 Redis 的分布式锁（SET NX PX + token 校验释放/续期）
@@ -41,7 +41,8 @@ mgame/
 │   │   ├── rank/        # game→rank 握手、RankUpdate 上报、RankChangeNotify
 │   │   ├── chat/        # game→chat 握手、ChatS2C/Push 下行投递
 │   │   ├── mail/        # game→mail 握手、MailS2C/Push 下行投递、领取 RPC
-│   │   └── activity/    # game→activity 握手、ActivitySync 下行同步
+│   │   ├── activity/    # game→activity 握手、ActivitySync 下行同步
+│   │   └── pay/         # game→pay 握手、支付协议转发、发货回执/离线邮件
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
 ├── guild/               # 公会服：独立进程，game 连入，Mongo 唯一持久层
 │   ├── main.go          # 入口：配置 + net.Init + Mongo/Redis/仓储/管理器装配
@@ -78,6 +79,17 @@ mgame/
 │   ├── service/         # Manager（状态推导/开始结束调度/替换校验）
 │   ├── model/           # Definition / Reward / ActivityState / View
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
+├── pay/                 # 支付服：Apple/Google IAP 下单/收据校验/发货/退款通知；Mongo 订单 + Redis 订单号
+│   ├── main.go          # 入口：配置 + net.Init + Mongo/Redis/仓储/Manager/HTTP 装配
+│   ├── app.go           # 装配 Apple/Google provider、发货路由、后台任务、SIGHUP 商品热更
+│   ├── model/           # Product / Order / 平台与状态
+│   ├── data/            # payments.pb 加载与校验
+│   ├── repo/            # pay_orders 集合 + Redis 订单号 + 幂等索引
+│   ├── provider/        # Apple verifyReceipt + 通知 JWS、Google Android Publisher 校验/确认
+│   ├── service/         # 下单/收据/查询/退款/发货状态机/重试
+│   ├── handler/         # RegisterPay 握手、Pay 业务协议、PayDeliver 广播
+│   ├── http/            # Apple 通知回调 + healthz/readyz
+│   └── network/         # cellnet Listen + 自注册
 ├── center/              # 中心服：独立 Gin HTTP，无 cellnet；Mongo 配置 + Redis 公开缓存 + etcd 发现 gate
 │   ├── main.go          # 入口：配置 + logx/metrics + signal.NotifyContext
 │   ├── app.go           # Mongo/Redis/Registry/GateDirectory/Repo/Manager/Auth/Auditor/Handler/Router/Network 装配 + 自注册
@@ -92,9 +104,9 @@ mgame/
 │   └── network/         # HTTP server（优雅关闭）
 ├── web/                 # Web-GM 前端：Vue3 + TypeScript + Vite + Element Plus + Pinia + Vue Router
 ├── data/                # Excel 数据源 + 生成的 protobuf 二进制
-│   ├── excel/           # items.xlsx / tasks.xlsx / activities.xlsx
+│   ├── excel/           # items.xlsx / tasks.xlsx / activities.xlsx / payments.xlsx
 │   ├── proto/           # 数据表 schema（独立于 proto/，不进 msgid）
-│   └── generated/       # items.pb / tasks.pb / activities.pb
+│   └── generated/       # items.pb / tasks.pb / activities.pb / payments.pb
 ├── gamedata/            # 数据表 Go 加载/校验 + protoc-gen-gogofaster 生成结构
 ├── tools/excelgen/      # Excel → protobuf 生成器（Python）
 ├── client/              # 测试客户端（Ping / 登录 / 广播 / Hello / 公会 / 排行榜 / 任务 / 道具 / 聊天 / 邮件 / 活动）
@@ -104,14 +116,14 @@ mgame/
 │   ├── docker/          # 容器专用配置 + Compose
 │   ├── k8s/             # Kustomize base / overlays / dev-deps
 │   └── monitoring/      # Prometheus + Grafana（Compose / 抓取配置 / 预置面板）
-├── Dockerfile           # 8 服务多目标镜像
+├── Dockerfile           # 9 服务多目标镜像
 ├── Makefile             # Docker / Compose / K8s 快捷命令
 └── AGENTS.md            # 项目约定与实现细节
 ```
 
 ## 快速开始
 
-需要 Go 1.26+、本机 etcd（2379）、MongoDB（27017）与 Redis（6379）；game/guild/chat/mail/center 依赖 MongoDB 与 Redis，rank 只依赖 Redis，activity 不依赖 Mongo/Redis；各服务默认启用 etcd 注册发现，缺失 etcd 时 center 启动失败、gate 无法被发现。
+需要 Go 1.26+、本机 etcd（2379）、MongoDB（27017）与 Redis（6379）；game/guild/chat/mail/center/pay 依赖 MongoDB 与 Redis，rank 只依赖 Redis，activity 不依赖 Mongo/Redis；各服务默认启用 etcd 注册发现，缺失 etcd 时 center 启动失败、gate 无法被发现。
 
 ```bash
 go build ./...
@@ -138,7 +150,12 @@ go run ./mail -config config/mail.yaml
 # 1.3 起活动服（默认 127.0.0.1:8907；可选，无 Mongo/Redis；SIGHUP 热重载）
 go run ./activity -config config/activity.yaml
 
-# 1.4 起中心服（默认 127.0.0.1:8808，metrics 9109；需 Mongo + Redis + etcd，gate 也需启用 registry）
+# 1.4 起支付服（默认 cellnet 127.0.0.1:8908、HTTP 8809、metrics 9110；需 Mongo + Redis）
+go run ./pay -config config/pay.yaml
+# 商品表 payments.pb 支持 SIGHUP 热更（多实例需逐进程发送）
+kill -HUP <pay-pid>
+
+# 1.5 起中心服（默认 127.0.0.1:8808，metrics 9109；需 Mongo + Redis + etcd，gate 也需启用 registry）
 cd web && npm ci && npm run build && cd ..   # 构建 Web-GM 到 center/webui/dist（再 go build 才会嵌入）
 go run ./center -config config/center.yaml
 # 前端开发模式（热更新，/api 代理到 8808）：cd web && npm run dev
@@ -189,6 +206,11 @@ go run ./client -account a -uid 1001 -token t -mail claim -mail-id 1
 go run ./client -account a -uid 1001 -token t -activity list
 go run ./client -account a -uid 1001 -token t -activity claim -activity-id level_10
 
+# 支付（角色须先 EnterGame；create 仅下单，收据由客户端/商店回调提交）
+go run ./client -account a -uid 1001 -token t -pay list
+go run ./client -account a -uid 1001 -token t -pay create -pay-product diamond_60 -pay-client-order demo-1
+go run ./client -account a -uid 1001 -token t -pay query -pay-order 1
+
 mongosh mgame --quiet --eval 'db.roles.find().toArray()'               # 角色集合
 mongosh mgame --quiet --eval 'db.guilds.find().toArray()'              # 公会
 mongosh mgame --quiet --eval 'db.guild_members.find().toArray()'       # 公会成员
@@ -204,9 +226,11 @@ redis-cli get mgame:chat:seq                                           # 聊天�
 mongosh mgame --quiet --eval 'db.mailboxes.find().toArray()'           # 收件箱
 mongosh mgame --quiet --eval 'db.mail_jobs.find().toArray()'           # 全服分发任务
 redis-cli get mgame:mail:seq                                           # 全局邮件 ID
+mongosh mgame --quiet --eval 'db.pay_orders.find().toArray()'           # 支付订单
+redis-cli get mgame:pay:order:id                                       # 全局支付订单号
 ```
 
-> 构建二进制请输出到 `bin/`（`go build -o bin/ ./gate ./game ./guild ./rank ./chat ./mail ./activity ./center`），`/bin/` 已被 gitignore。
+> 构建二进制请输出到 `bin/`（`go build -o bin/ ./gate ./game ./guild ./rank ./chat ./mail ./activity ./pay ./center`），`/bin/` 已被 gitignore。
 
 ## Web-GM 管理后台
 
@@ -221,10 +245,10 @@ redis-cli get mgame:mail:seq                                           # 全局�
 
 ## Docker / Compose / Kubernetes
 
-- **镜像**：`Dockerfile` 提供 `gate/game/guild/rank/chat/mail/activity/center` 八个 target，默认镜像仓库 `registry.example.com/mgame`、tag `dev`；`game2` 复用 game 镜像，`gate-wss` 复用 gate 镜像。
+- **镜像**：`Dockerfile` 提供 `gate/game/guild/rank/chat/mail/activity/pay/center` 九个 target，默认镜像仓库 `registry.example.com/mgame`、tag `dev`；`game2` 复用 game 镜像，`gate-wss` 复用 gate 镜像。
 - **容器配置**：`deploy/docker/config/*.yaml` 是容器专用配置，本地 `config/*.yaml` 保持不变。容器配置把监听地址改为 `0.0.0.0`、etcd/Mongo/Redis 改为 Compose 服务名、关闭文件日志并开启 metrics。
 - **多架构**：默认 `linux/amd64,linux/arm64`，通过 `docker buildx` 构建；Go/Node builder 使用 `BUILDPLATFORM`，最终镜像才切目标架构。
-- **Compose**：包含 etcd/Mongo/Redis + 8 服务，gate `8801`、center `8808` 默认只绑定 `127.0.0.1`；metrics `9101-9109` 绑定本机供现有 `deploy/monitoring` 抓取。
+- **Compose**：包含 etcd/Mongo/Redis + 9 服务，gate `8801`、center `8808`、pay HTTP `8809` 默认只绑定 `127.0.0.1`；metrics `9101-9110` 绑定本机供现有 `deploy/monitoring` 抓取。
 - **K8s**：`deploy/k8s/base` 连接外部 etcd/Mongo/Redis 并全部单副本；`deploy/k8s/overlays/dev` 引入单副本 `dev-deps`；`overlays/prod` 只切换镜像 tag，生产地址/密钥需替换 `base/config` 或使用 External Secrets。详细部署步骤与每个文件的作用见 [deploy/k8s/README.md](deploy/k8s/README.md)。
 - **单副本限制**：当前 `advertise` 是静态配置，K8s 多副本会让多个 Pod 注册同一地址；需要多 game 副本时再改 StatefulSet/headless 或每 Pod 配置注入。
 
@@ -236,7 +260,7 @@ GOPROXY=https://goproxy.cn,direct make docker-build
 # 多架构构建并推送（需要先 docker buildx create --use）
 make docker-push REGISTRY=registry.example.com/mgame TAG=dev
 
-# Compose 全栈（默认 gate 8801、center 8808；metrics 9101-9109）
+# Compose 全栈（默认 gate 8801、center 8808、pay 8908/8809；metrics 9101-9110）
 docker compose -f deploy/docker/docker-compose.yml up -d --build
 curl -s http://127.0.0.1:8808/healthz
 curl -s http://127.0.0.1:8808/api/v1/client/servers
@@ -269,7 +293,7 @@ make k8s-render
 | `log.format` | `json`（默认，适合 Loki/Promtail）或 `console` |
 | `log.file.*` | 可选本地文件轮转；`enabled=false` 时仅 stdout，适合容器 |
 | `log.loki.*` | 可选 Loki HTTP 直推；`enabled=true` 且配置 `url` 后批量推送 |
-| `metrics.enabled` / `metrics.listen` | 是否暴露 Prometheus 指标端点及监听地址（默认各服务 `9101`-`9109`） |
+| `metrics.enabled` / `metrics.listen` | 是否暴露 Prometheus 指标端点及监听地址（默认各服务 `9101`-`9110`） |
 | `metrics.path` | 指标路径，默认 `/metrics` |
 | `listen` / `path` / `protocol` | 监听地址与协议（`ws` / `wss`） |
 | `index` | game 实例序号（同 `serverId` 可多实例，活动服仅记录） |
@@ -279,6 +303,7 @@ make k8s-render
 | `gateSecret` | gate↔game 内网 HMAC 共享密钥，空 = 不校验（仅联调） |
 | `guildServers` | game 连接的 guild 地址列表（未启用注册中心时用），空 = 无公会功能 |
 | `guildSecret` | game↔guild 内网 HMAC 共享密钥，空 = 不校验（仅联调） |
+| `payServers` / `paySecret` | game 连接的 pay 地址列表与内网 HMAC 密钥；pay 不可用时支付请求本地回 `pay unavailable` |
 | `guild.maxMembers` | 公会成员上限，默认 50 |
 | `guild.nameMaxLen` / `noticeMaxLen` | 公会名/公告最大长度，默认 24/200 |
 | `rankServers` | gate/game 连接的 rank 地址列表（未启用注册中心时用），空 = 无排行榜功能 |
@@ -359,7 +384,7 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 | 集合 | 唯一索引 | 关键字段 |
 |---|---|---|
 | `users` | `account` | `uid` `ip` `version` `created_at` `updated_at`（**不存角色/在线角色**） |
-| `roles` | `role_id`、`name`（全局唯一） | `role_id`(全局) `account` `name` `level` `avatar` `exp` `power` `guild_id` `tasks` `items` `currencies` `activities` `created_at` `updated_at` |
+| `roles` | `role_id`、`name`（全局唯一） | `role_id`(全局) `account` `name` `level` `avatar` `exp` `power` `guild_id` `tasks` `items` `currencies` `activities` `pay_orders` `created_at` `updated_at` |
 | `guilds` | `guild_id`、`name` | `guild_id` `name` `leader_role_id` `notice` `level` `join_mode` `member_count` `created_at` `updated_at` |
 | `guild_members` | `role_id`、`(guild_id,role_id)` | `guild_id` `role_id` `role_name` `role_level` `position` `joined_at` |
 | `guild_invites` | `(guild_id,role_id)` | `guild_id` `role_id` `invited_by` `invited_by_name` `created_at` |
@@ -367,8 +392,9 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 | `chat_reads` | `(role_id,channel,channel_id)` | `role_id` `channel` `channel_id` `seq`（只进不退） |
 | `mailboxes` | `(role_id,mail_id)` | `mail_id` `role_id` `type` `title` `content` `attachments` `read` `claimed` `claim_token` `expire_at`（TTL） |
 | `mail_jobs` | `_id=mail-<mailId>` | `mail_id` `status` `last_role_id` `recipients` `created_at` `updated_at` |
+| `pay_orders` | `order_id`、`(platform,provider_transaction_id)`、`(platform,purchase_token)`、`(uid,product_id,client_order_id)` | `order_id` `uid` `role_id` `product_id` `platform` `status` `rewards` `expire_at` `paid_at` `delivered_at` `next_retry_at` |
 
-`users` 不存角色列表：登录时按 `roles.account` 反查派生内存 `RoleIDs`；`OnlineRole` 仅进程内存。公会侧 `guild_members.role_id` 唯一 = 一角色一公会，成员与公会计数分离（`member_count` 由条件 `$inc` 维护）。Redis 键：`mgame:user:<account>`（读缓存）、`mgame:role:id`（角色 ID 自增）、`mgame:guild:id`（公会 ID 自增）、`mgame:rank:<board>`（排行榜 ZSET）、`mgame:rank:profile`（角色展示信息 Hash）、`mgame:chat:seq` / `mgame:chat:role_guild` / `mgame:chat:room:guild:<id>`（聊天序号/归属/房间）、`mgame:mail:seq` / `mgame:mail:unread:*` / `mgame:mail:list:*` / `mgame:mail:ver:*`（邮件序号/未读/列表缓存）。
+`users` 不存角色列表：登录时按 `roles.account` 反查派生内存 `RoleIDs`；`OnlineRole` 仅进程内存。公会侧 `guild_members.role_id` 唯一 = 一角色一公会，成员与公会计数分离（`member_count` 由条件 `$inc` 维护）。Redis 键：`mgame:user:<account>`（读缓存）、`mgame:role:id`（角色 ID 自增）、`mgame:guild:id`（公会 ID 自增）、`mgame:rank:<board>`（排行榜 ZSET）、`mgame:rank:profile`（角色展示信息 Hash）、`mgame:chat:seq` / `mgame:chat:role_guild` / `mgame:chat:room:guild:<id>`（聊天序号/归属/房间）、`mgame:mail:seq` / `mgame:mail:unread:*` / `mgame:mail:list:*` / `mgame:mail:ver:*`（邮件序号/未读/列表缓存）、`mgame:pay:order:id`（支付订单号自增）。
 
 ## 公会服务
 
@@ -411,12 +437,21 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 4. **领奖**：校验活动进行中、进度达标、未领取；先持久化 `claimed` 防重复，再 `GrantGoods` 发道具/货币，失败回滚。
 5. **失败语义**：activity 不可用不致命，game 活动列表为空/领奖失败；activity 自身数据非法启动失败，SIGHUP 重载非法时保留旧数据。
 
+## 支付服务
+
+1. **拓扑**：game 用 `tcp.Connector` 连 pay（默认 8908），`RegisterPay` HMAC 握手后转发 `PayProductListReq`/`PayCreateOrderReq`/`PaySubmitReceiptReq`/`PayOrderQueryReq`；pay 回 `PayS2C` 经 game `ForwardS2C` 回客户端。gate 不参与支付链路。
+2. **商品**：`data/excel/payments.xlsx` → `data/generated/payments.pb`，一个逻辑商品同时配置 Apple/Google 商店 ID、价格、类型和奖励；pay 启动加载，`SIGHUP` 热更，非法数据保留旧值。订单创建时快照奖励，后续改表不影响已创建订单。
+3. **订单**：状态 `pending → paid → delivering → delivered`，另有 `expired/refunded/revoked`；`mgame:pay:order:id` 生成全局单号，`(uid,product_id,client_order_id)` 幂等。未支付订单过期后收到有效收据允许补付。
+4. **校验**：Apple 首期 `verifyReceipt`（生产失败回退沙箱，可配置是否允许沙箱），并接收 App Store Server Notifications V2 的 `REFUND`/`REVOKE`；Google 通过 Android Publisher 查询一次性商品/订阅并 consume/acknowledge，首期不接 RTDN，订阅续订不自动发货。
+5. **发货**：pay 广播 `PayDeliverReq{online_only=true}`，持有在线角色的 game 用 `GrantPayRewards` 直发并原子写 `roles.pay_orders` 防重复；所有 game 都回离线后再指定一个 game 以 `online_only=false` 发离线邮件（`MailSendReq` RPC + `pay:<order_id>` 幂等，邮件服确认后 game 才回 `PayDeliverAck`）。发货失败按 `retryIntervalMs` 重试，达到上限保留 `last_error`。
+6. **失败语义**：pay 不可用不致命，game 支付请求本地回 `pay unavailable`；pay 自身 Mongo/Redis 不可用 fail-fast，Apple/Google 未配置时对应平台不可用。
+
 ## 服务注册与发现
 
 仓库默认配置已启用 `registry.endpoints`，启动服务前先启动 etcd；关闭后各服务回退静态配置，但 center 无法发现 gate。
 
-- 各服务注册的 record 含 `server_id`；game 监听就绪后注册 `/mgame/services/game/<id>`，gate 注册 `/mgame/services/gate/<id>`，guild/rank/chat/mail/activity 分别注册 `guild`/`rank`/`chat`/`mail`/`activity`
-- gate 通过 etcd watch 发现 game；game 发现 guild/rank/chat/mail/activity；gate 也发现 rank；center 发现 gate 并按 `serverId` 聚合成服务器列表；发现结果只保留与本服务 `serverId` 相同的实例；未启用时 gate/game 分别回退静态 `gameServers` / `guildServers` / `rankServers` / `chatServers` / `mailServers` / `activityServers`（center 不支持回退）
+- 各服务注册的 record 含 `server_id`；game 监听就绪后注册 `/mgame/services/game/<id>`，gate 注册 `/mgame/services/gate/<id>`，guild/rank/chat/mail/activity/pay 分别注册 `guild`/`rank`/`chat`/`mail`/`activity`/`pay`
+- gate 通过 etcd watch 发现 game；game 发现 guild/rank/chat/mail/activity/pay；gate 也发现 rank；center 发现 gate 并按 `serverId` 聚合成服务器列表；发现结果只保留与本服务 `serverId` 相同的实例；未启用时 gate/game 分别回退静态 `gameServers` / `guildServers` / `rankServers` / `chatServers` / `mailServers` / `activityServers` / `payServers`（center 不支持回退）
 - `SIGINT` / `SIGTERM` 优雅下线：注销自身键后再退出
 
 ```bash
@@ -427,7 +462,7 @@ etcdctl get --prefix /mgame/services/            # 查看注册结果
 
 1. **客户端 → gate**：`auth.mode=dev` 时 token 为占位；`jwt` 时本地 HS256 验签，`uid` / `account` 以 token 为准。未登录消息一律拒绝。
 2. **gate → game**：`RegisterGate` 携带 `server_id` 与 `gate_id|ts|nonce` 的 HMAC-SHA256 签名（30s 时间窗），game 校验签名且 `serverId` 一致后才接受该会话的业务消息。
-3. **game → guild/chat/mail/activity / gate·game → rank**：`RegisterGame`/`RegisterChat`/`RegisterMail`/`RegisterActivity`/`RegisterRank` 携带 `server_id` 与 `client_id|ts|nonce` HMAC（`guildSecret`/`chatSecret`/`mailSecret`/`activitySecret`/`rankSecret`），对端校验签名且 `serverId` 一致后才接受请求。均复用 `core/auth.SignPeer`/`VerifyPeer`。
+3. **game → guild/chat/mail/activity/pay / gate·game → rank**：`RegisterGame`/`RegisterChat`/`RegisterMail`/`RegisterActivity`/`RegisterPay`/`RegisterRank` 携带 `server_id` 与 `client_id|ts|nonce` HMAC（`guildSecret`/`chatSecret`/`mailSecret`/`activitySecret`/`paySecret`/`rankSecret`），对端校验签名且 `serverId` 一致后才接受请求。均复用 `core/auth.SignPeer`/`VerifyPeer`。
 4. JWT 测试需在客户端传 `-jwt-secret`，与 `auth.jwtSecret` 一致。
 
 ## 开发约定
@@ -446,7 +481,7 @@ etcdctl get --prefix /mgame/services/            # 查看注册结果
 
 ## Prometheus / Grafana
 
-各服务通过 `core/metrics` 暴露 `/metrics`（gate 9101、game 9102/9103、guild 9104、rank 9105、chat 9106、mail 9107、activity 9108）。指标含 Go/process 运行时、统一 dispatch/连接、后端连接池，以及各业务计数（登录、在线、公会、排行榜、聊天、邮件、活动）。
+各服务通过 `core/metrics` 暴露 `/metrics`（gate 9101、game 9102/9103、guild 9104、rank 9105、chat 9106、mail 9107、activity 9108、center 9109、pay 9110）。指标含 Go/process 运行时、统一 dispatch/连接、后端连接池，以及各业务计数（登录、在线、公会、排行榜、聊天、邮件、活动、支付）。
 
 ```bash
 # 先启动各服务（metrics.enabled=true 已写入 config/*.yaml）

@@ -17,6 +17,7 @@ import (
 	"github.com/zhenhuasu/mgame/game/client/chat"
 	"github.com/zhenhuasu/mgame/game/client/guild"
 	mailclient "github.com/zhenhuasu/mgame/game/client/mail"
+	payclient "github.com/zhenhuasu/mgame/game/client/pay"
 	"github.com/zhenhuasu/mgame/game/client/rank"
 	gamedata "github.com/zhenhuasu/mgame/game/data"
 	"github.com/zhenhuasu/mgame/game/handler"
@@ -143,7 +144,14 @@ func main() {
 	activityclient.SetSecret(cfg.ActivitySecret)
 	apool := activityclient.New(cfg.GameID, cfg.ServerID, cfg.Index, cfg.ServerOpenAtTime, adis)
 
-	h := handler.New(mgr, cfg.GateSecret, cfg.ServerID, gpool, rpool, cpool, mpool)
+	var pdis discover.Discovery = discover.Static(cfg.PayServers)
+	if reg := net.Registry(); reg != nil {
+		pdis = discover.NewRegistry(reg, registry.ServicePay, cfg.ServerID, pdis)
+	}
+	payclient.SetSecret(cfg.PaySecret)
+	ppool := payclient.New(cfg.GameID, cfg.ServerID, pdis)
+
+	h := handler.New(mgr, cfg.GateSecret, cfg.ServerID, gpool, rpool, cpool, mpool, ppool)
 	mgr.SetProgressNotifier(h)
 	mgr.SetTaskNotifier(h)
 	go watchDataReload(ctx, cfg.Data.ItemsFile, cfg.Data.TasksFile, mgr)
@@ -153,11 +161,13 @@ func main() {
 	cpool.SetResync(h.ResyncChatGuild)
 	mpool.SetForwarder(h)
 	apool.SetForwarder(h)
+	ppool.SetForwarder(h)
 	gpool.Start(ctx)
 	rpool.Start(ctx)
 	cpool.Start(ctx)
 	mpool.Start(ctx)
 	apool.Start(ctx)
+	ppool.Start(ctx)
 
 	// 监听 gate 连入（内部阻塞在事件循环，ctx 取消后返回）
 	if err := network.Listen(ctx, cfg, h); err != nil {

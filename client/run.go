@@ -172,6 +172,12 @@ func run(o *cliOptions) {
 	if o.itemOp != "" {
 		runItem(conn, o.itemOp, o.itemID, o.itemCount, waitFor, exit)
 	}
+	if o.payOp != "" {
+		runPay(conn, payOpts{
+			op: o.payOp, product: o.payProduct, platform: o.payPlatform,
+			order: o.payOrder, clientOrder: o.payClientID,
+		}, waitFor, exit)
+	}
 	if o.chatOp != "" {
 		runChat(conn, chatOpts{
 			op: o.chatOp, content: o.chatContent, to: o.chatTo,

@@ -25,7 +25,7 @@ func (h *Handler) onSend(ev cellnet.Event) {
 	in := model.SendInput{
 		Type: toMailType(req.Type), Title: req.Title, Content: req.Content,
 		SenderName: req.SenderName, SenderRoleID: req.SenderRoleId,
-		RoleIDs: req.RoleIds, All: req.All,
+		RoleIDs: req.RoleIds, All: req.All, IdempotencyKey: req.IdempotencyKey,
 	}
 	for _, a := range req.Attachments {
 		at, ok := toAttachment(a)

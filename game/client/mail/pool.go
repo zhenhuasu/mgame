@@ -72,6 +72,22 @@ func (g *Pool) SendMail(t *pb.Transmit) bool {
 	return g.Pool.Send(t)
 }
 
+// Send 通过 RPC 发送内部邮件请求（如支付离线补发），等待邮件服确认。
+func (g *Pool) Send(req *pb.MailSendReq, timeout time.Duration, cb func(*pb.MailSendAck, error)) bool {
+	return g.Pool.Call(req, timeout, func(raw interface{}) {
+		if err, ok := raw.(error); ok {
+			cb(nil, err)
+			return
+		}
+		ack, ok := raw.(*pb.MailSendAck)
+		if !ok {
+			cb(nil, fmt.Errorf("unexpected mail send ack %T", raw))
+			return
+		}
+		cb(ack, nil)
+	})
+}
+
 // Claim 调邮件服原子领取附件
 func (g *Pool) Claim(roleID, mailID int64, timeout time.Duration, cb func(*pb.MailClaimAttachmentAck, error)) bool {
 	req := &pb.MailClaimAttachmentReq{RoleId: roleID, MailId: mailID}

@@ -205,3 +205,85 @@ func checkTaskCycles(tasks []*pb.Task) error {
 	}
 	return nil
 }
+
+// ValidatePayments 校验支付商品表。
+func ValidatePayments(table *pb.PaymentProductTable) error {
+	if table == nil {
+		return fmt.Errorf("payment table is nil")
+	}
+	seen := make(map[string]bool, len(table.Products))
+	appleIDs := make(map[string]bool, len(table.Products))
+	googleIDs := make(map[string]bool, len(table.Products))
+	for _, product := range table.Products {
+		if product == nil {
+			return fmt.Errorf("payment product is nil")
+		}
+		if product.Id == "" {
+			return fmt.Errorf("payment product id required")
+		}
+		if seen[product.Id] {
+			return fmt.Errorf("duplicate payment product id %q", product.Id)
+		}
+		seen[product.Id] = true
+		if product.Name == "" {
+			return fmt.Errorf("payment product %q name required", product.Id)
+		}
+		switch product.Type {
+		case "consumable", "non_consumable", "subscription":
+		default:
+			return fmt.Errorf("payment product %q type must be consumable|non_consumable|subscription", product.Id)
+		}
+		if product.AppleProductId == "" && product.GoogleProductId == "" {
+			return fmt.Errorf("payment product %q apple_product_id or google_product_id required", product.Id)
+		}
+		if product.AppleProductId != "" {
+			if appleIDs[product.AppleProductId] {
+				return fmt.Errorf("duplicate payment apple_product_id %q", product.AppleProductId)
+			}
+			appleIDs[product.AppleProductId] = true
+		}
+		if product.GoogleProductId != "" {
+			if googleIDs[product.GoogleProductId] {
+				return fmt.Errorf("duplicate payment google_product_id %q", product.GoogleProductId)
+			}
+			googleIDs[product.GoogleProductId] = true
+		}
+		if product.Price < 0 {
+			return fmt.Errorf("payment product %q price must be >= 0", product.Id)
+		}
+		if product.Currency == "" {
+			return fmt.Errorf("payment product %q currency required", product.Id)
+		}
+		if len(product.Rewards) == 0 {
+			return fmt.Errorf("payment product %q rewards required", product.Id)
+		}
+		if err := validateRewards(product.Id, product.Rewards); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ValidatePaymentItems 校验支付奖励中的道具都在道具表中。
+func ValidatePaymentItems(items *pb.ItemTable, payments *pb.PaymentProductTable) error {
+	if items == nil || payments == nil {
+		return fmt.Errorf("item/payment table is nil")
+	}
+	itemIDs := make(map[int64]bool, len(items.Items))
+	for _, item := range items.Items {
+		if item != nil {
+			itemIDs[item.Id] = true
+		}
+	}
+	for _, product := range payments.Products {
+		if product == nil {
+			continue
+		}
+		for _, reward := range product.Rewards {
+			if reward != nil && reward.Type == rewardItem && !itemIDs[reward.Id] {
+				return fmt.Errorf("payment product %q reward item %d not found in item table", product.Id, reward.Id)
+			}
+		}
+	}
+	return nil
+}

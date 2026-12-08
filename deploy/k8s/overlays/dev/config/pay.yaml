@@ -1,0 +1,44 @@
+listen: "0.0.0.0:8908"
+httpListen: "0.0.0.0:8809"
+logLevel: info
+log:
+  format: json
+  file:
+    enabled: false
+  loki:
+    enabled: false
+metrics:
+  enabled: true
+  listen: "0.0.0.0:9110"
+  path: "/metrics"
+serverId: "1"
+paySecret: "dev-pay-secret"
+payId: ""
+advertise: "pay:8908"
+registry:
+  endpoints: ["etcd:2379"]
+  prefix: ""
+  ttl: 10
+mongo:
+  uri: "mongodb://mongo:27017"
+  database: "mgame"
+redis:
+  addr: "redis:6379"
+  password: ""
+  db: 0
+data:
+  productsFile: "data/generated/payments.pb"
+order:
+  expireSeconds: 900
+  deliverTimeoutMs: 3000
+  deliverMaxAttempts: 5
+  retryIntervalMs: 5000
+apple:
+  enabled: true
+  bundleId: "com.example.game"
+  environment: "production"
+  allowSandbox: true
+  notificationEnabled: true
+google:
+  enabled: false
+  packageName: "com.example.game"

@@ -42,6 +42,7 @@ func (r *mongoRepo) LoadRole(ctx context.Context, account string, roleID int64) 
 		Items:      toRoleItems(doc.Items),
 		Currencies: toRoleCurrencies(doc.Currencies),
 		Activities: toRoleActivities(doc.Activities),
+		PayOrders:  append([]string(nil), doc.PayOrders...),
 	}, true, nil
 }
 

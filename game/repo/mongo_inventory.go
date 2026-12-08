@@ -26,6 +26,7 @@ func (r *mongoRepo) UpdateRoleInventory(ctx context.Context, role *model.Role) e
 		bson.M{"$set": bson.M{
 			"items":      items,
 			"currencies": currencies,
+			"pay_orders": role.PayOrders,
 			"updated_at": time.Now(),
 		}},
 	)

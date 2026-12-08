@@ -1,8 +1,8 @@
 # mgame Kubernetes 部署说明
 
-本文档说明如何在 Kubernetes 中部署 mgame 的 8 个服务：
+本文档说明如何在 Kubernetes 中部署 mgame 的 9 个服务：
 
-`gate`、`game`、`guild`、`rank`、`chat`、`mail`、`activity`、`center`。
+`gate`、`game`、`guild`、`rank`、`chat`、`mail`、`activity`、`pay`、`center`。
 
 部署清单使用 Kustomize 管理，分为三层：
 
@@ -65,6 +65,7 @@ kubectl kustomize deploy/k8s/overlays/dev >/dev/null && echo "kustomize ok"
 | chat | 8905 | 9106 |
 | mail | 8906 | 9107 |
 | activity | 8907 | 9108 |
+| pay | 8908 / HTTP 8809 | 9110 |
 | center | 8808 | 9109 |
 
 业务端口通过 `Service` 在集群内暴露；外部访问通过 Ingress 或 `kubectl port-forward`。
@@ -78,8 +79,8 @@ deploy/k8s/
 ├── README.md                         # 本文档
 ├── base/
 │   ├── namespace.yaml                # 命名空间
-│   ├── deployments.yaml              # 8 个服务的 Deployment
-│   ├── services.yaml                 # 8 个服务的 ClusterIP Service
+│   ├── deployments.yaml              # 9 个服务的 Deployment
+│   ├── services.yaml                 # 9 个服务的 ClusterIP Service
 │   ├── ingress.yaml                  # gate WebSocket + center HTTP 的 Ingress
 │   ├── kustomization.yaml            # base 资源入口 + 基础配置 secretGenerator
 │   └── config/
@@ -90,6 +91,7 @@ deploy/k8s/
 │       ├── chat.yaml                 # chat 基础配置（外部依赖占位）
 │       ├── mail.yaml                 # mail 基础配置（外部依赖占位）
 │       ├── activity.yaml             # activity 基础配置（外部依赖占位）
+│       ├── pay.yaml                  # pay 基础配置（外部依赖占位）
 │       └── center.yaml               # center 基础配置（外部依赖占位）
 ├── dev-deps/
 │   ├── kustomization.yaml            # dev-deps 入口
@@ -107,6 +109,7 @@ deploy/k8s/
     │       ├── chat.yaml             # 开发环境 chat 配置
     │       ├── mail.yaml             # 开发环境 mail 配置
     │       ├── activity.yaml         # 开发环境 activity 配置
+    │       ├── pay.yaml              # 开发环境 pay 配置
     │       └── center.yaml           # 开发环境 center 配置
     └── prod/
         └── kustomization.yaml        # 生产环境入口（base + prod 镜像 tag）
@@ -117,8 +120,8 @@ deploy/k8s/
 | 文件 | 作用 |
 |---|---|
 | `namespace.yaml` | 创建 `mgame` 命名空间，所有资源默认部署到该 namespace。 |
-| `deployments.yaml` | 定义 8 个服务的 Deployment：单副本、`Recreate` 更新策略、非 root、只读根文件系统、资源限制、启动/存活/就绪探针。 |
-| `services.yaml` | 定义 8 个 ClusterIP Service，同时暴露业务端口和 metrics 端口，供集群内部访问与 Prometheus 抓取。 |
+| `deployments.yaml` | 定义 9 个服务的 Deployment：单副本、`Recreate` 更新策略、非 root、只读根文件系统、资源限制、启动/存活/就绪探针。 |
+| `services.yaml` | 定义 9 个 ClusterIP Service，同时暴露业务端口和 metrics 端口，供集群内部访问与 Prometheus 抓取。 |
 | `ingress.yaml` | 定义 nginx Ingress：`game.example.com/ws` 转发到 gate `8801`，`gm.example.com/` 转发到 center `8808`；包含 WebSocket 超时/关闭缓冲配置和 TLS。 |
 | `kustomization.yaml` | base 入口：引用上述资源，并用 `secretGenerator` 把 `base/config/*.yaml` 打成 `mgame-config` Secret。 |
 
@@ -129,7 +132,7 @@ deploy/k8s/
 | 文件 | 作用与关键点 |
 |---|---|
 | `gate.yaml` | gate 配置：`protocol: ws`、监听 `8801`、metrics `9101`、`auth.mode: jwt`、etcd `etcd.example.com:2379`、`advertise: wss://game.example.com/ws`。需要替换 JWT/HMAC 密钥和域名。 |
-| `game.yaml` | game 配置：监听 `8901`、metrics `9102`、Mongo/Redis 外部地址、guild/rank/chat/mail/activity 外部地址，以及 `items.pb` / `tasks.pb` 路径。 |
+| `game.yaml` | game 配置：监听 `8901`、metrics `9102`、Mongo/Redis 外部地址、guild/rank/chat/mail/activity/pay 外部地址，以及 `items.pb` / `tasks.pb` 路径。 |
 | `guild.yaml` | guild 配置：监听 `8903`、metrics `9104`、Mongo/Redis 外部地址、etcd 发现。 |
 | `rank.yaml` | rank 配置：监听 `8904`、metrics `9105`、Redis 外部地址。rank 只依赖 Redis。 |
 | `chat.yaml` | chat 配置：监听 `8905`、metrics `9106`、Mongo/Redis 外部地址，以及消息保留天数等参数。 |
@@ -148,8 +151,8 @@ deploy/k8s/
 |---|---|
 | `kustomization.yaml` | 引用 `etcd.yaml`、`mongo.yaml`、`redis.yaml` 三个开发依赖。 |
 | `etcd.yaml` | 单副本 etcd 3.5：headless Service `etcd` + StatefulSet + `1Gi` PVC；供服务通过 `etcd:2379` 注册/发现。 |
-| `mongo.yaml` | 单副本 MongoDB 7：headless Service `mongo` + StatefulSet + `2Gi` PVC；供 game/guild/chat/mail/center 使用。 |
-| `redis.yaml` | 单副本 Redis 7（AOF 开启）：headless Service `redis` + StatefulSet + `1Gi` PVC；供 game/rank/guild/chat/mail/center 使用。 |
+| `mongo.yaml` | 单副本 MongoDB 7：headless Service `mongo` + StatefulSet + `2Gi` PVC；供 game/guild/chat/mail/pay/center 使用。 |
+| `redis.yaml` | 单副本 Redis 7（AOF 开启）：headless Service `redis` + StatefulSet + `1Gi` PVC；供 game/rank/guild/chat/mail/pay/center 使用。 |
 
 ### 2.4 `overlays/dev/` 文件说明
 
@@ -169,7 +172,7 @@ deploy/k8s/
 
 | 文件 | 作用 |
 |---|---|
-| `kustomization.yaml` | 生产入口：引用 `base`，把 8 个服务镜像 tag 切换为 `prod`。它**不包含** `dev-deps`，因此生产必须提供外部 etcd / MongoDB / Redis。 |
+| `kustomization.yaml` | 生产入口：引用 `base`，把 9 个服务镜像 tag 切换为 `prod`。它**不包含** `dev-deps`，因此生产必须提供外部 etcd / MongoDB / Redis。 |
 
 > 当前 `overlays/prod/kustomization.yaml` 只切换 tag，生产地址和密钥需要改 `base/config/*.yaml`，或改用 External Secrets / Sealed Secrets 注入。
 > `/deploy/k8s/overlays/prod/config/` 已被 `.gitignore` 忽略，可用于本地生产覆盖配置；如新增该目录，需要在 `overlays/prod/kustomization.yaml` 中自行添加对应的 `secretGenerator`。
@@ -216,7 +219,7 @@ registry.example.com/mgame/<service>:<tag>
 
 生产 / base 部署前至少修改：
 
-- `base/config/gate.yaml`、`game.yaml`、`guild.yaml`、`rank.yaml`、`chat.yaml`、`mail.yaml`、`activity.yaml`、`center.yaml` 中的 `registry.endpoints`。
+- `base/config/gate.yaml`、`game.yaml`、`guild.yaml`、`rank.yaml`、`chat.yaml`、`mail.yaml`、`activity.yaml`、`pay.yaml`、`center.yaml` 中的 `registry.endpoints`。
 - 所有使用 Mongo / Redis 的服务配置中的 `mongo.uri`、`redis.addr`、密码和 DB。
 - 所有 `CHANGE_ME_*`：
   - `gate.auth.jwtSecret`
@@ -228,6 +231,7 @@ registry.example.com/mgame/<service>:<tag>
   - `game.chatSecret`
   - `game.mailSecret`
   - `game.activitySecret`
+  - `game.paySecret` / `pay.paySecret`
   - `center.admin.jwtSecret` / `admin.bootstrapUsername` / `admin.bootstrapPassword`
 
 > `config.LoadYAML` **不支持环境变量插值**，所以不要把 `${VAR}` 写进 YAML。
@@ -239,7 +243,7 @@ registry.example.com/mgame/<service>:<tag>
 
 - `base/config/gate.yaml`：`advertise: wss://game.example.com/ws`
 - `base/config/center.yaml`：`advertise: https://gm.example.com`
-- 其他服务使用集群内 Service DNS，如 `game:8901`、`guild:8903`、`rank:8904`、`chat:8905`、`mail:8906`、`activity:8907`。
+- 其他服务使用集群内 Service DNS，如 `game:8901`、`guild:8903`、`rank:8904`、`chat:8905`、`mail:8906`、`activity:8907`、`pay:8908`。
 
 `base/ingress.yaml` 默认：
 
@@ -276,7 +280,7 @@ kubectl -n mgame create secret tls mgame-tls \
 开发 overlay 会同时部署：
 
 - `mgame` 命名空间
-- 8 个业务服务
+- 9 个业务服务
 - 单副本 etcd / MongoDB / Redis（带 PVC）
 
 命令：
@@ -420,6 +424,7 @@ rank.mgame.svc:9105
 chat.mgame.svc:9106
 mail.mgame.svc:9107
 activity.mgame.svc:9108
+pay.mgame.svc:9110
 center.mgame.svc:9109
 ```
 

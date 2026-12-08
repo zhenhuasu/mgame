@@ -49,6 +49,18 @@ TASK_COLUMNS = (
     "prev_task_id",
     "rewards",
 )
+PAYMENT_COLUMNS = (
+    "id",
+    "name",
+    "desc",
+    "type",
+    "apple_product_id",
+    "google_product_id",
+    "price",
+    "currency",
+    "rewards",
+    "enabled",
+)
 ACTIVITY_COLUMNS = (
     "id",
     "name",
@@ -86,6 +98,7 @@ def load_message_types(path: Path) -> Dict[str, Any]:
         "mgame.data.ItemTable",
         "mgame.data.TaskTable",
         "mgame.data.ActivityTable",
+        "mgame.data.PaymentProductTable",
     )
     return {name: message_factory.GetMessageClass(pool.FindMessageTypeByName(name)) for name in names}
 
@@ -490,6 +503,61 @@ def load_activities(path: Path, item_ids: Dict[int, str], messages: Dict[str, An
     return table
 
 
+def load_payments(path: Path, item_ids: Dict[int, str], messages: Dict[str, Any]) -> Any:
+    table = messages["mgame.data.PaymentProductTable"](version=1)
+    seen = set()
+    apple_ids = set()
+    google_ids = set()
+    for row, record in read_table(path, PAYMENT_COLUMNS):
+        product_id = cell_text(record["id"], "id", row)
+        if product_id == "":
+            raise DataError(f"row {row}: id required")
+        if product_id in seen:
+            raise DataError(f"row {row}: duplicate product id {product_id}")
+        seen.add(product_id)
+        name = cell_text(record["name"], "name", row)
+        if name == "":
+            raise DataError(f"row {row}: name required")
+        product_type = cell_text(record["type"], "type", row)
+        if product_type not in ("consumable", "non_consumable", "subscription"):
+            raise DataError(f"row {row}: type must be consumable|non_consumable|subscription")
+        apple_id = cell_text(record["apple_product_id"], "apple_product_id", row)
+        google_id = cell_text(record["google_product_id"], "google_product_id", row)
+        if apple_id == "" and google_id == "":
+            raise DataError(f"row {row}: apple_product_id or google_product_id required")
+        if apple_id and apple_id in apple_ids:
+            raise DataError(f"row {row}: duplicate apple_product_id {apple_id}")
+        if google_id and google_id in google_ids:
+            raise DataError(f"row {row}: duplicate google_product_id {google_id}")
+        if apple_id:
+            apple_ids.add(apple_id)
+        if google_id:
+            google_ids.add(google_id)
+        price = cell_int(record["price"], "price", row, default=0, minimum=0)
+        currency = cell_text(record["currency"], "currency", row)
+        if currency == "":
+            raise DataError(f"row {row}: currency required")
+        rewards = parse_rewards(record["rewards"], row)
+        for reward_type, reward_id, _ in rewards:
+            if reward_type == REWARD_ITEM and reward_id not in item_ids:
+                raise DataError(f"row {row}: payment reward item {reward_id} not found in items.xlsx")
+        product = table.products.add(
+            id=product_id,
+            name=name,
+            desc=cell_text(record["desc"], "desc", row),
+            type=product_type,
+            apple_product_id=apple_id,
+            google_product_id=google_id,
+            price=price,
+            currency=currency,
+            enabled=cell_bool(record["enabled"], "enabled", row, default=True),
+        )
+        for reward_type, reward_id, count in rewards:
+            product.rewards.add(type=reward_type, id=reward_id, count=count)
+    if not table.products:
+        raise DataError(f"{path}: no payment products")
+    return table
+
 def write_table(path: Path, table: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -503,6 +571,7 @@ def main() -> int:
     parser.add_argument("--items", default="data/excel/items.xlsx")
     parser.add_argument("--tasks", default="data/excel/tasks.xlsx")
     parser.add_argument("--activities", default="data/excel/activities.xlsx")
+    parser.add_argument("--payments", default="data/excel/payments.xlsx")
     parser.add_argument("--descriptor", default="data/generated/gamedata.desc")
     parser.add_argument("--out-dir", default="data/generated")
     args = parser.parse_args()
@@ -513,6 +582,7 @@ def main() -> int:
         items, item_ids = load_items(Path(args.items), messages)
         tasks = load_tasks(Path(args.tasks), item_ids, messages)
         activities = load_activities(Path(args.activities), item_ids, messages)
+        payments = load_payments(Path(args.payments), item_ids, messages)
     except DataError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -520,9 +590,10 @@ def main() -> int:
     write_table(out_dir / "items.pb", items)
     write_table(out_dir / "tasks.pb", tasks)
     write_table(out_dir / "activities.pb", activities)
+    write_table(out_dir / "payments.pb", payments)
     print(
         f"generated items={len(items.items)} tasks={len(tasks.tasks)} "
-        f"activities={len(activities.activities)}"
+        f"activities={len(activities.activities)} payments={len(payments.products)}"
     )
     return 0
 

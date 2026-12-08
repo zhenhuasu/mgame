@@ -26,6 +26,11 @@ func (r *Repo) EnsureIndexes(ctx context.Context) error {
 			Options: options.Index().SetName("mail_role_unread"),
 		},
 		{
+			Keys: bson.D{{Key: "role_id", Value: 1}, {Key: "idempotency_key", Value: 1}},
+			Options: options.Index().SetName("mail_idempotency_uq").SetUnique(true).
+				SetPartialFilterExpression(bson.M{"idempotency_key": bson.M{"$gt": ""}}),
+		},
+		{
 			Keys:    bson.D{{Key: "expire_at", Value: 1}},
 			Options: options.Index().SetName("mail_expire_ttl").SetExpireAfterSeconds(0),
 		},

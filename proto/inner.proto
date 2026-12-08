@@ -238,6 +238,7 @@ message MailSendReq {
   int64          expire_at     = 7; // Unix 秒；0=按服务默认过期
   repeated int64 role_ids      = 8;
   bool           all           = 9;
+  string         idempotency_key = 10; // 可选幂等键（支付离线发货）
 }
 message MailSendAck {
   int32  code       = 1;
@@ -295,4 +296,45 @@ message RegisterActivityAck {
 // 活动全量同步（activity → 所有已握手 game）：状态变化、配置重载、game 注册时发送
 message ActivitySync {
   repeated ActivityDefinition activities = 1;
+}
+
+// ---------- game↔pay 内网协议（tcp.ltv） ----------
+
+// 握手：game 连上 pay 后先发
+// hmac = base64(HMAC-SHA256(paySecret, client_id|ts|nonce))，paySecret 为空时留空
+message RegisterPay {
+  string client_id = 1;
+  int64  ts        = 2;
+  string nonce     = 3;
+  string hmac      = 4;
+  string server_id = 5;
+}
+
+message RegisterPayAck {
+  int32 code = 1;
+}
+
+// 支付回包（pay → game → ForwardS2C → gate → client）
+message PayS2C {
+  int64  uid     = 1;
+  uint32 msg_id  = 2;
+  bytes  payload = 3;
+}
+
+// pay → 所有已握手 game：在线角色直接发货；online_only=true 时离线不处理
+message PayDeliverReq {
+  int64              order_id   = 1;
+  int64              uid        = 2;
+  int64              role_id    = 3;
+  repeated TaskReward rewards   = 4;
+  bool               online_only = 5;
+  string             mail_title = 6;
+  string             mail_content = 7;
+}
+
+message PayDeliverAck {
+  int64  order_id = 1;
+  int32  code     = 2;
+  string reason   = 3;
+  bool   online   = 4;
 }

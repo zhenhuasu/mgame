@@ -42,6 +42,7 @@ type roleDoc struct {
 	Items      []roleItemDoc     `bson:"items,omitempty"`
 	Currencies []roleCurrencyDoc `bson:"currencies,omitempty"`
 	Activities []roleActivityDoc `bson:"activities,omitempty"`
+	PayOrders  []string          `bson:"pay_orders,omitempty"`
 	CreatedAt  time.Time         `bson:"created_at"`
 	UpdatedAt  time.Time         `bson:"updated_at"`
 }

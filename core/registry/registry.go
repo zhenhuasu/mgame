@@ -20,6 +20,7 @@ const (
 	ServiceChat     = "chat"
 	ServiceMail     = "mail"
 	ServiceActivity = "activity"
+	ServicePay      = "pay"
 	ServiceCenter   = "center"
 )
 

@@ -49,6 +49,8 @@ mailServers: ["mail:8906"]
 mailSecret: "dev-mail-secret"
 activityServers: ["activity:8907"]
 activitySecret: "dev-activity-secret"
+payServers: ["pay:8908"]
+paySecret: "dev-pay-secret"
 
 role:
   expBase: 100

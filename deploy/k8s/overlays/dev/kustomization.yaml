@@ -19,6 +19,8 @@ images:
     newTag: dev
   - name: registry.example.com/mgame/activity
     newTag: dev
+  - name: registry.example.com/mgame/pay
+    newTag: dev
   - name: registry.example.com/mgame/center
     newTag: dev
 secretGenerator:
@@ -32,6 +34,7 @@ secretGenerator:
       - config/chat.yaml
       - config/mail.yaml
       - config/activity.yaml
+      - config/pay.yaml
       - config/center.yaml
 generatorOptions:
   disableNameSuffixHash: true

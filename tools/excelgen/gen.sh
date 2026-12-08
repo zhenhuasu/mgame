@@ -10,7 +10,7 @@ mkdir -p gamedata/pb data/generated
 protoc -I data/proto \
   --descriptor_set_out=data/generated/gamedata.desc --include_imports \
   --gogofaster_out=paths=source_relative:gamedata/pb \
-  common.proto items.proto tasks.proto activities.proto
+  common.proto items.proto tasks.proto activities.proto payments.proto
 
 gofmt -w gamedata/pb/*.go
 

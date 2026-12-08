@@ -50,3 +50,12 @@ func load(path string, msg proto.Message) error {
 	}
 	return nil
 }
+
+// LoadPayments 读取并反序列化 payments.pb。
+func LoadPayments(path string) (*pb.PaymentProductTable, error) {
+	table := &pb.PaymentProductTable{}
+	if err := load(path, table); err != nil {
+		return nil, fmt.Errorf("load payments %s: %w", path, err)
+	}
+	return table, nil
+}

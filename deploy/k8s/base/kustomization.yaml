@@ -16,6 +16,7 @@ secretGenerator:
       - config/chat.yaml
       - config/mail.yaml
       - config/activity.yaml
+      - config/pay.yaml
       - config/center.yaml
 generatorOptions:
   disableNameSuffixHash: true

@@ -49,6 +49,8 @@ mailServers: ["mail:8906"]
 mailSecret: "CHANGE_ME_MAIL_SECRET"
 activityServers: ["activity:8907"]
 activitySecret: "CHANGE_ME_ACTIVITY_SECRET"
+payServers: ["pay:8908"]
+paySecret: "CHANGE_ME_PAY_SECRET"
 
 role:
   expBase: 100

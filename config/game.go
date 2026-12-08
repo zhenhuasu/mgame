@@ -54,6 +54,10 @@ type Game struct {
 	MailSecret string `yaml:"mailSecret"`
 	// activity 服务地址列表（未启用注册中心时静态连接；空 = 无活动服务）
 	ActivityServers []string `yaml:"activityServers"`
+	// pay 服务地址列表（未启用注册中心时静态连接；空 = 无支付服务）
+	PayServers []string `yaml:"payServers"`
+	// game↔pay 共享密钥（RegisterPay HMAC；空 = 不校验，仅联调）
+	PaySecret string `yaml:"paySecret"`
 	// game↔activity 共享密钥（RegisterActivity HMAC；空 = 不校验，仅联调）
 	ActivitySecret string `yaml:"activitySecret"`
 	// 角色成长参数

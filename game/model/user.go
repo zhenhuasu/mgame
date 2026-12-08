@@ -33,4 +33,6 @@ type Role struct {
 	Currencies []RoleCurrency `json:"currencies,omitempty"`
 	// Activities 角色活动进度（内嵌 roles 文档，仅 LoadRole 加载）
 	Activities []RoleActivity `json:"activities,omitempty"`
+	// PayOrders 已发货支付订单号（幂等去重，内嵌 roles 文档）
+	PayOrders []string `json:"pay_orders,omitempty"`
 }

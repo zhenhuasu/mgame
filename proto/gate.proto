@@ -608,3 +608,94 @@ message ClaimActivityRewardAck {
 message ActivityStateNotify {
   ActivityDefinition activity = 1;
 }
+
+// ---------- 支付（Apple / Google IAP） ----------
+
+enum PayPlatform {
+  PAY_PLATFORM_UNSPECIFIED = 0;
+  PAY_PLATFORM_APPLE       = 1;
+  PAY_PLATFORM_GOOGLE      = 2;
+}
+
+enum PayProductType {
+  PAY_PRODUCT_TYPE_UNSPECIFIED   = 0;
+  PAY_PRODUCT_TYPE_CONSUMABLE    = 1; // 消耗型
+  PAY_PRODUCT_TYPE_NON_CONSUMABLE = 2; // 非消耗型
+  PAY_PRODUCT_TYPE_SUBSCRIPTION  = 3; // 订阅
+}
+
+message PayProductInfo {
+  string         product_id       = 1;
+  string         name             = 2;
+  string         desc             = 3;
+  PayProductType type             = 4;
+  string         store_product_id = 5; // 当前平台商店商品 ID
+  int64          price            = 6; // 展示价格，最小货币单位
+  string         currency         = 7;
+  repeated TaskReward rewards     = 8;
+}
+
+message PayProductListReq {
+  PayPlatform platform = 1;
+}
+message PayProductListAck {
+  int32                 code     = 1;
+  string                reason   = 2;
+  repeated PayProductInfo products = 3;
+}
+
+message PayCreateOrderReq {
+  string      product_id      = 1;
+  PayPlatform platform        = 2;
+  string      client_order_id = 3; // 可选，客户端幂等号
+}
+message PayCreateOrderAck {
+  int32          code             = 1;
+  string         reason           = 2;
+  int64          order_id         = 3;
+  string         store_product_id = 4;
+  PayProductType type             = 5;
+  int64          price            = 6;
+  string         currency         = 7;
+  int64          expire_at        = 8; // Unix 秒
+  int32          status           = 9;
+}
+
+message PaySubmitReceiptReq {
+  int64       order_id       = 1;
+  PayPlatform platform       = 2;
+  string      product_id     = 3;
+  string      transaction_id = 4; // Apple transactionId / Google orderId
+  string      purchase_token = 5; // Google purchaseToken
+  string      receipt        = 6; // Apple receipt-data（base64）
+}
+message PaySubmitReceiptAck {
+  int32              code     = 1;
+  string             reason   = 2;
+  int64              order_id = 3;
+  int32              status   = 4;
+  repeated TaskReward rewards = 5;
+}
+
+message PayOrderQueryReq {
+  int64 order_id = 1;
+}
+message PayOrderQueryAck {
+  int32  code          = 1;
+  string reason        = 2;
+  int64  order_id      = 3;
+  int32  status        = 4;
+  string product_id    = 5;
+  int64  price         = 6;
+  string currency      = 7;
+  bool   delivered     = 8;
+  int64  created_at    = 9;
+  int64  paid_at       = 10;
+  int64  delivered_at  = 11;
+}
+
+message PayOrderNotify {
+  int64              order_id = 1;
+  int32              status   = 2;
+  repeated TaskReward rewards = 3;
+}

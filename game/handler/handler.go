@@ -30,8 +30,14 @@ type RankSender interface {
 // MailSender game→mail 发送/领取接口（client/mail.Pool 实现；nil = 无邮件服务）
 type MailSender interface {
 	SendMail(t *pb.Transmit) bool
+	Send(req *pb.MailSendReq, timeout time.Duration, cb func(*pb.MailSendAck, error)) bool
 	Claim(roleID, mailID int64, timeout time.Duration, cb func(*pb.MailClaimAttachmentAck, error)) bool
 	Unclaim(roleID, mailID int64, token string, timeout time.Duration, cb func(*pb.MailUnclaimAck, error)) bool
+}
+
+// PaySender game→pay 发送接口（client/pay.Pool 实现；nil = 无支付服务）
+type PaySender interface {
+	Send(t *pb.Transmit) bool
 }
 
 // Handler 消息处理单元：持有用户管理器与握手表（事件在单队列内串行，无需加锁）
@@ -43,12 +49,13 @@ type Handler struct {
 	rank     RankSender
 	chat     ChatSender
 	mail     MailSender
+	pay      PaySender
 
 	authed map[int64]bool // 已完成 RegisterGate 握手的 gate 会话
 }
 
 // New 创建处理单元
-func New(mgr *service.UserManager, gateSecret, serverID string, guild GuildSender, rank RankSender, chat ChatSender, mail MailSender) *Handler {
+func New(mgr *service.UserManager, gateSecret, serverID string, guild GuildSender, rank RankSender, chat ChatSender, mail MailSender, pay PaySender) *Handler {
 	return &Handler{
 		mgr:      mgr,
 		secret:   gateSecret,
@@ -57,6 +64,7 @@ func New(mgr *service.UserManager, gateSecret, serverID string, guild GuildSende
 		rank:     rank,
 		chat:     chat,
 		mail:     mail,
+		pay:      pay,
 		authed:   make(map[int64]bool),
 	}
 }

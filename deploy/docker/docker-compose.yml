@@ -201,6 +201,37 @@ services:
     logging: *default-logging
     networks: [mgame]
 
+  pay:
+    build:
+      context: ../..
+      target: pay
+      args: *default-build-args
+    image: ${REGISTRY:-registry.example.com/mgame}/pay:${TAG:-dev}
+    ports:
+      - "127.0.0.1:8908:8908"
+      - "127.0.0.1:8809:8809"
+      - "127.0.0.1:9110:9110"
+    volumes:
+      - ./config/pay.yaml:/app/config/pay.yaml:ro
+      - ../../data/generated:/app/data/generated:ro
+    depends_on:
+      etcd:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9110/metrics >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging: *default-logging
+    networks: [mgame]
+
   game:
     build:
       context: ../..
@@ -229,6 +260,8 @@ services:
       mail:
         condition: service_started
       activity:
+        condition: service_started
+      pay:
         condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9102/metrics >/dev/null"]

@@ -157,3 +157,26 @@ spec:
     - name: metrics
       port: 9109
       targetPort: metrics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pay
+  namespace: mgame
+  labels:
+    app.kubernetes.io/name: pay
+    app.kubernetes.io/part-of: mgame
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: pay
+  ports:
+    - name: tcp
+      port: 8908
+      targetPort: svc
+    - name: http
+      port: 8809
+      targetPort: http
+    - name: metrics
+      port: 9110
+      targetPort: metrics

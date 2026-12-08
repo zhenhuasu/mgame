@@ -109,7 +109,9 @@ func (m *MailManager) Send(ctx context.Context, in model.SendInput) (*SendResult
 	if err != nil {
 		return nil, err
 	}
-	m.push(roles, &mails[0])
+	if inserted > 0 {
+		m.push(roles, &mails[0])
+	}
 	log.Infof("mail sent mail_id=%d recipients=%d title=%q", mailID, inserted, in.Title)
 	return &SendResult{MailID: mailID, Recipients: inserted}, nil
 }
@@ -245,6 +247,7 @@ func newMail(roleID, mailID int64, in model.SendInput, now time.Time, expireAt *
 		MailID: mailID, RoleID: roleID, Type: in.Type, Title: in.Title,
 		Content: in.Content, SenderName: in.SenderName, SenderRoleID: in.SenderRoleID,
 		Attachments: in.Attachments, CreatedAt: now, ExpireAt: expireAt,
+		IdempotencyKey: in.IdempotencyKey,
 	}
 }
 
