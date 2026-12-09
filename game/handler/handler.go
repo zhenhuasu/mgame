@@ -40,16 +40,20 @@ type PaySender interface {
 	Send(t *pb.Transmit) bool
 }
 
+type BackendDeps struct {
+	Guild    GuildBackend
+	Rank     RankBackend
+	Chat     ChatBackend
+	Mail     MailBackend
+	Activity ActivityBackend
+	Pay      PayBackend
+}
+
 type Deps struct {
 	Manager    *service.UserManager
 	GateSecret string
 	ServerID   string
-	Guild      GuildBackend
-	Rank       RankBackend
-	Chat       ChatBackend
-	Mail       MailBackend
-	Activity   ActivityBackend
-	Pay        PayBackend
+	Backends   BackendDeps
 }
 
 // Handler 消息处理单元：持有用户管理器与握手表（事件在单队列内串行，无需加锁）
@@ -73,12 +77,12 @@ func New(deps Deps) *Handler {
 		mgr:      deps.Manager,
 		secret:   deps.GateSecret,
 		serverID: deps.ServerID,
-		guild:    deps.Guild,
-		rank:     deps.Rank,
-		chat:     deps.Chat,
-		mail:     deps.Mail,
-		activity: deps.Activity,
-		pay:      deps.Pay,
+		guild:    deps.Backends.Guild,
+		rank:     deps.Backends.Rank,
+		chat:     deps.Backends.Chat,
+		mail:     deps.Backends.Mail,
+		activity: deps.Backends.Activity,
+		pay:      deps.Backends.Pay,
 		authed:   make(map[int64]bool),
 	}
 }

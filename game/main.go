@@ -11,13 +11,6 @@ import (
 	"github.com/zhenhuasu/mgame/core/mongo"
 	"github.com/zhenhuasu/mgame/core/net"
 	"github.com/zhenhuasu/mgame/core/redis"
-	"github.com/zhenhuasu/mgame/core/registry"
-	activityclient "github.com/zhenhuasu/mgame/game/client/activity"
-	"github.com/zhenhuasu/mgame/game/client/chat"
-	"github.com/zhenhuasu/mgame/game/client/guild"
-	mailclient "github.com/zhenhuasu/mgame/game/client/mail"
-	payclient "github.com/zhenhuasu/mgame/game/client/pay"
-	"github.com/zhenhuasu/mgame/game/client/rank"
 	gamedata "github.com/zhenhuasu/mgame/game/data"
 	"github.com/zhenhuasu/mgame/game/handler"
 	"github.com/zhenhuasu/mgame/game/network"
@@ -107,30 +100,13 @@ func main() {
 	mgr.SetTaskRewardGranter(mgr)
 	mgr.SetActivityEngine(service.NewActivityEngine())
 
-	reg := net.Registry()
-	gpool := guild.New(cfg.GameID, cfg.ServerID, cfg.GuildSecret,
-		newDiscovery(reg, registry.ServiceGuild, cfg.ServerID, cfg.GuildServers))
-	rpool := rank.New(cfg.GameID, cfg.ServerID, cfg.RankSecret,
-		newDiscovery(reg, registry.ServiceRank, cfg.ServerID, cfg.RankServers))
-	cpool := chat.New(cfg.GameID, cfg.ServerID, cfg.ChatSecret,
-		newDiscovery(reg, registry.ServiceChat, cfg.ServerID, cfg.ChatServers))
-	mpool := mailclient.New(cfg.GameID, cfg.ServerID, cfg.MailSecret,
-		newDiscovery(reg, registry.ServiceMail, cfg.ServerID, cfg.MailServers))
-	apool := activityclient.New(cfg.GameID, cfg.ServerID, cfg.ActivitySecret, cfg.Index, cfg.ServerOpenAtTime,
-		newDiscovery(reg, registry.ServiceActivity, cfg.ServerID, cfg.ActivityServers))
-	ppool := payclient.New(cfg.GameID, cfg.ServerID, cfg.PaySecret,
-		newDiscovery(reg, registry.ServicePay, cfg.ServerID, cfg.PayServers))
+	backendDeps := newBackendDeps(cfg)
 
 	h := handler.New(handler.Deps{
 		Manager:    mgr,
 		GateSecret: cfg.GateSecret,
 		ServerID:   cfg.ServerID,
-		Guild:      gpool,
-		Rank:       rpool,
-		Chat:       cpool,
-		Mail:       mpool,
-		Activity:   apool,
-		Pay:        ppool,
+		Backends:   backendDeps,
 	})
 	mgr.SetProgressNotifier(h)
 	mgr.SetTaskNotifier(h)
