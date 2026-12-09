@@ -32,14 +32,14 @@ type Pool struct {
 }
 
 // New 创建连接池
-func New(gameID, serverID string, dis discover.Discovery) *Pool {
+func New(gameID, serverID, secret string, dis discover.Discovery) *Pool {
 	return &Pool{
 		Pool: client.NewPool(client.Options{
 			Service:   "rank",
 			Logger:    log,
 			Discovery: dis,
 			OnConnected: func(ses cellnet.Session, addr string) {
-				ses.Send(signRegisterRank(gameID, serverID))
+				ses.Send(signRegisterRank(secret, gameID, serverID))
 			},
 		}),
 	}

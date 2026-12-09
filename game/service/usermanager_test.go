@@ -12,8 +12,8 @@ type fakeUserRepo struct {
 	role *model.Role
 }
 
-func (f *fakeUserRepo) Login(context.Context, string, int64, string, string) (*model.User, error) {
-	return &model.User{Account: "a"}, nil
+func (f *fakeUserRepo) LoginWithRoles(context.Context, string, int64, string, string) (*model.User, []model.Role, error) {
+	return &model.User{Account: "a"}, nil, nil
 }
 func (f *fakeUserRepo) Load(context.Context, string) (*model.User, bool, error) {
 	return &model.User{Account: "a"}, true, nil
@@ -71,8 +71,8 @@ func (f *fakeNotifier) RoleProgressChanged(uid int64, role *model.Role, levelUps
 func TestGainExpLevelsUpAndUpdatesPower(t *testing.T) {
 	role := &model.Role{ID: 7, Account: "a", Name: "r", Level: 1}
 	r := &fakeUserRepo{role: role}
-	m := NewUserManager(r, nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
-	m.users[1] = &OnlineUser{UID: 1, Account: "a", User: &model.User{Account: "a", OnlineRole: role}}
+	m := NewUserManager(NewRepos(r), nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
+	m.online.Put(&OnlineUser{UID: 1, Account: "a", User: &model.User{Account: "a", OnlineRole: role}})
 	n := &fakeNotifier{}
 	m.SetProgressNotifier(n)
 
@@ -93,8 +93,8 @@ func TestGainExpLevelsUpAndUpdatesPower(t *testing.T) {
 
 func TestGainExpWithoutLevelUpDoesNotNotify(t *testing.T) {
 	role := &model.Role{ID: 7, Account: "a", Name: "r", Level: 1}
-	m := NewUserManager(&fakeUserRepo{role: role}, nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
-	m.users[1] = &OnlineUser{UID: 1, Account: "a", User: &model.User{Account: "a", OnlineRole: role}}
+	m := NewUserManager(NewRepos(&fakeUserRepo{role: role}), nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
+	m.online.Put(&OnlineUser{UID: 1, Account: "a", User: &model.User{Account: "a", OnlineRole: role}})
 	n := &fakeNotifier{}
 	m.SetProgressNotifier(n)
 

@@ -10,20 +10,14 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var activitySecret string
-
-func SetSecret(s string) {
-	activitySecret = s
-}
-
-func signRegisterActivity(clientID, serverID string, index int32, openAt time.Time) *pb.RegisterActivity {
+func signRegisterActivity(secret, clientID, serverID string, index int32, openAt time.Time) *pb.RegisterActivity {
 	req := &pb.RegisterActivity{ClientId: clientID, ServerId: serverID, Index: index}
 	if !openAt.IsZero() {
 		req.ServerOpenAt = openAt.Unix()
 		_, offset := openAt.Zone()
 		req.ServerOpenAtOffset = int32(offset)
 	}
-	if activitySecret == "" {
+	if secret == "" {
 		return req
 	}
 	var b [16]byte
@@ -32,6 +26,6 @@ func signRegisterActivity(clientID, serverID string, index int32, openAt time.Ti
 	}
 	req.Ts = time.Now().Unix()
 	req.Nonce = hex.EncodeToString(b[:])
-	req.Hmac = auth.SignPeer(activitySecret, clientID, req.Ts, req.Nonce)
+	req.Hmac = auth.SignPeer(secret, clientID, req.Ts, req.Nonce)
 	return req
 }

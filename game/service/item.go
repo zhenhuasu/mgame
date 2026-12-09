@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"sort"
 	"strconv"
 
 	"github.com/zhenhuasu/mgame/game/model"
@@ -20,17 +19,6 @@ var (
 	ErrGoodsNotEnough = errors.New("goods not enough")
 	ErrGoodsKind      = errors.New("invalid goods kind")
 )
-
-// ItemDef 道具定义（由 items.pb 转换而来）
-type ItemDef struct {
-	ID          int64
-	Name        string
-	Desc        string
-	Type        gamedata.ItemType // 分类：consumable/material/...
-	Usable      bool
-	EffectType  gamedata.ItemEffectType // 使用效果类型（V1: exp）
-	EffectValue int64                   // 单次使用效果值（exp 为经验量）
-}
 
 // ItemEffectResult 使用效果结果
 type ItemEffectResult struct {
@@ -167,280 +155,61 @@ type ItemUseResult struct {
 	NewLevel  int32
 }
 
-// SetItemEngine 注入道具引擎（nil = 不启用道具系统）
-func (m *UserManager) SetItemEngine(e *ItemEngine) { m.itemEngine = e }
+func (m *UserManager) SetItemEngine(e *ItemEngine) {
+	m.itemEngine = e
+	m.inventory.SetEngine(e)
+}
 
-// ListItems 返回在线角色的道具与货币（按 ID 升序）
 func (m *UserManager) ListItems(ctx context.Context, uid int64) ([]ItemView, []CurrencyView, error) {
-	ou, ok := m.users[uid]
-	if !ok || ou.User.OnlineRole == nil {
+	role, ok := m.OnlineRole(uid)
+	if !ok {
 		return nil, nil, repo.ErrNotOnline
 	}
-	role := ou.User.OnlineRole
-
-	items := make([]ItemView, 0, len(role.Items))
-	for _, it := range role.Items {
-		if it.Count <= 0 {
-			continue
-		}
-		def := ItemDef{ID: it.ItemID}
-		if m.itemEngine != nil {
-			if d, ok := m.itemEngine.Def(it.ItemID); ok {
-				def = d
-			}
-		}
-		items = append(items, ItemView{Def: def, Count: it.Count})
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].Def.ID < items[j].Def.ID })
-
-	currencies := make([]CurrencyView, 0, len(role.Currencies))
-	for _, c := range role.Currencies {
-		if c.Count > 0 {
-			currencies = append(currencies, CurrencyView{CurrencyID: c.CurrencyID, Count: c.Count})
-		}
-	}
-	sort.Slice(currencies, func(i, j int) bool { return currencies[i].CurrencyID < currencies[j].CurrencyID })
+	items, currencies := m.inventory.List(role)
 	return items, currencies, nil
 }
 
-// AddGoods 增加道具/货币（服务端内部接口，如任务奖励）
 func (m *UserManager) AddGoods(ctx context.Context, uid int64, kind model.GoodsKind, id, count int64) error {
-	ou, ok := m.users[uid]
-	if !ok || ou.User.OnlineRole == nil {
+	role, ok := m.OnlineRole(uid)
+	if !ok {
 		return repo.ErrNotOnline
 	}
-	if count <= 0 {
-		return fmt.Errorf("goods count must be > 0")
-	}
-	return m.changeGoods(ctx, ou.User.OnlineRole, kind, id, count)
+	return m.inventory.Add(ctx, role, kind, id, count)
 }
 
-// RemoveGoods 扣减道具/货币（服务端内部接口）
 func (m *UserManager) RemoveGoods(ctx context.Context, uid int64, kind model.GoodsKind, id, count int64) error {
-	ou, ok := m.users[uid]
-	if !ok || ou.User.OnlineRole == nil {
+	role, ok := m.OnlineRole(uid)
+	if !ok {
 		return repo.ErrNotOnline
 	}
-	if count <= 0 {
-		return fmt.Errorf("goods count must be > 0")
-	}
-	return m.changeGoods(ctx, ou.User.OnlineRole, kind, id, -count)
+	return m.inventory.Remove(ctx, role, kind, id, count)
 }
 
-// changeGoods 增减并持久化；失败回滚内存
-func (m *UserManager) changeGoods(ctx context.Context, role *model.Role, kind model.GoodsKind, id, delta int64) error {
-	if delta == 0 {
-		return fmt.Errorf("goods count must not be 0")
-	}
-	prevItems, prevCurrencies := cloneInventory(role)
-	if err := applyGoods(role, kind, id, delta); err != nil {
-		return err
-	}
-	if err := m.repo.UpdateRoleInventory(ctx, role); err != nil {
-		role.Items, role.Currencies = prevItems, prevCurrencies
-		return err
-	}
-	return nil
-}
-
-// UseItem 使用道具：扣减 → 持久化 → 执行效果（失败回补库存）
 func (m *UserManager) UseItem(ctx context.Context, uid int64, itemID, count int64) (ItemUseResult, error) {
-	ou, ok := m.users[uid]
-	if !ok || ou.User.OnlineRole == nil {
+	role, ok := m.OnlineRole(uid)
+	if !ok {
 		return ItemUseResult{}, repo.ErrNotOnline
 	}
-	if m.itemEngine == nil {
-		return ItemUseResult{}, fmt.Errorf("item system disabled")
-	}
-	if count <= 0 {
-		count = 1
-	}
-	def, ok := m.itemEngine.Def(itemID)
-	if !ok {
-		return ItemUseResult{}, ErrItemUnknown
-	}
-	if !def.Usable {
-		return ItemUseResult{}, ErrItemNotUsable
-	}
-	effect, ok := m.itemEngine.Effect(def.EffectType)
-	if !ok {
-		return ItemUseResult{}, fmt.Errorf("item %d effect %q unavailable", itemID, def.EffectType)
-	}
-
-	role := ou.User.OnlineRole
-	prevItems, prevCurrencies := cloneInventory(role)
-	if err := applyGoods(role, model.GoodsItem, itemID, -count); err != nil {
-		return ItemUseResult{}, err
-	}
-	if err := m.repo.UpdateRoleInventory(ctx, role); err != nil {
-		role.Items, role.Currencies = prevItems, prevCurrencies
-		return ItemUseResult{}, err
-	}
-
-	res, err := effect.Apply(ctx, uid, def.EffectValue, count)
-	if err != nil {
-		role.Items, role.Currencies = prevItems, prevCurrencies
-		if rerr := m.repo.UpdateRoleInventory(ctx, role); rerr != nil {
-			log.Errorf("rollback item %d uid=%d: %v", itemID, uid, rerr)
-		}
-		return ItemUseResult{}, err
-	}
-
-	return ItemUseResult{
-		ItemID:    itemID,
-		Remaining: itemCount(role, itemID),
-		GainedExp: res.GainedExp,
-		NewLevel:  res.NewLevel,
-	}, nil
+	return m.inventory.Use(ctx, uid, role, itemID, count)
 }
 
-// GrantGoods 给在线角色批量发放道具/货币（如邮件附件），一次持久化，失败整体回滚
 func (m *UserManager) GrantGoods(ctx context.Context, uid int64, rewards []model.TaskReward) error {
-	ou, ok := m.users[uid]
-	if !ok || ou.User.OnlineRole == nil {
+	role, ok := m.OnlineRole(uid)
+	if !ok {
 		return repo.ErrNotOnline
 	}
-	return m.grantGoodsToRole(ctx, ou.User.OnlineRole, rewards)
+	return m.inventory.Grant(ctx, role, rewards)
 }
 
-// GrantTaskReward 实现 TaskRewardGranter：按奖励列表批量入库（一次持久化）
 func (m *UserManager) GrantTaskReward(ctx context.Context, uid int64, role *model.Role,
 	_ TaskDef, rewards []model.TaskReward) error {
-	return m.grantGoodsToRole(ctx, role, rewards)
-}
-
-func (m *UserManager) grantGoodsToRole(ctx context.Context, role *model.Role, rewards []model.TaskReward) error {
-	if len(rewards) == 0 {
-		return nil
-	}
-	prevItems, prevCurrencies := cloneInventory(role)
-	for _, r := range rewards {
-		switch r.Type {
-		case model.RewardTypeItem:
-			if m.itemEngine == nil || !m.itemEngine.Has(r.ID) {
-				role.Items, role.Currencies = prevItems, prevCurrencies
-				return fmt.Errorf("reward item %d not found", r.ID)
-			}
-			if r.Count <= 0 {
-				role.Items, role.Currencies = prevItems, prevCurrencies
-				return fmt.Errorf("reward item %d count must be > 0", r.ID)
-			}
-			if err := applyGoods(role, model.GoodsItem, r.ID, r.Count); err != nil {
-				role.Items, role.Currencies = prevItems, prevCurrencies
-				return err
-			}
-		case model.RewardTypeCurrency:
-			if r.Count <= 0 {
-				role.Items, role.Currencies = prevItems, prevCurrencies
-				return fmt.Errorf("reward currency %d count must be > 0", r.ID)
-			}
-			if err := applyGoods(role, model.GoodsCurrency, r.ID, r.Count); err != nil {
-				role.Items, role.Currencies = prevItems, prevCurrencies
-				return err
-			}
-		default:
-			role.Items, role.Currencies = prevItems, prevCurrencies
-			return ErrGoodsKind
-		}
-	}
-	if err := m.repo.UpdateRoleInventory(ctx, role); err != nil {
-		role.Items, role.Currencies = prevItems, prevCurrencies
-		return err
-	}
-	return nil
-}
-
-// applyGoods 在角色库存上增减（delta 可正可负），不做持久化
-func applyGoods(role *model.Role, kind model.GoodsKind, id, delta int64) error {
-	switch kind {
-	case model.GoodsItem:
-		return applyRoleItem(role, id, delta)
-	case model.GoodsCurrency:
-		return applyRoleCurrency(role, id, delta)
-	default:
-		return ErrGoodsKind
-	}
-}
-
-func applyRoleItem(role *model.Role, id, delta int64) error {
-	for i := range role.Items {
-		if role.Items[i].ItemID != id {
-			continue
-		}
-		next := role.Items[i].Count + delta
-		if delta > 0 && role.Items[i].Count > math.MaxInt64-delta {
-			return fmt.Errorf("item %d count overflow", id)
-		}
-		if next < 0 {
-			return ErrGoodsNotEnough
-		}
-		if next == 0 {
-			role.Items = append(role.Items[:i], role.Items[i+1:]...)
-			return nil
-		}
-		role.Items[i].Count = next
-		return nil
-	}
-	if delta < 0 {
-		return ErrGoodsNotEnough
-	}
-	if delta == 0 {
-		return fmt.Errorf("goods count must not be 0")
-	}
-	role.Items = append(role.Items, model.RoleItem{ItemID: id, Count: delta})
-	return nil
-}
-
-func applyRoleCurrency(role *model.Role, id, delta int64) error {
-	for i := range role.Currencies {
-		if role.Currencies[i].CurrencyID != id {
-			continue
-		}
-		next := role.Currencies[i].Count + delta
-		if delta > 0 && role.Currencies[i].Count > math.MaxInt64-delta {
-			return fmt.Errorf("currency %d count overflow", id)
-		}
-		if next < 0 {
-			return ErrGoodsNotEnough
-		}
-		if next == 0 {
-			role.Currencies = append(role.Currencies[:i], role.Currencies[i+1:]...)
-			return nil
-		}
-		role.Currencies[i].Count = next
-		return nil
-	}
-	if delta < 0 {
-		return ErrGoodsNotEnough
-	}
-	if delta == 0 {
-		return fmt.Errorf("goods count must not be 0")
-	}
-	role.Currencies = append(role.Currencies, model.RoleCurrency{CurrencyID: id, Count: delta})
-	return nil
-}
-
-func cloneInventory(role *model.Role) ([]model.RoleItem, []model.RoleCurrency) {
-	items := make([]model.RoleItem, len(role.Items))
-	copy(items, role.Items)
-	currencies := make([]model.RoleCurrency, len(role.Currencies))
-	copy(currencies, role.Currencies)
-	return items, currencies
-}
-
-func itemCount(role *model.Role, itemID int64) int64 {
-	for _, it := range role.Items {
-		if it.ItemID == itemID {
-			return it.Count
-		}
-	}
-	return 0
+	return m.inventory.Grant(ctx, role, rewards)
 }
 
 // GrantPayRewards 支付订单发货：按订单号幂等，奖励与 pay_orders 一次持久化。
 // 返回 already=true 表示该订单此前已发货。
 func (m *UserManager) GrantPayRewards(ctx context.Context, uid, roleID, orderID int64, rewards []model.TaskReward) (bool, error) {
-	ou, ok := m.users[uid]
+	ou, ok := m.online.Get(uid)
 	if !ok || ou.User.OnlineRole == nil {
 		return false, repo.ErrNotOnline
 	}
@@ -456,7 +225,7 @@ func (m *UserManager) GrantPayRewards(ctx context.Context, uid, roleID, orderID 
 	}
 	before := append([]string(nil), role.PayOrders...)
 	role.PayOrders = append(role.PayOrders, key)
-	if err := m.grantGoodsToRole(ctx, role, rewards); err != nil {
+	if err := m.inventory.Grant(ctx, role, rewards); err != nil {
 		role.PayOrders = before
 		return false, err
 	}

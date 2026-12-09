@@ -23,12 +23,12 @@ func (h *Handler) onActivityList(ev cellnet.Event, rc svcproc.TransmitContext) {
 	if _, ok := h.requireRole(ev.Session(), rc, errAckActivityList); !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	defer cancel()
 	views, err := h.mgr.ListActivities(ctx, rc.UID)
 	if err != nil {
 		log.Warnf("activity list uid=%d: %v", rc.UID, err)
-		h.replyForwardS2C(ev.Session(), rc.UID, errAckActivityList(err.Error()))
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckActivityList(clientReason(err)))
 		return
 	}
 	ack := &pb.ActivityListAck{Code: 0}
@@ -44,13 +44,13 @@ func (h *Handler) onClaimActivityReward(ev cellnet.Event, rc svcproc.TransmitCon
 		gameActivityClaims.WithLabelValues("rejected").Inc()
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	defer cancel()
 	view, rewards, err := h.mgr.ClaimActivityReward(ctx, rc.UID, req.ActivityId)
 	if err != nil {
 		gameActivityClaims.WithLabelValues("failed").Inc()
 		log.Warnf("claim activity uid=%d activity=%s: %v", rc.UID, req.ActivityId, err)
-		h.replyForwardS2C(ev.Session(), rc.UID, errAckClaimActivity(err.Error()))
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckClaimActivity(clientReason(err)))
 		return
 	}
 	gameActivityClaims.WithLabelValues("ok").Inc()
@@ -95,13 +95,12 @@ func (h *Handler) pushActivityChanges(old, next []service.ActivityDef) {
 		if oldKey, ok := prev[d.ID]; ok && oldKey == k {
 			continue
 		}
-		ntf := &pb.ActivityStateNotify{Activity: toPBActivityDef(d)}
-		for _, ou := range h.mgr.OnlineUsers() {
-			if ou.Session == nil || ou.User == nil || ou.User.OnlineRole == nil {
-				continue
-			}
-			sendForwardS2C(ou.Session, ou.UID, ntf)
+		packet, err := encodeForwardPacket(0, &pb.ActivityStateNotify{Activity: toPBActivityDef(d)})
+		if err != nil {
+			log.Errorf("encode activity notify %s: %v", d.ID, err)
+			continue
 		}
+		h.broadcastEncoded(packet, 0)
 	}
 }
 

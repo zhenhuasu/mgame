@@ -31,7 +31,7 @@ type Pool struct {
 	fwd Forwarder
 }
 
-func New(gameID, serverID string, index int32, openAt time.Time, dis discover.Discovery) *Pool {
+func New(gameID, serverID, secret string, index int32, openAt time.Time, dis discover.Discovery) *Pool {
 	return &Pool{
 		serverID: serverID,
 		index:    index,
@@ -43,7 +43,7 @@ func New(gameID, serverID string, index int32, openAt time.Time, dis discover.Di
 			MarkUpOnConnect: true,
 			RequireAuth:     true,
 			OnConnected: func(ses cellnet.Session, addr string) {
-				ses.Send(signRegisterActivity(gameID, serverID, index, openAt))
+				ses.Send(signRegisterActivity(secret, gameID, serverID, index, openAt))
 			},
 		}),
 	}

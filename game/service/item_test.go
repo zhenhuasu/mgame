@@ -11,8 +11,8 @@ import (
 func newItemTestManager(t *testing.T, role *model.Role, defs []ItemDef) (*UserManager, *fakeUserRepo) {
 	t.Helper()
 	r := &fakeUserRepo{role: role}
-	m := NewUserManager(r, nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
-	m.users[1] = &OnlineUser{UID: 1, Account: "a", User: &model.User{Account: "a", OnlineRole: role}}
+	m := NewUserManager(NewRepos(r), nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
+	m.online.Put(&OnlineUser{UID: 1, Account: "a", User: &model.User{Account: "a", OnlineRole: role}})
 	e, err := NewItemEngine(defs, NewExpItemEffect(m.GainExp))
 	if err != nil {
 		t.Fatalf("new item engine: %v", err)

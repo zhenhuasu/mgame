@@ -11,7 +11,7 @@ import (
 // CreateRole 创建角色：全局 ID（Redis INCR）→ 仓储插入 → 回填内存 RoleIDs。
 // name 为空回退账号名（同账号内唯一，由 Mongo 唯一索引兜底）。
 func (m *UserManager) CreateRole(ctx context.Context, uid int64, name string) (*model.Role, error) {
-	ou, ok := m.users[uid]
+	ou, ok := m.online.Get(uid)
 	if !ok {
 		return nil, repo.ErrNotOnline
 	}
@@ -23,7 +23,7 @@ func (m *UserManager) CreateRole(ctx context.Context, uid int64, name string) (*
 		return nil, fmt.Errorf("role id: %w", err)
 	}
 	r := &model.Role{ID: id, Account: ou.Account, Name: name, Level: 1}
-	if err := m.repo.CreateRole(ctx, r); err != nil {
+	if err := m.repos.RoleCreator.CreateRole(ctx, r); err != nil {
 		return nil, err
 	}
 	ou.User.RoleIDs = append(ou.User.RoleIDs, r.ID)
@@ -33,7 +33,7 @@ func (m *UserManager) CreateRole(ctx context.Context, uid int64, name string) (*
 // EnterGame 进入游戏：加载角色完整数据并置为在线角色（仅内存）。
 // roleID=0 仅当开关开启且账号尚无角色时自动创建默认角色。
 func (m *UserManager) EnterGame(ctx context.Context, uid int64, roleID int64) (*model.Role, error) {
-	ou, ok := m.users[uid]
+	ou, ok := m.online.Get(uid)
 	if !ok {
 		return nil, repo.ErrNotOnline
 	}
@@ -48,7 +48,7 @@ func (m *UserManager) EnterGame(ctx context.Context, uid int64, roleID int64) (*
 		if err != nil {
 			return nil, err
 		}
-		ou.User.OnlineRole = role
+		m.online.SetRole(ou, role)
 		if err := m.syncTasks(ctx, uid, role, false); err != nil {
 			log.Warnf("sync tasks uid=%d role=%d: %v", uid, role.ID, err)
 		}
@@ -60,14 +60,14 @@ func (m *UserManager) EnterGame(ctx context.Context, uid int64, roleID int64) (*
 	}
 
 	// 按 account 限定归属，加载完整角色数据
-	role, ok, err := m.repo.LoadRole(ctx, ou.Account, roleID)
+	role, ok, err := m.repos.Roles.LoadRole(ctx, ou.Account, roleID)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, fmt.Errorf("role %d not found", roleID)
 	}
-	ou.User.OnlineRole = role
+	m.online.SetRole(ou, role)
 	if err := m.syncTasks(ctx, uid, role, false); err != nil {
 		log.Warnf("sync tasks uid=%d role=%d: %v", uid, role.ID, err)
 	}

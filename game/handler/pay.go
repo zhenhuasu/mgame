@@ -3,10 +3,8 @@ package handler
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/davyxu/cellnet"
-	"github.com/davyxu/cellnet/codec"
 
 	"github.com/zhenhuasu/mgame/core/svcproc"
 	"github.com/zhenhuasu/mgame/game/model"
@@ -30,38 +28,18 @@ func registerPayHandlers(h *Handler) {
 }
 
 func (h *Handler) forwardPay(ev cellnet.Event, rc svcproc.TransmitContext, errAck func(string) interface{}) {
-	role, ok := h.requireRole(ev.Session(), rc, errAck)
-	if !ok {
-		return
+	var sender func(*pb.Transmit) bool
+	if h.pay != nil {
+		sender = h.pay.Send
 	}
-	data, meta, err := codec.EncodeMessage(ev.Message(), nil)
-	if err != nil {
-		log.Errorf("encode pay req uid=%d %T: %v", rc.UID, ev.Message(), err)
-		h.replyForwardS2C(ev.Session(), rc.UID, errAck("encode failed"))
-		return
-	}
-	t := &pb.Transmit{
-		Uid:       rc.UID,
-		RoleId:    role.ID,
-		RoleName:  role.Name,
-		RoleLevel: role.Level,
-		MsgId:     uint32(meta.ID),
-		Payload:   data,
-	}
-	if h.pay == nil || !h.pay.Send(t) {
-		log.Warnf("pay unavailable uid=%d role=%d %T", rc.UID, role.ID, ev.Message())
-		h.replyForwardS2C(ev.Session(), rc.UID, errAck("pay unavailable"))
-	}
+	h.forwardRoleMessage(ev.Session(), rc, ev.Message(), errAck, sender, "pay unavailable")
 }
 
-// ForwardPayS2C 实现 game/client/pay.Forwarder：支付回包经 ForwardS2C 返回客户端。
+// ForwardPayS2C 实现 pay 回包经 ForwardS2C 返回客户端
 func (h *Handler) ForwardPayS2C(uid int64, msgID uint32, payload []byte) {
-	ou, ok := h.mgr.Get(uid)
-	if !ok || ou.Session == nil {
+	if !h.sendEncodedToUID(uid, msgID, payload) {
 		log.Warnf("pay s2c drop uid=%d msgid=%d: client offline", uid, msgID)
-		return
 	}
-	ou.Session.Send(&pb.ForwardS2C{Uid: uid, MsgId: msgID, Payload: payload})
 }
 
 // HandlePayDeliver 实现 game/client/pay.Forwarder：在线直发或离线邮件。
@@ -85,15 +63,15 @@ func (h *Handler) HandlePayDeliver(req *pb.PayDeliverReq, reply func(online bool
 	}
 	rewards, err := payRewards(req.Rewards)
 	if err != nil {
-		reply(true, 1, err.Error())
+		reply(true, 1, clientReason(err))
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), payTimeout)
 	defer cancel()
 	already, err := h.mgr.GrantPayRewards(ctx, uid, req.RoleId, req.OrderId, rewards)
 	if err != nil {
 		log.Warnf("pay deliver uid=%d role=%d order=%d: %v", uid, req.RoleId, req.OrderId, err)
-		reply(true, 1, err.Error())
+		reply(true, 1, clientReason(err))
 		return
 	}
 	h.notifyPayOrder(uid, req)
@@ -134,10 +112,10 @@ func (h *Handler) sendPayMail(req *pb.PayDeliverReq, reply func(online bool, cod
 		Attachments:    atts,
 		RoleIds:        []int64{req.RoleId},
 		IdempotencyKey: fmt.Sprintf("pay:%d", req.OrderId),
-	}, 5*time.Second, func(ack *pb.MailSendAck, err error) {
+	}, payTimeout, func(ack *pb.MailSendAck, err error) {
 		if err != nil {
 			log.Warnf("pay offline mail role=%d order=%d: %v", req.RoleId, req.OrderId, err)
-			reply(false, 1, err.Error())
+			reply(false, 1, clientReason(err))
 			return
 		}
 		if ack.Code != 0 {
@@ -153,11 +131,7 @@ func (h *Handler) sendPayMail(req *pb.PayDeliverReq, reply func(online bool, cod
 }
 
 func (h *Handler) notifyPayOrder(uid int64, req *pb.PayDeliverReq) {
-	ou, ok := h.mgr.Get(uid)
-	if !ok || ou.Session == nil {
-		return
-	}
-	sendForwardS2C(ou.Session, uid, &pb.PayOrderNotify{OrderId: req.OrderId, Status: 3, Rewards: req.Rewards})
+	h.sendForwardToUID(uid, &pb.PayOrderNotify{OrderId: req.OrderId, Status: 3, Rewards: req.Rewards})
 }
 
 func payRewards(in []*pb.TaskReward) ([]model.TaskReward, error) {

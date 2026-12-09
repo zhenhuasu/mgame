@@ -20,13 +20,13 @@ func activeDef(id string, condition gamedata.ActivityConditionType, target int64
 func newActivityManager(t *testing.T, role *model.Role, defs []ActivityDef) (*UserManager, *fakeUserRepo) {
 	t.Helper()
 	r := &fakeUserRepo{role: role}
-	m := NewUserManager(r, nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
+	m := NewUserManager(NewRepos(r), nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
 	e := NewActivityEngine()
 	if err := e.Replace(defs); err != nil {
 		t.Fatal(err)
 	}
 	m.SetActivityEngine(e)
-	m.users[1] = &OnlineUser{UID: 1, Account: "a", User: &model.User{Account: "a", OnlineRole: role}}
+	m.online.Put(&OnlineUser{UID: 1, Account: "a", User: &model.User{Account: "a", OnlineRole: role}})
 	return m, r
 }
 

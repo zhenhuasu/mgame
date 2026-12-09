@@ -15,16 +15,15 @@ import (
 // LoadRoles 读取账号下角色基本信息（登录回包用）
 func (r *mongoRepo) LoadRoles(ctx context.Context, account string) ([]model.Role, error) {
 	docs, err := dbmongo.Find[roleDoc](ctx, r.roles, bson.M{"account": account},
-		options.Find().SetSort(bson.D{{Key: "role_id", Value: 1}}))
+		options.Find().
+			SetProjection(roleBasicProjection()).
+			SetSort(bson.D{{Key: "role_id", Value: 1}}))
 	if err != nil {
 		return nil, err
 	}
 	out := make([]model.Role, 0, len(docs))
 	for _, rd := range docs {
-		out = append(out, model.Role{
-			ID: rd.RoleID, Account: rd.Account, Name: rd.Name, Level: rd.Level,
-			Avatar: rd.Avatar, Exp: rd.Exp, Power: rd.Power,
-		})
+		out = append(out, toRoleBasic(rd))
 	}
 	return out, nil
 }
@@ -48,14 +47,13 @@ func (r *mongoRepo) LoadRole(ctx context.Context, account string, roleID int64) 
 
 // LoadRoleByName 按角色名（全局唯一）读取角色
 func (r *mongoRepo) LoadRoleByName(ctx context.Context, name string) (*model.Role, bool, error) {
-	doc, ok, err := dbmongo.Get[roleDoc](ctx, r.roles, bson.M{"name": name})
+	doc, ok, err := dbmongo.Get[roleDoc](ctx, r.roles, bson.M{"name": name},
+		options.FindOne().SetProjection(roleBasicProjection()))
 	if err != nil || !ok {
 		return nil, ok, err
 	}
-	return &model.Role{
-		ID: doc.RoleID, Account: doc.Account, Name: doc.Name, Level: doc.Level,
-		Avatar: doc.Avatar, Exp: doc.Exp, Power: doc.Power,
-	}, true, nil
+	role := toRoleBasic(doc)
+	return &role, true, nil
 }
 
 // CreateRole 插入角色（不写 users，角色归属由 roles.account 表达）；
@@ -85,6 +83,27 @@ func (r *mongoRepo) CreateRole(ctx context.Context, role *model.Role) error {
 		return ErrRoleNameExists
 	}
 	return fmt.Errorf("insert role %q#%d: duplicate key: %w", role.Account, role.ID, err)
+}
+
+func roleBasicProjection() bson.M {
+	return bson.M{
+		"_id":      0,
+		"role_id":  1,
+		"account":  1,
+		"name":     1,
+		"level":    1,
+		"avatar":   1,
+		"exp":      1,
+		"power":    1,
+		"guild_id": 1,
+	}
+}
+
+func toRoleBasic(rd roleDoc) model.Role {
+	return model.Role{
+		ID: rd.RoleID, Account: rd.Account, Name: rd.Name, Level: rd.Level,
+		Avatar: rd.Avatar, Exp: rd.Exp, Power: rd.Power, GuildID: rd.GuildID,
+	}
 }
 
 func (r *mongoRepo) UpdateRole(ctx context.Context, role *model.Role) error {

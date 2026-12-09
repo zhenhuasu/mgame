@@ -91,11 +91,10 @@ func NewMongo(db *mongo.Database) UserRepo {
 	return &mongoRepo{users: db.Collection(colUsers), roles: db.Collection(colRoles)}
 }
 
-// Login 幂等 upsert 账号文档并刷新登录信息，再回读（RoleIDs 由 roles 派生）
-func (r *mongoRepo) Login(ctx context.Context, account string, uid int64, ip, version string) (*model.User, error) {
+// LoginWithRoles 幂等 upsert 账号文档，随后读取用户与角色基本信息。
+func (r *mongoRepo) LoginWithRoles(ctx context.Context, account string, uid int64, ip, version string) (*model.User, []model.Role, error) {
 	now := time.Now()
 	set := bson.M{"uid": uid, "updated_at": now}
-	// 最近登录信息：非空才覆盖
 	if ip != "" {
 		set["ip"] = ip
 	}
@@ -106,43 +105,68 @@ func (r *mongoRepo) Login(ctx context.Context, account string, uid int64, ip, ve
 		bson.M{"account": account},
 		bson.M{"$set": set, "$setOnInsert": bson.M{"created_at": now}},
 	); err != nil {
-		return nil, fmt.Errorf("upsert user %q: %w", account, err)
+		return nil, nil, fmt.Errorf("upsert user %q: %w", account, err)
 	}
-	// 读自己（mongo 实现的 Load，不经缓存装饰器）
-	u, ok, err := r.Load(ctx, account)
+	doc, ok, err := r.loadUserDoc(ctx, account)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("user %q missing after upsert", account)
+		return nil, nil, fmt.Errorf("user %q missing after upsert", account)
 	}
-	return u, nil
+	roles, err := r.LoadRoles(ctx, account)
+	if err != nil {
+		return nil, nil, err
+	}
+	return toUser(doc, roleIDs(roles)), roles, nil
 }
 
 // Load 读 user 文档，并按 account 查 roles 派生 RoleIDs（升序）
 func (r *mongoRepo) Load(ctx context.Context, account string) (*model.User, bool, error) {
-	doc, ok, err := dbmongo.Get[userDoc](ctx, r.users, bson.M{"account": account})
+	doc, ok, err := r.loadUserDoc(ctx, account)
 	if err != nil || !ok {
 		return nil, ok, err
 	}
+	ids, err := r.loadRoleIDs(ctx, account)
+	if err != nil {
+		return nil, false, err
+	}
+	return toUser(doc, ids), true, nil
+}
 
+func (r *mongoRepo) loadUserDoc(ctx context.Context, account string) (userDoc, bool, error) {
+	return dbmongo.Get[userDoc](ctx, r.users, bson.M{"account": account})
+}
+
+func (r *mongoRepo) loadRoleIDs(ctx context.Context, account string) ([]int64, error) {
 	ids, err := dbmongo.Find[roleIDDoc](ctx, r.roles, bson.M{"account": account},
 		options.Find().
 			SetProjection(bson.M{"role_id": 1}).
 			SetSort(bson.D{{Key: "role_id", Value: 1}}))
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, id.RoleID)
+	}
+	return out, nil
+}
 
-	u := &model.User{
+func roleIDs(roles []model.Role) []int64 {
+	out := make([]int64, 0, len(roles))
+	for _, role := range roles {
+		out = append(out, role.ID)
+	}
+	return out
+}
+
+func toUser(doc userDoc, ids []int64) *model.User {
+	return &model.User{
 		Account: doc.Account,
 		UID:     doc.UID,
 		IP:      doc.IP,
 		Version: doc.Version,
-		RoleIDs: make([]int64, 0, len(ids)),
+		RoleIDs: ids,
 	}
-	for _, id := range ids {
-		u.RoleIDs = append(u.RoleIDs, id.RoleID)
-	}
-	return u, true, nil
 }

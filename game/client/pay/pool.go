@@ -29,7 +29,7 @@ type Pool struct {
 	fwd Forwarder
 }
 
-func New(gameID, serverID string, dis discover.Discovery) *Pool {
+func New(gameID, serverID, secret string, dis discover.Discovery) *Pool {
 	return &Pool{
 		Pool: client.NewPool(client.Options{
 			Service:         "pay",
@@ -38,7 +38,7 @@ func New(gameID, serverID string, dis discover.Discovery) *Pool {
 			MarkUpOnConnect: true,
 			RequireAuth:     true,
 			OnConnected: func(ses cellnet.Session, addr string) {
-				ses.Send(signRegisterPay(gameID, serverID))
+				ses.Send(signRegisterPay(secret, gameID, serverID))
 			},
 		}),
 	}

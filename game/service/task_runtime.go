@@ -18,7 +18,7 @@ func (m *UserManager) syncTasks(ctx context.Context, uid int64, role *model.Role
 	if len(events) == 0 && tasksEqual(prev, role.Tasks) {
 		return nil
 	}
-	if err := m.repo.UpdateRoleTasks(ctx, role); err != nil {
+	if err := m.repos.Tasks.UpdateRoleTasks(ctx, role); err != nil {
 		role.Tasks = prev
 		return err
 	}
@@ -36,7 +36,7 @@ func (m *UserManager) applyTaskEvent(ctx context.Context, uid int64, role *model
 	if len(events) == 0 && tasksEqual(prev, role.Tasks) {
 		return nil
 	}
-	if err := m.repo.UpdateRoleTasks(ctx, role); err != nil {
+	if err := m.repos.Tasks.UpdateRoleTasks(ctx, role); err != nil {
 		role.Tasks = prev
 		return err
 	}
@@ -83,7 +83,7 @@ func (m *UserManager) dispatchTaskEvents(uid int64, role *model.Role, events []T
 
 // ListTasks 返回角色任务列表（先同步以补齐配置新增任务）
 func (m *UserManager) ListTasks(ctx context.Context, uid int64) ([]TaskView, error) {
-	ou, ok := m.users[uid]
+	ou, ok := m.online.Get(uid)
 	if !ok || ou.User.OnlineRole == nil {
 		return nil, repo.ErrNotOnline
 	}
@@ -100,7 +100,7 @@ func (m *UserManager) ListTasks(ctx context.Context, uid int64) ([]TaskView, err
 // ClaimTaskReward 领取任务奖励（仅已完成可领）。
 // 先落“已领取”防重复，再发奖；发奖失败回滚已领取状态并返回错误。
 func (m *UserManager) ClaimTaskReward(ctx context.Context, uid int64, taskID string) (*TaskView, []model.TaskReward, error) {
-	ou, ok := m.users[uid]
+	ou, ok := m.online.Get(uid)
 	if !ok || ou.User.OnlineRole == nil {
 		return nil, nil, repo.ErrNotOnline
 	}
@@ -113,7 +113,7 @@ func (m *UserManager) ClaimTaskReward(ctx context.Context, uid int64, taskID str
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := m.repo.UpdateRoleTasks(ctx, role); err != nil {
+	if err := m.repos.Tasks.UpdateRoleTasks(ctx, role); err != nil {
 		role.Tasks = prev
 		return nil, nil, err
 	}
@@ -123,7 +123,7 @@ func (m *UserManager) ClaimTaskReward(ctx context.Context, uid int64, taskID str
 		log.Infof("task reward reserved uid=%d task=%s rewards=%d", uid, taskID, len(rewards))
 	} else if gerr := m.rewardGranter.GrantTaskReward(ctx, uid, role, ev.Def, rewards); gerr != nil {
 		role.Tasks = prev
-		if rerr := m.repo.UpdateRoleTasks(ctx, role); rerr != nil {
+		if rerr := m.repos.Tasks.UpdateRoleTasks(ctx, role); rerr != nil {
 			log.Errorf("rollback task reward uid=%d task=%s: %v", uid, taskID, rerr)
 		}
 		return nil, nil, gerr

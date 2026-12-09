@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/zhenhuasu/mgame/config"
-	"github.com/zhenhuasu/mgame/core/discover"
 	logx "github.com/zhenhuasu/mgame/core/log"
 	"github.com/zhenhuasu/mgame/core/mongo"
 	"github.com/zhenhuasu/mgame/core/net"
@@ -91,7 +90,7 @@ func main() {
 	ccancel()
 	stored := repo.NewCached(r, rdb, cfg.User.Prefix, time.Duration(cfg.User.TTL)*time.Second)
 
-	mgr := service.NewUserManager(stored, service.NewRoleIDGen(rdb, ""), cfg.User.AutoCreateRole,
+	mgr := service.NewUserManager(service.NewRepos(stored), service.NewRoleIDGen(rdb, ""), cfg.User.AutoCreateRole,
 		service.RoleRules{
 			ExpBase:       cfg.Role.ExpBase,
 			PowerPerLevel: cfg.Role.PowerPerLevel,
@@ -108,50 +107,30 @@ func main() {
 	mgr.SetTaskRewardGranter(mgr)
 	mgr.SetActivityEngine(service.NewActivityEngine())
 
-	// guild 连接池：registry 启用时按注册中心发现 guild，否则静态 GuildServers
-	var gdis discover.Discovery = discover.Static(cfg.GuildServers)
-	if reg := net.Registry(); reg != nil {
-		gdis = discover.NewRegistry(reg, registry.ServiceGuild, cfg.ServerID, gdis)
-	}
-	guild.SetSecret(cfg.GuildSecret)
-	gpool := guild.New(cfg.GameID, cfg.ServerID, gdis)
+	reg := net.Registry()
+	gpool := guild.New(cfg.GameID, cfg.ServerID, cfg.GuildSecret,
+		newDiscovery(reg, registry.ServiceGuild, cfg.ServerID, cfg.GuildServers))
+	rpool := rank.New(cfg.GameID, cfg.ServerID, cfg.RankSecret,
+		newDiscovery(reg, registry.ServiceRank, cfg.ServerID, cfg.RankServers))
+	cpool := chat.New(cfg.GameID, cfg.ServerID, cfg.ChatSecret,
+		newDiscovery(reg, registry.ServiceChat, cfg.ServerID, cfg.ChatServers))
+	mpool := mailclient.New(cfg.GameID, cfg.ServerID, cfg.MailSecret,
+		newDiscovery(reg, registry.ServiceMail, cfg.ServerID, cfg.MailServers))
+	apool := activityclient.New(cfg.GameID, cfg.ServerID, cfg.ActivitySecret, cfg.Index, cfg.ServerOpenAtTime,
+		newDiscovery(reg, registry.ServiceActivity, cfg.ServerID, cfg.ActivityServers))
+	ppool := payclient.New(cfg.GameID, cfg.ServerID, cfg.PaySecret,
+		newDiscovery(reg, registry.ServicePay, cfg.ServerID, cfg.PayServers))
 
-	var rdis discover.Discovery = discover.Static(cfg.RankServers)
-	if reg := net.Registry(); reg != nil {
-		rdis = discover.NewRegistry(reg, registry.ServiceRank, cfg.ServerID, rdis)
-	}
-	rank.SetSecret(cfg.RankSecret)
-	rpool := rank.New(cfg.GameID, cfg.ServerID, rdis)
-
-	var cdis discover.Discovery = discover.Static(cfg.ChatServers)
-	if reg := net.Registry(); reg != nil {
-		cdis = discover.NewRegistry(reg, registry.ServiceChat, cfg.ServerID, cdis)
-	}
-	chat.SetSecret(cfg.ChatSecret)
-	cpool := chat.New(cfg.GameID, cfg.ServerID, cdis)
-
-	var mdis discover.Discovery = discover.Static(cfg.MailServers)
-	if reg := net.Registry(); reg != nil {
-		mdis = discover.NewRegistry(reg, registry.ServiceMail, cfg.ServerID, mdis)
-	}
-	mailclient.SetSecret(cfg.MailSecret)
-	mpool := mailclient.New(cfg.GameID, cfg.ServerID, mdis)
-
-	var adis discover.Discovery = discover.Static(cfg.ActivityServers)
-	if reg := net.Registry(); reg != nil {
-		adis = discover.NewRegistry(reg, registry.ServiceActivity, cfg.ServerID, adis)
-	}
-	activityclient.SetSecret(cfg.ActivitySecret)
-	apool := activityclient.New(cfg.GameID, cfg.ServerID, cfg.Index, cfg.ServerOpenAtTime, adis)
-
-	var pdis discover.Discovery = discover.Static(cfg.PayServers)
-	if reg := net.Registry(); reg != nil {
-		pdis = discover.NewRegistry(reg, registry.ServicePay, cfg.ServerID, pdis)
-	}
-	payclient.SetSecret(cfg.PaySecret)
-	ppool := payclient.New(cfg.GameID, cfg.ServerID, pdis)
-
-	h := handler.New(mgr, cfg.GateSecret, cfg.ServerID, gpool, rpool, cpool, mpool, ppool)
+	h := handler.New(handler.Deps{
+		Manager:    mgr,
+		GateSecret: cfg.GateSecret,
+		ServerID:   cfg.ServerID,
+		Guild:      gpool,
+		Rank:       rpool,
+		Chat:       cpool,
+		Mail:       mpool,
+		Pay:        ppool,
+	})
 	mgr.SetProgressNotifier(h)
 	mgr.SetTaskNotifier(h)
 	go watchDataReload(ctx, cfg.Data.ItemsFile, cfg.Data.TasksFile, mgr)

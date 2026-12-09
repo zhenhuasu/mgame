@@ -6,7 +6,6 @@ import (
 	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/game/model"
-	"github.com/zhenhuasu/mgame/game/repo"
 )
 
 var log = logx.New("game.service")
@@ -41,7 +40,7 @@ type TaskCompletionHook interface {
 
 // UserManager 在线用户管理 + 角色业务（依赖仓储与全局 ID 生成）
 type UserManager struct {
-	repo           repo.UserRepo
+	repos          Repos
 	idgen          *RoleIDGen
 	autoCreateRole bool
 	rules          RoleRules
@@ -52,17 +51,19 @@ type UserManager struct {
 	rewardGranter  TaskRewardGranter
 	itemEngine     *ItemEngine
 	activityEngine *ActivityEngine
-	users          map[int64]*OnlineUser // uid → 在线用户
+	online         *OnlineStore
+	inventory      *InventoryService
 }
 
 // NewUserManager autoCreateRole：允许 EnterGame(role_id=0) 在无角色时自动建角
-func NewUserManager(r repo.UserRepo, idgen *RoleIDGen, autoCreateRole bool, rules RoleRules) *UserManager {
+func NewUserManager(repos Repos, idgen *RoleIDGen, autoCreateRole bool, rules RoleRules) *UserManager {
 	return &UserManager{
-		repo:           r,
+		repos:          repos,
 		idgen:          idgen,
 		autoCreateRole: autoCreateRole,
 		rules:          rules,
-		users:          make(map[int64]*OnlineUser),
+		online:         newOnlineStore(),
+		inventory:      NewInventoryService(repos.Inventory),
 	}
 }
 
@@ -74,7 +75,7 @@ func (m *UserManager) SetTaskEngine(e *TaskEngine) { m.taskEngine = e }
 // ReplaceData 原子替换任务/道具引擎；仅允许在事件队列内调用（数据表热更）。
 func (m *UserManager) ReplaceData(tasks *TaskEngine, items *ItemEngine) {
 	m.taskEngine = tasks
-	m.itemEngine = items
+	m.SetItemEngine(items)
 }
 
 // SetTaskNotifier 注入任务实时推送

@@ -10,14 +10,9 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var paySecret string
-
-// SetSecret 注入 game↔pay 共享密钥，须在建连接前调用。
-func SetSecret(s string) { paySecret = s }
-
-func signRegisterPay(clientID, serverID string) *pb.RegisterPay {
+func signRegisterPay(secret, clientID, serverID string) *pb.RegisterPay {
 	req := &pb.RegisterPay{ClientId: clientID, ServerId: serverID}
-	if paySecret == "" {
+	if secret == "" {
 		return req
 	}
 	var b [16]byte
@@ -26,6 +21,6 @@ func signRegisterPay(clientID, serverID string) *pb.RegisterPay {
 	}
 	req.Ts = time.Now().Unix()
 	req.Nonce = hex.EncodeToString(b[:])
-	req.Hmac = auth.SignPeer(paySecret, clientID, req.Ts, req.Nonce)
+	req.Hmac = auth.SignPeer(secret, clientID, req.Ts, req.Nonce)
 	return req
 }

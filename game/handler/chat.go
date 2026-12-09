@@ -2,10 +2,8 @@ package handler
 
 import (
 	"context"
-	"time"
 
 	"github.com/davyxu/cellnet"
-	"github.com/davyxu/cellnet/codec"
 
 	"github.com/zhenhuasu/mgame/core/svcproc"
 	pb "github.com/zhenhuasu/mgame/proto"
@@ -32,28 +30,11 @@ func registerChatHandlers(h *Handler) {
 
 // forwardChat 校验在线角色后把请求封成 Transmit 发往 chat（角色信息以 game 为准）
 func (h *Handler) forwardChat(ev cellnet.Event, rc svcproc.TransmitContext, errAck func(string) interface{}) {
-	role, ok := h.requireRole(ev.Session(), rc, errAck)
-	if !ok {
-		return
+	var sender func(*pb.Transmit) bool
+	if h.chat != nil {
+		sender = h.chat.SendChat
 	}
-	data, meta, err := codec.EncodeMessage(ev.Message(), nil)
-	if err != nil {
-		log.Errorf("encode chat req uid=%d %T: %v", rc.UID, ev.Message(), err)
-		h.replyForwardS2C(ev.Session(), rc.UID, errAck("encode failed"))
-		return
-	}
-	t := &pb.Transmit{
-		Uid:       rc.UID,
-		RoleId:    role.ID,
-		RoleName:  role.Name,
-		RoleLevel: role.Level,
-		MsgId:     uint32(meta.ID),
-		Payload:   data,
-	}
-	if h.chat == nil || !h.chat.SendChat(t) {
-		log.Warnf("chat unavailable uid=%d role=%d %T", rc.UID, role.ID, ev.Message())
-		h.replyForwardS2C(ev.Session(), rc.UID, errAck("chat unavailable"))
-	}
+	h.forwardRoleMessage(ev.Session(), rc, ev.Message(), errAck, sender, "chat unavailable")
 }
 
 func errAckChatSend(reason string) interface{} {
@@ -68,45 +49,25 @@ func errAckChatRead(reason string) interface{} {
 	return &pb.ChatReadAck{Code: 1, Reason: reason}
 }
 
-// ForwardChatS2C 实现 game/client/chat.Forwarder：聊天回包经 ForwardS2C 返回客户端
+// ForwardChatS2C 实现 chat 回包经 ForwardS2C 返回客户端
 func (h *Handler) ForwardChatS2C(uid int64, msgID uint32, payload []byte) {
-	ou, ok := h.mgr.Get(uid)
-	if !ok || ou.Session == nil {
+	if !h.sendEncodedToUID(uid, msgID, payload) {
 		log.Warnf("chat s2c drop uid=%d msgid=%d: client offline", uid, msgID)
-		return
 	}
-	ou.Session.Send(&pb.ForwardS2C{Uid: uid, MsgId: msgID, Payload: payload})
 }
 
 // PushChat 实现 game/client/chat.Forwarder：按目标下发 ChatNotify
 func (h *Handler) PushChat(all bool, roleIDs []int64, excludeRoleID int64, msg *pb.ChatMessage) {
-	ntf := &pb.ChatNotify{Message: msg}
-	if all {
-		for _, ou := range h.mgr.OnlineUsers() {
-			if ou.Session == nil || ou.User.OnlineRole == nil {
-				continue
-			}
-			if excludeRoleID != 0 && ou.User.OnlineRole.ID == excludeRoleID {
-				continue
-			}
-			sendForwardS2C(ou.Session, ou.UID, ntf)
-		}
+	packet, err := encodeForwardPacket(0, &pb.ChatNotify{Message: msg})
+	if err != nil {
+		log.Errorf("encode chat notify: %v", err)
 		return
 	}
-	for _, roleID := range roleIDs {
-		if roleID == 0 || roleID == excludeRoleID {
-			continue
-		}
-		uid, ok := h.mgr.FindOnlineByRole(roleID)
-		if !ok {
-			continue
-		}
-		ou, ok := h.mgr.Get(uid)
-		if !ok || ou.Session == nil {
-			continue
-		}
-		sendForwardS2C(ou.Session, uid, ntf)
+	if all {
+		h.broadcastEncoded(packet, excludeRoleID)
+		return
 	}
+	h.sendEncodedToRoles(packet, roleIDs, excludeRoleID)
 }
 
 // ResyncChatGuild chat 重连后补同步本进程在线角色的公会房间
@@ -127,7 +88,7 @@ func (h *Handler) ResyncChatGuild() {
 
 // GuildMembershipChanged 实现 game/client/guild.Forwarder：公会成员变化 → 持久化角色 guild_id → 同步 chat 房间
 func (h *Handler) GuildMembershipChanged(roleID, oldGuildID, newGuildID int64) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	online, err := h.mgr.UpdateRoleGuild(ctx, roleID, newGuildID)
 	cancel()
 	if err != nil {

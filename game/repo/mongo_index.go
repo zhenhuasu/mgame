@@ -31,5 +31,9 @@ func (r *mongoRepo) EnsureIndexes(ctx context.Context) error {
 			Keys:    bson.D{{Key: "name", Value: 1}},
 			Options: options.Index().SetUnique(true).SetName("roles_name_uq"),
 		},
+		{
+			Keys:    bson.D{{Key: "account", Value: 1}, {Key: "role_id", Value: 1}},
+			Options: options.Index().SetName("roles_account_role_idx"),
+		},
 	}...)
 }

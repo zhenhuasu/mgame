@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"time"
 
 	"github.com/davyxu/cellnet"
 
@@ -29,13 +28,13 @@ func (h *Handler) onPlayerLogin(ev cellnet.Event) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	defer cancel()
 	u, roles, err := h.mgr.Login(ctx, ses, msg.Uid, msg.Account, msg.Ip, msg.Version)
 	if err != nil {
 		gameLogins.WithLabelValues("failed").Inc()
 		log.Errorf("login user account=%s uid=%d: %v", msg.Account, msg.Uid, err)
-		ses.Send(&pb.PlayerLoginAck{Uid: msg.Uid, Code: 1, Reason: err.Error(), LoginId: msg.LoginId})
+		ses.Send(&pb.PlayerLoginAck{Uid: msg.Uid, Code: 1, Reason: clientReason(err), LoginId: msg.LoginId})
 		return
 	}
 
@@ -52,7 +51,7 @@ func (h *Handler) onPlayerOnline(ev cellnet.Event) {
 		log.Warnf("drop PlayerOnline from unauthenticated session=%d uid=%d", ev.Session().ID(), msg.Uid)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	defer cancel()
 	if err := h.mgr.MarkOnline(ctx, msg.Uid, msg.Account, ev.Session()); err != nil {
 		log.Errorf("mark online uid=%d account=%s: %v", msg.Uid, msg.Account, err)

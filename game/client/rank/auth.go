@@ -10,15 +10,9 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-var rankSecret string
-
-func SetSecret(s string) {
-	rankSecret = s
-}
-
-func signRegisterRank(gameID, serverID string) *pb.RegisterRank {
+func signRegisterRank(secret, gameID, serverID string) *pb.RegisterRank {
 	req := &pb.RegisterRank{ClientId: gameID, Kind: "game", ServerId: serverID}
-	if rankSecret == "" {
+	if secret == "" {
 		return req
 	}
 	var b [16]byte
@@ -27,6 +21,6 @@ func signRegisterRank(gameID, serverID string) *pb.RegisterRank {
 	}
 	req.Ts = time.Now().Unix()
 	req.Nonce = hex.EncodeToString(b[:])
-	req.Hmac = auth.SignPeer(rankSecret, gameID, req.Ts, req.Nonce)
+	req.Hmac = auth.SignPeer(secret, gameID, req.Ts, req.Nonce)
 	return req
 }

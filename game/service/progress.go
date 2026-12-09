@@ -12,7 +12,7 @@ func (m *UserManager) GainExp(ctx context.Context, uid int64, amount int64) (*mo
 	if amount <= 0 {
 		return nil, 0, fmt.Errorf("exp amount must be > 0")
 	}
-	ou, ok := m.users[uid]
+	ou, ok := m.online.Get(uid)
 	if !ok || ou.User.OnlineRole == nil {
 		return nil, 0, repo.ErrNotOnline
 	}
@@ -43,7 +43,7 @@ func (m *UserManager) GainExp(ctx context.Context, uid int64, amount int64) (*mo
 	updated.Exp = exp
 	updated.Level = level
 	updated.Power = power
-	if err := m.repo.UpdateRole(ctx, &updated); err != nil {
+	if err := m.repos.RoleUpdater.UpdateRole(ctx, &updated); err != nil {
 		return nil, 0, err
 	}
 	*role = updated
@@ -62,14 +62,14 @@ func (m *UserManager) GainExp(ctx context.Context, uid int64, amount int64) (*mo
 }
 
 func (m *UserManager) SetAvatar(ctx context.Context, uid int64, avatar string) (*model.Role, error) {
-	ou, ok := m.users[uid]
+	ou, ok := m.online.Get(uid)
 	if !ok || ou.User.OnlineRole == nil {
 		return nil, repo.ErrNotOnline
 	}
 	role := ou.User.OnlineRole
 	updated := *role
 	updated.Avatar = avatar
-	if err := m.repo.UpdateRole(ctx, &updated); err != nil {
+	if err := m.repos.RoleUpdater.UpdateRole(ctx, &updated); err != nil {
 		return nil, err
 	}
 	*role = updated

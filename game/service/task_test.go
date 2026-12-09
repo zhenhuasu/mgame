@@ -63,8 +63,8 @@ func TestListTasksPersistsRemovedDefinitions(t *testing.T) {
 		Tasks:   []model.RoleTask{{TaskID: "removed", Status: model.TaskCompleted}},
 	}
 	r := &fakeUserRepo{role: role}
-	m := NewUserManager(r, nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
-	m.users[1] = &OnlineUser{UID: 1, Account: "a", User: &model.User{Account: "a", OnlineRole: role}}
+	m := NewUserManager(NewRepos(r), nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
+	m.online.Put(&OnlineUser{UID: 1, Account: "a", User: &model.User{Account: "a", OnlineRole: role}})
 	e, err := NewTaskEngine(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func (f *fakeRewardGranter) GrantTaskReward(_ context.Context, uid int64, _ *mod
 func TestClaimTaskRewardCallsGranter(t *testing.T) {
 	role := &model.Role{ID: 7, Account: "a", Name: "r", Level: 1}
 	r := &fakeUserRepo{role: role}
-	m := NewUserManager(r, nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
+	m := NewUserManager(NewRepos(r), nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
 	e, err := NewTaskEngine(testTaskDefs())
 	if err != nil {
 		t.Fatal(err)

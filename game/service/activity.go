@@ -25,18 +25,6 @@ const (
 	ActivityStateEnded      int32 = 2
 )
 
-type ActivityDef struct {
-	ID            string
-	Name          string
-	Desc          string
-	State         int32
-	StartAt       time.Time
-	EndAt         time.Time
-	ConditionType gamedata.ActivityConditionType
-	Target        int64
-	Rewards       []model.TaskReward
-}
-
 type ActivityView struct {
 	Def      ActivityDef
 	Progress int64
@@ -236,7 +224,7 @@ func (m *UserManager) syncActivities(ctx context.Context, uid int64, role *model
 	if !m.activityEngine.Sync(role, time.Now(), countLogin) {
 		return nil
 	}
-	if err := m.repo.UpdateRoleActivities(ctx, role); err != nil {
+	if err := m.repos.Activities.UpdateRoleActivities(ctx, role); err != nil {
 		role.Activities = prev
 		return err
 	}
@@ -244,7 +232,7 @@ func (m *UserManager) syncActivities(ctx context.Context, uid int64, role *model
 }
 
 func (m *UserManager) ListActivities(ctx context.Context, uid int64) ([]ActivityView, error) {
-	ou, ok := m.users[uid]
+	ou, ok := m.online.Get(uid)
 	if !ok || ou.User.OnlineRole == nil {
 		return nil, repo.ErrNotOnline
 	}
@@ -259,7 +247,7 @@ func (m *UserManager) ListActivities(ctx context.Context, uid int64) ([]Activity
 }
 
 func (m *UserManager) ClaimActivityReward(ctx context.Context, uid int64, activityID string) (*ActivityView, []model.TaskReward, error) {
-	ou, ok := m.users[uid]
+	ou, ok := m.online.Get(uid)
 	if !ok || ou.User.OnlineRole == nil {
 		return nil, nil, repo.ErrNotOnline
 	}
@@ -288,13 +276,13 @@ func (m *UserManager) ClaimActivityReward(ctx context.Context, uid int64, activi
 
 	prev := cloneActivities(role.Activities)
 	role.Activities[i].Claimed = true
-	if err := m.repo.UpdateRoleActivities(ctx, role); err != nil {
+	if err := m.repos.Activities.UpdateRoleActivities(ctx, role); err != nil {
 		role.Activities = prev
 		return nil, nil, err
 	}
 	if err := m.GrantGoods(ctx, uid, def.Rewards); err != nil {
 		role.Activities = prev
-		if rerr := m.repo.UpdateRoleActivities(ctx, role); rerr != nil {
+		if rerr := m.repos.Activities.UpdateRoleActivities(ctx, role); rerr != nil {
 			log.Errorf("rollback activity reward uid=%d activity=%s: %v", uid, activityID, rerr)
 		}
 		return nil, nil, err

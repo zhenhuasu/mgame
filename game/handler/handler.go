@@ -40,10 +40,21 @@ type PaySender interface {
 	Send(t *pb.Transmit) bool
 }
 
+type Deps struct {
+	Manager    *service.UserManager
+	GateSecret string
+	ServerID   string
+	Guild      GuildSender
+	Rank       RankSender
+	Chat       ChatSender
+	Mail       MailSender
+	Pay        PaySender
+}
+
 // Handler 消息处理单元：持有用户管理器与握手表（事件在单队列内串行，无需加锁）
 type Handler struct {
 	mgr      *service.UserManager
-	secret   string // gate↔game 内网密钥，空 = 不校验
+	secret   string
 	serverID string
 	guild    GuildSender
 	rank     RankSender
@@ -51,20 +62,20 @@ type Handler struct {
 	mail     MailSender
 	pay      PaySender
 
-	authed map[int64]bool // 已完成 RegisterGate 握手的 gate 会话
+	authed map[int64]bool
 }
 
 // New 创建处理单元
-func New(mgr *service.UserManager, gateSecret, serverID string, guild GuildSender, rank RankSender, chat ChatSender, mail MailSender, pay PaySender) *Handler {
+func New(deps Deps) *Handler {
 	return &Handler{
-		mgr:      mgr,
-		secret:   gateSecret,
-		serverID: serverID,
-		guild:    guild,
-		rank:     rank,
-		chat:     chat,
-		mail:     mail,
-		pay:      pay,
+		mgr:      deps.Manager,
+		secret:   deps.GateSecret,
+		serverID: deps.ServerID,
+		guild:    deps.Guild,
+		rank:     deps.Rank,
+		chat:     deps.Chat,
+		mail:     deps.Mail,
+		pay:      deps.Pay,
 		authed:   make(map[int64]bool),
 	}
 }

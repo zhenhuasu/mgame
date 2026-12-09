@@ -2,10 +2,8 @@ package handler
 
 import (
 	"context"
-	"time"
 
 	"github.com/davyxu/cellnet"
-	"github.com/davyxu/cellnet/codec"
 
 	"github.com/zhenhuasu/mgame/core/svcproc"
 	"github.com/zhenhuasu/mgame/game/model"
@@ -88,12 +86,12 @@ func (h *Handler) onInviteMember(ev cellnet.Event, rc svcproc.TransmitContext) {
 			h.replyForwardS2C(ses, rc.UID, errAckInviteMember("role not found"))
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		target, found, err := h.mgr.RoleByName(ctx, inv.Name)
 		cancel()
 		if err != nil {
 			log.Warnf("guild invite resolve name=%q: %v", inv.Name, err)
-			h.replyForwardS2C(ses, rc.UID, errAckInviteMember(err.Error()))
+			h.replyForwardS2C(ses, rc.UID, errAckInviteMember(clientReason(err)))
 			return
 		}
 		if !found {
@@ -118,20 +116,11 @@ func (h *Handler) requireRole(ses cellnet.Session, rc svcproc.TransmitContext,
 // sendGuild 编码请求并经 Transmit 发送；无可用 guild 时本地回错
 func (h *Handler) sendGuild(ses cellnet.Session, rc svcproc.TransmitContext,
 	role *model.Role, req interface{}, errAck func(string) interface{}) {
-	data, meta, err := codec.EncodeMessage(req, nil)
+	t, err := toTransmit(rc, role, req)
 	if err != nil {
 		log.Errorf("encode guild req uid=%d %T: %v", rc.UID, req, err)
 		h.replyForwardS2C(ses, rc.UID, errAck("encode failed"))
 		return
-	}
-
-	t := &pb.Transmit{
-		Uid:       rc.UID,
-		RoleId:    role.ID,
-		RoleName:  role.Name,
-		RoleLevel: role.Level,
-		MsgId:     uint32(meta.ID),
-		Payload:   data,
 	}
 	if h.guild == nil || !h.guild.Send(t) {
 		log.Warnf("guild unavailable uid=%d role=%d %T", rc.UID, role.ID, req)
@@ -143,14 +132,11 @@ func errAckInviteMember(reason string) interface{} {
 	return &pb.InviteMemberAck{Code: 1, Reason: reason}
 }
 
-// ForwardGuildS2C 实现 game/client/guild.Forwarder：公会回包经 ForwardS2C 返回客户端
+// ForwardGuildS2C 实现 guild 回包经 ForwardS2C 返回客户端
 func (h *Handler) ForwardGuildS2C(uid int64, msgID uint32, payload []byte) {
-	ou, ok := h.mgr.Get(uid)
-	if !ok || ou.Session == nil {
+	if !h.sendEncodedToUID(uid, msgID, payload) {
 		log.Warnf("guild s2c drop uid=%d msgid=%d: client offline", uid, msgID)
-		return
 	}
-	ou.Session.Send(&pb.ForwardS2C{Uid: uid, MsgId: msgID, Payload: payload})
 }
 
 // NotifyGuild 实现 game/client/guild.Forwarder：推送命中在线角色后转发

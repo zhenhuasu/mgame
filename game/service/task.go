@@ -47,17 +47,6 @@ func (levelTrigger) Apply(progress int64, ev TaskEvent) int64 {
 	return progress
 }
 
-// TaskDef 任务定义（由 tasks.pb 转换而来）
-type TaskDef struct {
-	ID            string
-	Name          string
-	Desc          string
-	ConditionType gamedata.TaskConditionType // 条件类型：level（后续 kill/item）
-	Target        int64
-	Rewards       []model.TaskReward
-	PrevTaskID    string // 前置任务：其完成后本任务才解锁（空=初始可接）
-}
-
 // TaskRewardGranter 任务奖励发放接口（道具系统预留；未注入时仅记录日志）
 type TaskRewardGranter interface {
 	GrantTaskReward(ctx context.Context, uid int64, role *model.Role,

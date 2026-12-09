@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"time"
 
 	"github.com/davyxu/cellnet"
 
@@ -19,13 +18,13 @@ func registerItemHandlers(h *Handler) {
 
 // onItemList 返回角色道具与货币
 func (h *Handler) onItemList(ev cellnet.Event, rc svcproc.TransmitContext) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	defer cancel()
 
 	items, currencies, err := h.mgr.ListItems(ctx, rc.UID)
 	if err != nil {
 		log.Warnf("list items uid=%d: %v", rc.UID, err)
-		h.replyForwardS2C(ev.Session(), rc.UID, &pb.ItemListAck{Code: 1, Reason: err.Error()})
+		h.replyForwardS2C(ev.Session(), rc.UID, &pb.ItemListAck{Code: 1, Reason: clientReason(err)})
 		return
 	}
 	ack := &pb.ItemListAck{Code: 0}
@@ -51,14 +50,14 @@ func (h *Handler) onItemList(ev cellnet.Event, rc svcproc.TransmitContext) {
 // onUseItem 使用道具（扣减库存并执行效果）
 func (h *Handler) onUseItem(ev cellnet.Event, rc svcproc.TransmitContext) {
 	req := ev.Message().(*pb.UseItemReq)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	defer cancel()
 
 	res, err := h.mgr.UseItem(ctx, rc.UID, req.ItemId, req.Count)
 	if err != nil {
 		gameItemUses.WithLabelValues("failed").Inc()
 		log.Warnf("use item uid=%d item=%d count=%d: %v", rc.UID, req.ItemId, req.Count, err)
-		h.replyForwardS2C(ev.Session(), rc.UID, &pb.UseItemAck{Code: 1, Reason: err.Error(), ItemId: req.ItemId})
+		h.replyForwardS2C(ev.Session(), rc.UID, &pb.UseItemAck{Code: 1, Reason: clientReason(err), ItemId: req.ItemId})
 		return
 	}
 	gameItemUses.WithLabelValues("ok").Inc()

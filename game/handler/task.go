@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"time"
 
 	"github.com/davyxu/cellnet"
 
@@ -21,13 +20,13 @@ func registerTaskHandlers(h *Handler) {
 
 // onTaskList 返回角色任务列表
 func (h *Handler) onTaskList(ev cellnet.Event, rc svcproc.TransmitContext) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	defer cancel()
 
 	views, err := h.mgr.ListTasks(ctx, rc.UID)
 	if err != nil {
 		log.Warnf("list tasks uid=%d: %v", rc.UID, err)
-		h.replyForwardS2C(ev.Session(), rc.UID, &pb.TaskListAck{Code: 1, Reason: err.Error()})
+		h.replyForwardS2C(ev.Session(), rc.UID, &pb.TaskListAck{Code: 1, Reason: clientReason(err)})
 		return
 	}
 	ack := &pb.TaskListAck{Code: 0}
@@ -40,14 +39,14 @@ func (h *Handler) onTaskList(ev cellnet.Event, rc svcproc.TransmitContext) {
 // onClaimTaskReward 领取任务奖励（奖励经预留接口发放）
 func (h *Handler) onClaimTaskReward(ev cellnet.Event, rc svcproc.TransmitContext) {
 	req := ev.Message().(*pb.ClaimTaskRewardReq)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	defer cancel()
 
 	view, rewards, err := h.mgr.ClaimTaskReward(ctx, rc.UID, req.TaskId)
 	if err != nil {
 		gameTaskClaims.WithLabelValues("failed").Inc()
 		log.Warnf("claim task uid=%d task=%s: %v", rc.UID, req.TaskId, err)
-		h.replyForwardS2C(ev.Session(), rc.UID, &pb.ClaimTaskRewardAck{Code: 1, Reason: err.Error()})
+		h.replyForwardS2C(ev.Session(), rc.UID, &pb.ClaimTaskRewardAck{Code: 1, Reason: clientReason(err)})
 		return
 	}
 	gameTaskClaims.WithLabelValues("ok").Inc()
