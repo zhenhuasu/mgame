@@ -1,82 +1,335 @@
 #!/usr/bin/env python3
-"""Parse Excel data tables and emit protobuf binary files."""
+"""Excel 数据表 → 按表拆分的 protobuf → 二进制数据生成器。
+
+流程：
+1. `gen.sh` 先调用本脚本 `--emit-proto-dir`，从 Excel 第 3 行 schema 生成
+   `data/generated/{common,activities,items,payments,tasks}.proto`；
+2. protoc 编译这些 proto，生成 `gamedata/pb/*.go` 和 descriptor；
+3. 本脚本再以 `--descriptor` 读取 descriptor，把 Excel 数据写成 `*.pb`。
+
+Excel 约定：
+- 第 1 行：`__meta__` 元数据；
+- 第 2 行：字段名；
+- 第 3 行：字段 schema（本脚本的 DSL，见 `schema.py`）；
+- 第 4 行起：数据。
+"""
 
 from __future__ import annotations
 
 import argparse
 import ast
 import json
+import re
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import openpyxl
 from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
+from google.protobuf.descriptor import FieldDescriptor
 
-REWARD_ITEM = 1
-REWARD_CURRENCY = 2
-SCHEDULE_TYPES = {"fixed", "weekly_range", "weekly_daily", "cycle"}
-SCHEDULE_KEYS = {
-    "type",
-    "start_at",
-    "end_at",
-    "after_open_days",
-    "start_weekday",
-    "end_weekday",
-    "weekdays",
-    "start_time",
-    "end_time",
-    "duration_days",
-    "interval_days",
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from schema import (  # noqa: E402
+    FieldSpec,
+    MessageSpec,
+    Modifier,
+    Schema,
+    SchemaError,
+    TableMeta,
+    compile_schema,
+    generate_go_loaders,
+    generate_go_schema,
+    generate_go_validators,
+    generate_proto_files,
+)
+
+META_MARKER = "__meta__"
+META_KEYS = {
+    "table",
+    "output",
+    "repeated",
+    "version",
+    "row",
+    "common",
+    "package",
+    "proto",
+    "api",
 }
-
-ITEM_COLUMNS = (
-    "id",
-    "name",
-    "desc",
-    "type",
-    "usable",
-    "effect_type",
-    "effect_value",
-)
-TASK_COLUMNS = (
-    "id",
-    "name",
-    "desc",
-    "condition_type",
-    "target",
-    "prev_task_id",
-    "rewards",
-)
-PAYMENT_COLUMNS = (
-    "id",
-    "name",
-    "desc",
-    "type",
-    "apple_product_id",
-    "google_product_id",
-    "price",
-    "currency",
-    "rewards",
-    "enabled",
-)
-ACTIVITY_COLUMNS = (
-    "id",
-    "name",
-    "desc",
-    "schedule",
-    "condition_type",
-    "target",
-    "rewards",
-)
 
 
 class DataError(Exception):
-    pass
+    """数据表内容或元数据不合法。"""
 
 
-def load_message_types(path: Path) -> Dict[str, Any]:
+@dataclass
+class WorkbookData:
+    path: Path
+    meta: TableMeta
+    headers: List[str]
+    schemas: List[str]
+    records: List[Tuple[int, Dict[str, Any]]]
+
+
+@dataclass
+class LoadedTable:
+    path: Path
+    meta: TableMeta
+    spec: MessageSpec
+    rows: List["LoadedRow"]
+    message: Any
+
+    @property
+    def short_name(self) -> str:
+        return self.meta.table.rsplit(".", 1)[-1]
+
+
+@dataclass
+class LoadedRow:
+    number: int
+    raw: Dict[str, Any]
+    message: Any
+
+
+def is_blank(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and value.strip() == "")
+
+
+def cell_text(value: Any, field: str, row: int) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value).strip()
+
+
+def cell_int(value: Any, field: str, row: int) -> int:
+    if isinstance(value, bool):
+        raise DataError(f"row {row}: {field} must be an integer")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if not value.is_integer():
+            raise DataError(f"row {row}: {field} must be an integer")
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError as exc:
+            raise DataError(f"row {row}: {field} must be an integer") from exc
+    raise DataError(f"row {row}: {field} must be an integer")
+
+
+def cell_float(value: Any, field: str, row: int) -> float:
+    if isinstance(value, bool):
+        raise DataError(f"row {row}: {field} must be a number")
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError as exc:
+            raise DataError(f"row {row}: {field} must be a number") from exc
+    raise DataError(f"row {row}: {field} must be a number")
+
+
+def cell_bool(value: Any, field: str, row: int) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in {"true", "1", "yes", "y"}:
+            return True
+        if text in {"false", "0", "no", "n"}:
+            return False
+    raise DataError(f"row {row}: {field} must be true/false")
+
+
+def parse_json_like(value: Any, field: str, row: int) -> Any:
+    if isinstance(value, (list, tuple, dict)):
+        return value
+    if not isinstance(value, str):
+        raise DataError(f"row {row}: {field} must be an array/object")
+    text = value.strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        try:
+            return ast.literal_eval(text)
+        except (ValueError, SyntaxError) as exc:
+            raise DataError(f"row {row}: {field} is not a valid array/object") from exc
+
+
+def parse_array(value: Any, field: str, row: int) -> List[Any]:
+    parsed = parse_json_like(value, field, row)
+    if not isinstance(parsed, (list, tuple)):
+        raise DataError(f"row {row}: {field} must be an array")
+    return list(parsed)
+
+
+def parse_object(value: Any, field: str, row: int) -> Dict[str, Any]:
+    parsed = parse_json_like(value, field, row)
+    if not isinstance(parsed, dict):
+        raise DataError(f"row {row}: {field} must be an object")
+    return parsed
+
+
+def parse_rfc3339(value: str, field: str, row: int) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise DataError(f"row {row}: {field} must be RFC3339") from exc
+    if parsed.tzinfo is None:
+        raise DataError(f"row {row}: {field} must include timezone")
+    return parsed
+
+
+def parse_time(value: str, field: str, row: int) -> int:
+    try:
+        parsed = datetime.strptime(value, "%H:%M:%S")
+    except ValueError as exc:
+        raise DataError(f"row {row}: {field} must be HH:MM:SS") from exc
+    return parsed.hour * 3600 + parsed.minute * 60 + parsed.second
+
+
+def parse_meta(row: Tuple[Any, ...], path: Path) -> TableMeta:
+    marker = cell_text(row[0] if row else None, "meta", 1).lower()
+    if marker != META_MARKER:
+        raise DataError(
+            f"{path}: first non-empty row must be '{META_MARKER}' metadata, got {marker!r}"
+        )
+    meta: Dict[str, str] = {}
+    for value in row[1:]:
+        text = cell_text(value, "meta", 1)
+        if text == "":
+            continue
+        if "=" not in text:
+            raise DataError(f"{path}: invalid metadata cell {text!r}, expected key=value")
+        key, raw = text.split("=", 1)
+        key = key.strip().lower()
+        if key not in META_KEYS:
+            raise DataError(f"{path}: unknown metadata key {key!r}")
+        if key in meta:
+            raise DataError(f"{path}: duplicate metadata key {key!r}")
+        meta[key] = raw.strip()
+
+    common = meta.get("common", "").lower() in {"1", "true", "yes"}
+    table = meta.get("table", "")
+    output = meta.get("output", "") or f"{path.stem}.pb"
+    repeated = meta.get("repeated", "")
+    version = cell_int(meta.get("version", "1"), "version", 1)
+    if not common:
+        if table == "":
+            raise DataError(f"{path}: metadata table is required")
+        if repeated == "":
+            raise DataError(f"{path}: metadata repeated is required")
+    return TableMeta(
+        table=table,
+        output=output,
+        repeated=repeated,
+        version=version,
+        row=meta.get("row", ""),
+        common=common,
+        package=meta.get("package", "mgame.data"),
+        proto=meta.get("proto", ""),
+        api=meta.get("api", ""),
+    )
+
+
+def read_workbook(path: Path) -> WorkbookData:
+    if not path.exists():
+        raise DataError(f"file not found: {path}")
+    workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    try:
+        rows = list(workbook.active.iter_rows(values_only=True))
+    finally:
+        workbook.close()
+
+    def row_empty(row: Tuple[Any, ...]) -> bool:
+        return all(is_blank(value) for value in row)
+
+    first = next((i for i, row in enumerate(rows) if not row_empty(row)), -1)
+    if first < 0:
+        raise DataError(f"{path}: empty workbook")
+    meta = parse_meta(rows[first], path)
+
+    header_index = next(
+        (i for i in range(first + 1, len(rows)) if not row_empty(rows[i])), -1
+    )
+    if header_index < 0:
+        raise DataError(f"{path}: missing column header row")
+    headers = [cell_text(v, "header", header_index + 1) for v in rows[header_index]]
+
+    schema_index = header_index + 1
+    if schema_index >= len(rows) or row_empty(rows[schema_index]):
+        raise DataError(f"{path}: missing schema row immediately after header")
+    schema_row = rows[schema_index]
+    schemas = [
+        cell_text(schema_row[i], "schema", schema_index + 1) if i < len(schema_row) else ""
+        for i in range(len(headers))
+    ]
+
+    seen = set()
+    for name in headers:
+        if name == "":
+            continue
+        if name in seen:
+            raise DataError(f"{path}: duplicate column {name!r}")
+        seen.add(name)
+
+    index_by_name = {name: i for i, name in enumerate(headers) if name}
+    records: List[Tuple[int, Dict[str, Any]]] = []
+    for offset, row in enumerate(rows[schema_index + 1 :], start=schema_index + 2):
+        if row_empty(row):
+            continue
+        record = {
+            name: row[index] if index < len(row) else None
+            for name, index in index_by_name.items()
+        }
+        records.append((offset, record))
+    return WorkbookData(path=path, meta=meta, headers=headers, schemas=schemas, records=records)
+
+
+def collect_workbooks(excel_dir: Path) -> List[Path]:
+    if not excel_dir.is_dir():
+        raise DataError(f"excel directory not found: {excel_dir}")
+    # _common.xlsx 必须最先加载，表 schema 才能引用共享 message。
+    files = [
+        path
+        for path in sorted(excel_dir.glob("*.xlsx"))
+        if not path.name.startswith("~$") and not path.name.startswith(".~")
+    ]
+    files.sort(key=lambda p: (p.name != "_common.xlsx", p.name))
+    if not files:
+        raise DataError(f"{excel_dir}: no .xlsx files")
+    return files
+
+
+def load_schema(excel_dir: Path) -> Tuple[Schema, List[WorkbookData]]:
+    workbooks = [read_workbook(path) for path in collect_workbooks(excel_dir)]
+    common: List[Tuple[str, str]] = []
+    tables: List[Tuple[TableMeta, List[str], List[str]]] = []
+    package = "mgame.data"
+    for book in workbooks:
+        if book.meta.common:
+            package = book.meta.package or package
+            for header, cell in zip(book.headers, book.schemas):
+                if header == "":
+                    continue
+                if cell == "":
+                    raise DataError(f"{book.path}: common {header!r} schema required")
+                common.append((header, cell))
+        else:
+            tables.append((book.meta, book.headers, book.schemas))
+    schema = compile_schema(package, common, tables)
+    return schema, workbooks
+
+
+def load_descriptor_pool(path: Path) -> descriptor_pool.DescriptorPool:
     if not path.exists():
         raise DataError(f"descriptor set not found: {path}")
     descriptor_set = descriptor_pb2.FileDescriptorSet()
@@ -94,469 +347,587 @@ def load_message_types(path: Path) -> Dict[str, Any]:
             progressed = True
         if not progressed:
             raise DataError(f"{path}: cannot resolve descriptor dependencies")
-    names = (
-        "mgame.data.ItemTable",
-        "mgame.data.TaskTable",
-        "mgame.data.ActivityTable",
-        "mgame.data.PaymentProductTable",
-    )
-    return {name: message_factory.GetMessageClass(pool.FindMessageTypeByName(name)) for name in names}
+    return pool
 
 
-def cell_text(value: Any, field: str, row: int) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    text = str(value).strip()
-    return text
+def message_class(pool: descriptor_pool.DescriptorPool, full_name: str) -> Any:
+    try:
+        descriptor = pool.FindMessageTypeByName(full_name)
+    except KeyError as exc:
+        raise DataError(f"message {full_name!r} not found in descriptor set") from exc
+    return message_factory.GetMessageClass(descriptor)
 
 
-def cell_int(
-    value: Any,
-    field: str,
+def find_message(schema: Schema, name: str) -> MessageSpec:
+    spec = schema.messages.get(name)
+    if spec is None:
+        raise DataError(f"message {name!r} not found in schema")
+    return spec
+
+
+def default_value(field: FieldSpec, raw: str, row: int) -> Any:
+    text = raw.strip()
+    if field.kind == "enum" and field.enum is not None:
+        try:
+            return field.enum.value_for(text)
+        except SchemaError as exc:
+            raise DataError(f"row {row}: {field.name} default: {exc}") from exc
+    if field.kind == "scalar":
+        if field.scalar == "string":
+            return text
+        if field.scalar == "bool":
+            return cell_bool(text, field.name, row)
+        if field.scalar in {"float", "double"}:
+            return cell_float(text, field.name, row)
+        if field.scalar == "bytes":
+            return text.encode("utf-8")
+        return cell_int(text, field.name, row)
+    raise DataError(f"row {row}: {field.name} default only supports scalar/enum")
+
+
+def convert_scalar(field: FieldSpec, value: Any, row: int) -> Any:
+    if field.kind == "enum" and field.enum is not None:
+        try:
+            return field.enum.value_for(value)
+        except SchemaError as exc:
+            raise DataError(f"row {row}: {field.name}: {exc}") from exc
+    if field.kind != "scalar":
+        raise DataError(f"row {row}: {field.name} is not scalar")
+    if field.scalar == "string":
+        return cell_text(value, field.name, row)
+    if field.scalar == "bool":
+        return cell_bool(value, field.name, row)
+    if field.scalar in {"float", "double"}:
+        return cell_float(value, field.name, row)
+    if field.scalar == "bytes":
+        return cell_text(value, field.name, row).encode("utf-8")
+    return cell_int(value, field.name, row)
+
+
+def assign_message(
+    message: Any,
+    descriptor: Any,
+    spec: MessageSpec,
+    values: Dict[str, Any],
     row: int,
-    default: Optional[int] = None,
-    minimum: Optional[int] = None,
-) -> int:
-    if value is None or (isinstance(value, str) and value.strip() == ""):
-        if default is None:
-            raise DataError(f"row {row}: {field} required")
-        result = default
-    elif isinstance(value, bool):
-        raise DataError(f"row {row}: {field} must be an integer")
-    elif isinstance(value, int):
-        result = value
-    elif isinstance(value, float):
-        if not value.is_integer():
-            raise DataError(f"row {row}: {field} must be an integer")
-        result = int(value)
-    elif isinstance(value, str):
-        try:
-            result = int(value.strip())
-        except ValueError as exc:
-            raise DataError(f"row {row}: {field} must be an integer") from exc
-    else:
-        raise DataError(f"row {row}: {field} must be an integer")
-    if minimum is not None and result < minimum:
-        raise DataError(f"row {row}: {field} must be >= {minimum}")
-    return result
-
-
-def cell_bool(value: Any, field: str, row: int, default: bool = False) -> bool:
-    if value is None or (isinstance(value, str) and value.strip() == ""):
-        return default
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, int) and value in (0, 1):
-        return bool(value)
-    if isinstance(value, str):
-        text = value.strip().lower()
-        if text in {"true", "1", "yes", "y"}:
-            return True
-        if text in {"false", "0", "no", "n"}:
-            return False
-    raise DataError(f"row {row}: {field} must be true/false")
-
-
-def parse_array(value: Any, field: str, row: int) -> List[Any]:
-    if value is None or (isinstance(value, str) and value.strip() == ""):
-        raise DataError(f"row {row}: {field} required")
-    if isinstance(value, (list, tuple)):
-        return list(value)
-    if not isinstance(value, str):
-        raise DataError(f"row {row}: {field} must be an array")
-    text = value.strip()
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError:
-        try:
-            parsed = ast.literal_eval(text)
-        except (ValueError, SyntaxError) as exc:
-            raise DataError(f"row {row}: {field} is not a valid array") from exc
-    if not isinstance(parsed, list):
-        raise DataError(f"row {row}: {field} must be an array")
-    return parsed
-
-
-def parse_int_value(value: Any, field: str, row: int) -> int:
-    if isinstance(value, bool):
-        raise DataError(f"row {row}: {field} must be an integer")
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float):
-        if not value.is_integer():
-            raise DataError(f"row {row}: {field} must be an integer")
-        return int(value)
-    if isinstance(value, str):
-        try:
-            return int(value.strip())
-        except ValueError as exc:
-            raise DataError(f"row {row}: {field} must be an integer") from exc
-    raise DataError(f"row {row}: {field} must be an integer")
-
-
-def parse_rewards(value: Any, row: int) -> List[Tuple[int, int, int]]:
-    rows = parse_array(value, "rewards", row)
-    if not rows:
-        raise DataError(f"row {row}: rewards required")
-    out: List[Tuple[int, int, int]] = []
-    for index, item in enumerate(rows, start=1):
-        if not isinstance(item, (list, tuple)) or len(item) != 3:
-            raise DataError(f"row {row}: rewards[{index}] must be [type,id,count]")
-        reward_type = parse_int_value(item[0], f"rewards[{index}].type", row)
-        reward_id = parse_int_value(item[1], f"rewards[{index}].id", row)
-        count = parse_int_value(item[2], f"rewards[{index}].count", row)
-        if reward_type not in (REWARD_ITEM, REWARD_CURRENCY):
-            raise DataError(f"row {row}: rewards[{index}].type must be 1 or 2")
-        if reward_id < 0:
-            raise DataError(f"row {row}: rewards[{index}].id must be >= 0")
-        if count <= 0:
-            raise DataError(f"row {row}: rewards[{index}].count must be > 0")
-        out.append((reward_type, reward_id, count))
-    return out
-
-
-def parse_weekdays(value: Any, row: int) -> List[int]:
-    items = parse_array(value, "schedule.weekdays", row)
-    if not items:
-        raise DataError(f"row {row}: schedule.weekdays required")
-    out: List[int] = []
-    seen = set()
-    for item in items:
-        day = parse_int_value(item, "schedule.weekdays", row)
-        if day < 1 or day > 7:
-            raise DataError(f"row {row}: schedule.weekdays must be 1..7")
-        if day in seen:
-            raise DataError(f"row {row}: duplicate weekday {day}")
-        seen.add(day)
-        out.append(day)
-    return out
-
-
-def parse_time(value: str, field: str, row: int) -> int:
-    try:
-        parsed = datetime.strptime(value, "%H:%M:%S")
-    except ValueError as exc:
-        raise DataError(f"row {row}: schedule.{field} must be HH:MM:SS") from exc
-    return parsed.hour * 3600 + parsed.minute * 60 + parsed.second
-
-
-def parse_rfc3339(value: str, field: str, row: int) -> datetime:
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise DataError(f"row {row}: schedule.{field} must be RFC3339") from exc
-    if parsed.tzinfo is None:
-        raise DataError(f"row {row}: schedule.{field} must include timezone")
-    return parsed
-
-
-def parse_schedule(value: Any, row: int) -> Dict[str, Any]:
-    text = cell_text(value, "schedule", row)
-    if text == "":
-        raise DataError(f"row {row}: schedule required")
-    try:
-        obj = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise DataError(f"row {row}: schedule must be a JSON object") from exc
-    if not isinstance(obj, dict):
-        raise DataError(f"row {row}: schedule must be a JSON object")
-    unknown = set(obj) - SCHEDULE_KEYS
+) -> None:
+    known = {f.name for f in spec.fields}
+    unknown = [key for key in values if key not in known]
     if unknown:
-        raise DataError(f"row {row}: unknown schedule keys: {', '.join(sorted(unknown))}")
-    schedule_type = cell_text(obj.get("type"), "schedule.type", row)
-    if schedule_type not in SCHEDULE_TYPES:
-        raise DataError(f"row {row}: schedule.type must be fixed|weekly_range|weekly_daily|cycle")
-    after_open_days = cell_int(
-        obj.get("after_open_days"), "schedule.after_open_days", row, default=0, minimum=0
-    )
-    out: Dict[str, Any] = {"type": schedule_type, "after_open_days": after_open_days}
-    if schedule_type == "fixed":
-        start_at = cell_text(obj.get("start_at"), "schedule.start_at", row)
-        end_at = cell_text(obj.get("end_at"), "schedule.end_at", row)
-        if start_at == "" or end_at == "":
-            raise DataError(f"row {row}: schedule.start_at/end_at required")
-        start = parse_rfc3339(start_at, "start_at", row)
-        end = parse_rfc3339(end_at, "end_at", row)
-        if not start < end:
-            raise DataError(f"row {row}: schedule.start_at must be before end_at")
-        out["start_at"] = start_at
-        out["end_at"] = end_at
-    elif schedule_type == "weekly_range":
-        out["start_weekday"] = cell_int(
-            obj.get("start_weekday"), "schedule.start_weekday", row, minimum=1
+        raise DataError(
+            f"row {row}: unknown field(s) {', '.join(unknown)} for {spec.name}"
         )
-        out["end_weekday"] = cell_int(
-            obj.get("end_weekday"), "schedule.end_weekday", row, minimum=1
-        )
-        if out["start_weekday"] > 7 or out["end_weekday"] > 7:
-            raise DataError(f"row {row}: schedule weekdays must be 1..7")
-    elif schedule_type == "weekly_daily":
-        out["weekdays"] = parse_weekdays(obj.get("weekdays"), row)
-        start_time = cell_text(obj.get("start_time"), "schedule.start_time", row)
-        end_time = cell_text(obj.get("end_time"), "schedule.end_time", row)
-        if start_time == "" or end_time == "":
-            raise DataError(f"row {row}: schedule.start_time/end_time required")
-        start = parse_time(start_time, "start_time", row)
-        end = parse_time(end_time, "end_time", row)
-        if start >= end:
-            raise DataError(f"row {row}: schedule.start_time must be before end_time")
-        out["start_time"] = start_time
-        out["end_time"] = end_time
-    else:  # cycle
-        out["duration_days"] = cell_int(
-            obj.get("duration_days"), "schedule.duration_days", row, minimum=1
-        )
-        out["interval_days"] = cell_int(
-            obj.get("interval_days"), "schedule.interval_days", row, default=0, minimum=0
-        )
-    return out
-
-
-def read_table(path: Path, columns: Sequence[str]) -> Iterable[Tuple[int, Dict[str, Any]]]:
-    if not path.exists():
-        raise DataError(f"file not found: {path}")
-    workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    try:
-        sheet = workbook.active
-        rows = list(sheet.iter_rows(values_only=True))
-    finally:
-        workbook.close()
-    if not rows:
-        raise DataError(f"{path}: empty workbook")
-    header_index = -1
-    headers: List[str] = []
-    for index, row in enumerate(rows):
-        candidate = [cell_text(value, "header", index + 1) for value in row]
-        if any(candidate):
-            header_index = index
-            headers = candidate
-            break
-    if header_index < 0:
-        raise DataError(f"{path}: empty workbook")
-    index_by_name = {name: i for i, name in enumerate(headers) if name}
-    missing = [name for name in columns if name not in index_by_name]
-    if missing:
-        raise DataError(f"{path}: missing columns: {', '.join(missing)}")
-    known = set(columns)
-    extra = [name for name in headers if name and name not in known]
-    if extra:
-        print(f"warning: {path}: ignoring extra columns: {', '.join(extra)}", file=sys.stderr)
-    for offset, row in enumerate(rows[header_index + 1 :], start=header_index + 2):
-        if not any(value is not None and str(value).strip() != "" for value in row):
-            continue
-        record = {
-            name: row[index_by_name[name]] if index_by_name[name] < len(row) else None
-            for name in columns
-        }
-        yield offset, record
-
-
-def load_items(path: Path, messages: Dict[str, Any]) -> Tuple[Any, Dict[int, str]]:
-    table = messages["mgame.data.ItemTable"](version=1)
-    ids: Dict[int, str] = {}
-    for row, record in read_table(path, ITEM_COLUMNS):
-        item_id = cell_int(record["id"], "id", row, minimum=1)
-        if item_id in ids:
-            raise DataError(f"row {row}: duplicate item id {item_id}")
-        name = cell_text(record["name"], "name", row)
-        if name == "":
-            raise DataError(f"row {row}: name required")
-        usable = cell_bool(record["usable"], "usable", row)
-        effect_type = cell_text(record["effect_type"], "effect_type", row)
-        effect_value = cell_int(
-            record["effect_value"], "effect_value", row, default=0, minimum=0
-        )
-        if usable:
-            if effect_type == "":
-                raise DataError(f"row {row}: effect_type required for usable item")
-            if effect_value <= 0:
-                raise DataError(f"row {row}: effect_value must be > 0 for usable item")
-        table.items.add(
-            id=item_id,
-            name=name,
-            desc=cell_text(record["desc"], "desc", row),
-            type=cell_text(record["type"], "type", row),
-            usable=usable,
-            effect_type=effect_type,
-            effect_value=effect_value,
-        )
-        ids[item_id] = name
-    if not table.items:
-        raise DataError(f"{path}: no items")
-    return table, ids
-
-
-def load_tasks(path: Path, item_ids: Dict[int, str], messages: Dict[str, Any]) -> Any:
-    table = messages["mgame.data.TaskTable"](version=1)
-    seen = set()
-    prev_ids: Dict[str, str] = {}
-    for row, record in read_table(path, TASK_COLUMNS):
-        task_id = cell_text(record["id"], "id", row)
-        if task_id == "":
-            raise DataError(f"row {row}: id required")
-        if task_id in seen:
-            raise DataError(f"row {row}: duplicate task id {task_id}")
-        seen.add(task_id)
-        name = cell_text(record["name"], "name", row)
-        if name == "":
-            raise DataError(f"row {row}: name required")
-        condition_type = cell_text(record["condition_type"], "condition_type", row)
-        if condition_type == "":
-            raise DataError(f"row {row}: condition_type required")
-        target = cell_int(record["target"], "target", row, minimum=1)
-        rewards = parse_rewards(record["rewards"], row)
-        for reward_type, reward_id, _ in rewards:
-            if reward_type == REWARD_ITEM and reward_id not in item_ids:
-                raise DataError(f"row {row}: reward item {reward_id} not found in items.xlsx")
-        prev_task_id = cell_text(record["prev_task_id"], "prev_task_id", row)
-        task = table.tasks.add(
-            id=task_id,
-            name=name,
-            desc=cell_text(record["desc"], "desc", row),
-            condition_type=condition_type,
-            target=target,
-            prev_task_id=prev_task_id,
-        )
-        for reward_type, reward_id, count in rewards:
-            task.rewards.add(type=reward_type, id=reward_id, count=count)
-        prev_ids[task_id] = prev_task_id
-    if not table.tasks:
-        raise DataError(f"{path}: no tasks")
-    for task_id, prev in prev_ids.items():
-        if prev and prev not in seen:
-            raise DataError(f"task {task_id}: prev_task_id {prev} not found")
-    check_task_cycles(prev_ids)
-    return table
-
-
-def check_task_cycles(prev_ids: Dict[str, str]) -> None:
-    state: Dict[str, int] = {}
-
-    def visit(task_id: str) -> None:
-        current = state.get(task_id, 0)
-        if current == 1:
-            raise DataError(f"task dependency cycle at {task_id}")
-        if current == 2:
-            return
-        state[task_id] = 1
-        prev = prev_ids.get(task_id, "")
-        if prev:
-            visit(prev)
-        state[task_id] = 2
-
-    for task_id in prev_ids:
-        visit(task_id)
-
-
-def load_activities(path: Path, item_ids: Dict[int, str], messages: Dict[str, Any]) -> Any:
-    table = messages["mgame.data.ActivityTable"](version=1)
-    seen = set()
-    for row, record in read_table(path, ACTIVITY_COLUMNS):
-        activity_id = cell_text(record["id"], "id", row)
-        if activity_id == "":
-            raise DataError(f"row {row}: id required")
-        if activity_id in seen:
-            raise DataError(f"row {row}: duplicate activity id {activity_id}")
-        seen.add(activity_id)
-        name = cell_text(record["name"], "name", row)
-        if name == "":
-            raise DataError(f"row {row}: name required")
-        condition_type = cell_text(record["condition_type"], "condition_type", row)
-        if condition_type not in ("level", "login"):
-            raise DataError(f"row {row}: condition_type must be level|login")
-        target = cell_int(record["target"], "target", row, minimum=1)
-        rewards = parse_rewards(record["rewards"], row)
-        for reward_type, reward_id, _ in rewards:
-            if reward_type == REWARD_ITEM and reward_id not in item_ids:
-                raise DataError(
-                    f"row {row}: activity reward item {reward_id} not found in items.xlsx"
+    by_name = {f.name: f for f in spec.fields}
+    for field_spec in sorted(spec.fields, key=lambda f: f.number):
+        raw = values.get(field_spec.name)
+        if is_blank(raw):
+            defaults = field_spec.rules("default")
+            if defaults:
+                setattr(
+                    message,
+                    field_spec.name,
+                    default_value(field_spec, defaults[0].args, row),
                 )
-        schedule = parse_schedule(record["schedule"], row)
-        activity = table.activities.add(
-            id=activity_id,
-            name=name,
-            desc=cell_text(record["desc"], "desc", row),
-            condition_type=condition_type,
-            target=target,
-        )
-        activity.schedule.type = schedule["type"]
-        activity.schedule.after_open_days = schedule.get("after_open_days", 0)
-        if schedule["type"] == "fixed":
-            activity.schedule.start_at = schedule["start_at"]
-            activity.schedule.end_at = schedule["end_at"]
-        elif schedule["type"] == "weekly_range":
-            activity.schedule.start_weekday = schedule["start_weekday"]
-            activity.schedule.end_weekday = schedule["end_weekday"]
-        elif schedule["type"] == "weekly_daily":
-            activity.schedule.weekdays.extend(schedule["weekdays"])
-            activity.schedule.start_time = schedule["start_time"]
-            activity.schedule.end_time = schedule["end_time"]
+            continue
+        field = descriptor.fields_by_name.get(field_spec.name)
+        if field is None:
+            raise DataError(f"row {row}: descriptor missing {spec.name}.{field_spec.name}")
+        assign_field(message, field, field_spec, raw, row)
+
+
+def assign_field(
+    message: Any,
+    field: FieldDescriptor,
+    spec: FieldSpec,
+    value: Any,
+    row: int,
+) -> None:
+    if spec.repeated:
+        container = getattr(message, spec.name)
+        items = parse_array(value, spec.name, row)
+        if spec.kind == "message":
+            nested = find_message_spec_for_field(spec)
+            positional = sorted(nested.fields, key=lambda f: f.number)
+            for index, item in enumerate(items, start=1):
+                if is_blank(item):
+                    continue
+                entry = container.add()
+                if isinstance(item, dict):
+                    assign_message(entry, field.message_type, nested, item, row)
+                elif isinstance(item, (list, tuple)):
+                    if len(item) != len(positional):
+                        raise DataError(
+                            f"row {row}: {spec.name}[{index}] must have "
+                            f"{len(positional)} elements"
+                        )
+                    entry_values = {
+                        child.name: item[i] for i, child in enumerate(positional)
+                    }
+                    assign_message(entry, field.message_type, nested, entry_values, row)
+                else:
+                    raise DataError(
+                        f"row {row}: {spec.name}[{index}] must be an object or array"
+                    )
         else:
-            activity.schedule.duration_days = schedule["duration_days"]
-            activity.schedule.interval_days = schedule["interval_days"]
-        for reward_type, reward_id, count in rewards:
-            activity.rewards.add(type=reward_type, id=reward_id, count=count)
-    if not table.activities:
-        raise DataError(f"{path}: no activities")
-    return table
+            for item in items:
+                if is_blank(item):
+                    continue
+                container.append(convert_scalar(spec, item, row))
+        return
+
+    if spec.kind == "message":
+        nested = find_message_spec_for_field(spec)
+        obj = parse_object(value, spec.name, row)
+        assign_message(getattr(message, spec.name), field.message_type, nested, obj, row)
+        return
+
+    setattr(message, spec.name, convert_scalar(spec, value, row))
 
 
-def load_payments(path: Path, item_ids: Dict[int, str], messages: Dict[str, Any]) -> Any:
-    table = messages["mgame.data.PaymentProductTable"](version=1)
-    seen = set()
-    apple_ids = set()
-    google_ids = set()
-    for row, record in read_table(path, PAYMENT_COLUMNS):
-        product_id = cell_text(record["id"], "id", row)
-        if product_id == "":
-            raise DataError(f"row {row}: id required")
-        if product_id in seen:
-            raise DataError(f"row {row}: duplicate product id {product_id}")
-        seen.add(product_id)
-        name = cell_text(record["name"], "name", row)
-        if name == "":
-            raise DataError(f"row {row}: name required")
-        product_type = cell_text(record["type"], "type", row)
-        if product_type not in ("consumable", "non_consumable", "subscription"):
-            raise DataError(f"row {row}: type must be consumable|non_consumable|subscription")
-        apple_id = cell_text(record["apple_product_id"], "apple_product_id", row)
-        google_id = cell_text(record["google_product_id"], "google_product_id", row)
-        if apple_id == "" and google_id == "":
-            raise DataError(f"row {row}: apple_product_id or google_product_id required")
-        if apple_id and apple_id in apple_ids:
-            raise DataError(f"row {row}: duplicate apple_product_id {apple_id}")
-        if google_id and google_id in google_ids:
-            raise DataError(f"row {row}: duplicate google_product_id {google_id}")
-        if apple_id:
-            apple_ids.add(apple_id)
-        if google_id:
-            google_ids.add(google_id)
-        price = cell_int(record["price"], "price", row, default=0, minimum=0)
-        currency = cell_text(record["currency"], "currency", row)
-        if currency == "":
-            raise DataError(f"row {row}: currency required")
-        rewards = parse_rewards(record["rewards"], row)
-        for reward_type, reward_id, _ in rewards:
-            if reward_type == REWARD_ITEM and reward_id not in item_ids:
-                raise DataError(f"row {row}: payment reward item {reward_id} not found in items.xlsx")
-        product = table.products.add(
-            id=product_id,
-            name=name,
-            desc=cell_text(record["desc"], "desc", row),
-            type=product_type,
-            apple_product_id=apple_id,
-            google_product_id=google_id,
-            price=price,
-            currency=currency,
-            enabled=cell_bool(record["enabled"], "enabled", row, default=True),
+_MESSAGE_SPECS: Dict[str, MessageSpec] = {}
+
+
+def find_message_spec_for_field(spec: FieldSpec) -> MessageSpec:
+    msg = _MESSAGE_SPECS.get(spec.message)
+    if msg is None:
+        raise DataError(f"message {spec.message!r} not found")
+    return msg
+
+
+def build_table(
+    book: WorkbookData,
+    schema: Schema,
+    pool: descriptor_pool.DescriptorPool,
+) -> LoadedTable:
+    if book.meta.common:
+        raise DataError(f"{book.path}: common workbook cannot be written as data")
+    if not book.records:
+        raise DataError(f"{book.path}: no data rows")
+    cls = message_class(pool, book.meta.table)
+    table = cls()
+    table_descriptor = table.DESCRIPTOR
+    if "version" in table_descriptor.fields_by_name:
+        table.version = book.meta.version
+
+    table_spec = find_message(schema, book.meta.table.rsplit(".", 1)[-1])
+    data_field = table_descriptor.fields_by_name.get(book.meta.repeated)
+    if data_field is None or not data_field.is_repeated:
+        raise DataError(
+            f"{book.path}: repeated field {book.meta.repeated!r} not found in "
+            f"{book.meta.table}"
         )
-        for reward_type, reward_id, count in rewards:
-            product.rewards.add(type=reward_type, id=reward_id, count=count)
-    if not table.products:
-        raise DataError(f"{path}: no payment products")
-    return table
+    row_spec = find_message(schema, data_field.message_type.name)
+    container = getattr(table, data_field.name)
+    rows: List[LoadedRow] = []
+    for number, record in book.records:
+        entry = container.add()
+        assign_message(entry, data_field.message_type, row_spec, record, number)
+        rows.append(LoadedRow(number=number, raw=record, message=entry))
+    return LoadedTable(
+        path=book.path,
+        meta=book.meta,
+        spec=row_spec,
+        rows=rows,
+        message=table,
+    )
+
+
+def value_of(message: Any, field: FieldSpec) -> Any:
+    try:
+        return getattr(message, field.name)
+    except AttributeError:
+        return None
+
+
+def has_message(message: Any, field: FieldSpec) -> bool:
+    try:
+        return message.HasField(field.name)
+    except (ValueError, AttributeError):
+        return value_of(message, field) is not None
+
+
+def is_empty_value(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return value == ""
+    if isinstance(value, (list, tuple)):
+        return len(value) == 0
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return value == 0
+    return False
+
+
+def field_by_name(spec: MessageSpec, name: str) -> Optional[FieldSpec]:
+    for f in spec.fields:
+        if f.name == name:
+            return f
+    return None
+
+
+def enum_condition_value(field: FieldSpec, raw: str) -> Any:
+    if field.kind == "enum" and field.enum is not None:
+        return field.enum.value_for(raw)
+    if field.kind == "scalar" and field.scalar == "bool":
+        return raw.strip().lower() in {"1", "true", "yes", "y"}
+    if field.kind == "scalar" and field.scalar in {"int32", "int64"}:
+        return int(raw)
+    return raw
+
+
+def rule_when_matches(message: Any, spec: MessageSpec, condition: str) -> bool:
+    if ":" in condition and "=" not in condition:
+        name, raw = condition.split(":", 1)
+    elif "=" in condition:
+        name, raw = condition.split("=", 1)
+    else:
+        return True
+    field = field_by_name(spec, name.strip())
+    if field is None:
+        return False
+    expected = enum_condition_value(field, raw.strip())
+    actual = value_of(message, field)
+    return actual == expected
+
+
+def compare_values(left: Any, right: Any) -> int:
+    if isinstance(left, str) and isinstance(right, str):
+        try:
+            return (parse_rfc3339(left, "", 0) > parse_rfc3339(right, "", 0)) - (
+                parse_rfc3339(left, "", 0) < parse_rfc3339(right, "", 0)
+            )
+        except DataError:
+            pass
+        try:
+            l = parse_time(left, "", 0)
+            r = parse_time(right, "", 0)
+            return (l > r) - (l < r)
+        except DataError:
+            pass
+    try:
+        l = float(left)
+        r = float(right)
+        return (l > r) - (l < r)
+    except (TypeError, ValueError):
+        pass
+    return (str(left) > str(right)) - (str(left) < str(right))
+
+
+def validate_field_rules(
+    message: Any,
+    spec: MessageSpec,
+    field: FieldSpec,
+    value: Any,
+    row: int,
+    full_name: str,
+) -> None:
+    blank = is_blank_value(value)
+    if field.kind == "enum" and field.enum is not None and not field.repeated and not blank:
+        allowed = set(field.enum.values.values())
+        if value not in allowed:
+            raise DataError(
+                f"row {row}: {full_name}.{field.name} value {value!r} not in "
+                f"{sorted(allowed)}"
+            )
+
+    for rule in field.modifiers:
+        name = rule.name
+        args = rule.args
+        if name in {
+            "required",
+            "optional",
+            "string",
+            "default",
+            "number",
+            "proto",
+            "unique",
+            "ops",
+        }:
+            continue
+        if name == "min":
+            if not field.repeated and not blank and value < float(args):
+                raise DataError(f"row {row}: {full_name}.{field.name} must be >= {args}")
+        elif name == "max":
+            if not field.repeated and not blank and value > float(args):
+                raise DataError(f"row {row}: {full_name}.{field.name} must be <= {args}")
+        elif name == "len":
+            if not blank:
+                lo, hi = _range_args(args)
+                if len(value) < lo or (hi is not None and len(value) > hi):
+                    raise DataError(f"row {row}: {full_name}.{field.name} length out of range")
+        elif name == "regex":
+            if not blank and not re.search(args, str(value)):
+                raise DataError(f"row {row}: {full_name}.{field.name} does not match {args}")
+        elif name == "when":
+            parts = [p.strip() for p in args.split(";") if p.strip()]
+            if parts and rule_when_matches(message, spec, parts[0]):
+                for action in parts[1:]:
+                    _apply_when_action(
+                        message, spec, field, value, row, full_name, action
+                    )
+        elif name == "ref":
+            pass  # 跨表引用在 validate_table_refs 中统一处理
+        elif name == "cycle":
+            pass
+        elif name == "atLeastOne":
+            pass
+        else:
+            raise DataError(f"row {row}: unknown schema rule @{name}")
+
+
+def _range_args(args: str) -> Tuple[int, Optional[int]]:
+    if ".." in args:
+        lo, hi = args.split("..", 1)
+        return int(lo), int(hi)
+    if "," in args:
+        lo, hi = args.split(",", 1)
+        return int(lo), int(hi) if hi.strip() else None
+    return int(args), None
+
+
+def _apply_when_action(
+    message: Any,
+    spec: MessageSpec,
+    field: FieldSpec,
+    value: Any,
+    row: int,
+    full_name: str,
+    action: str,
+) -> None:
+    if action == "required":
+        if field.repeated:
+            if len(value) == 0:
+                raise DataError(f"row {row}: {full_name}.{field.name} required")
+        elif is_empty_value(value) or (field.kind == "message" and not has_message(message, field)):
+            raise DataError(f"row {row}: {full_name}.{field.name} required")
+    elif action.startswith("min="):
+        threshold = float(action.split("=", 1)[1])
+        values = value if field.repeated else [value]
+        for item in values:
+            if item < threshold:
+                raise DataError(f"row {row}: {full_name}.{field.name} must be >= {threshold:g}")
+    elif action.startswith("max="):
+        threshold = float(action.split("=", 1)[1])
+        values = value if field.repeated else [value]
+        for item in values:
+            if item > threshold:
+                raise DataError(f"row {row}: {full_name}.{field.name} must be <= {threshold:g}")
+    elif action.startswith("range="):
+        lo, hi = _range_args(action.split("=", 1)[1])
+        values = value if field.repeated else [value]
+        for item in values:
+            if item < lo or (hi is not None and item > hi):
+                raise DataError(f"row {row}: {full_name}.{field.name} out of range {lo}..{hi}")
+    elif action == "unique":
+        values = value if field.repeated else [value]
+        seen = set()
+        for item in values:
+            if item in seen:
+                raise DataError(f"row {row}: {full_name}.{field.name} has duplicate value {item!r}")
+            seen.add(item)
+    elif action.startswith("gt="):
+        other = field_by_name(spec, action.split("=", 1)[1].strip())
+        if other is None:
+            raise DataError(f"row {row}: unknown compare field in @when({action})")
+        if value and value_of(message, other):
+            if compare_values(value, value_of(message, other)) <= 0:
+                raise DataError(
+                    f"row {row}: {full_name}.{field.name} must be greater than {other.name}"
+                )
+    else:
+        raise DataError(f"row {row}: unknown @when action {action!r}")
+
+
+def validate_message(
+    message: Any,
+    spec: MessageSpec,
+    row: int,
+    full_name: str,
+) -> None:
+    for field in spec.fields:
+        value = value_of(message, field)
+        if field.repeated:
+            if value is None:
+                raise DataError(f"row {row}: {full_name}.{field.name} repeated field is None")
+            validate_field_rules(message, spec, field, value, row, full_name)
+            if field.kind == "message":
+                nested = find_message_spec_for_field(field)
+                for index, item in enumerate(value, start=1):
+                    validate_required(item, nested, row, f"{full_name}.{field.name}[{index}]")
+                    validate_message(item, nested, row, f"{full_name}.{field.name}[{index}]")
+            else:
+                if field.kind == "enum" and field.enum is not None:
+                    allowed = set(field.enum.values.values())
+                    for item in value:
+                        if item not in allowed:
+                            raise DataError(
+                                f"row {row}: {full_name}.{field.name} value {item!r} "
+                                f"not in {sorted(allowed)}"
+                            )
+        elif field.kind == "message":
+            validate_field_rules(message, spec, field, value, row, full_name)
+            if has_message(message, field):
+                nested = find_message_spec_for_field(field)
+                validate_required(value, nested, row, f"{full_name}.{field.name}")
+                validate_message(value, nested, row, f"{full_name}.{field.name}")
+        else:
+            validate_field_rules(message, spec, field, value, row, full_name)
+
+
+def is_blank_value(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and value == "")
+
+
+def validate_required(message: Any, spec: MessageSpec, row: int, full_name: str) -> None:
+    for field in spec.fields:
+        if not field.required:
+            continue
+        value = value_of(message, field)
+        if field.kind == "message":
+            if not has_message(message, field):
+                raise DataError(f"row {row}: {full_name}.{field.name} required")
+        elif field.repeated:
+            if len(value) == 0:
+                raise DataError(f"row {row}: {full_name}.{field.name} required")
+        elif is_blank_value(value):
+            raise DataError(f"row {row}: {full_name}.{field.name} required")
+
+
+def validate_table(
+    table: LoadedTable,
+    tables_by_short: Dict[str, LoadedTable],
+) -> None:
+    spec = find_message(_SCHEMA, table.spec.name)
+    _validate_required_rows(table, spec)
+    _validate_uniques(table, spec)
+    _validate_at_least_one(table, spec)
+    _validate_cycle(table, spec)
+    for row in table.rows:
+        validate_message(row.message, spec, row.number, spec.name)
+        _validate_refs(row, spec, tables_by_short, table)
+
+
+def _validate_required_rows(table: LoadedTable, spec: MessageSpec) -> None:
+    for row in table.rows:
+        validate_required(row.message, spec, row.number, spec.name)
+
+
+def _validate_uniques(table: LoadedTable, spec: MessageSpec) -> None:
+    for field in spec.fields:
+        if not field.has_rule("unique"):
+            continue
+        seen = set()
+        for row in table.rows:
+            value = value_of(row.message, field)
+            if isinstance(value, str) and value == "":
+                continue
+            if isinstance(value, (int, float)) and value == 0:
+                continue
+            if value in seen:
+                raise DataError(
+                    f"row {row.number}: duplicate {spec.name}.{field.name} {value!r}"
+                )
+            seen.add(value)
+
+
+def _validate_at_least_one(table: LoadedTable, spec: MessageSpec) -> None:
+    for field in spec.fields:
+        for rule in field.rules("atLeastOne"):
+            names = [x.strip() for x in rule.args.split(",") if x.strip()]
+            for row in table.rows:
+                values = []
+                for name in names:
+                    target = field_by_name(spec, name)
+                    if target is not None:
+                        values.append(value_of(row.message, target))
+                if not any(not is_empty_value(v) for v in values):
+                    raise DataError(
+                        f"row {row.number}: one of {', '.join(names)} required"
+                    )
+
+
+def _validate_cycle(table: LoadedTable, spec: MessageSpec) -> None:
+    for field in spec.fields:
+        for rule in field.rules("cycle"):
+            id_name = rule.args.strip()
+            id_field = field_by_name(spec, id_name)
+            if id_field is None:
+                raise DataError(f"{spec.name}.{field.name}: @cycle target {id_name} not found")
+            by_id = {value_of(row.message, id_field): row for row in table.rows}
+            state: Dict[Any, int] = {}
+
+            def visit(key: Any) -> None:
+                current = state.get(key, 0)
+                if current == 1:
+                    raise DataError(f"{spec.name}: cycle at {key!r}")
+                if current == 2:
+                    return
+                state[key] = 1
+                row = by_id.get(key)
+                if row is not None:
+                    next_key = value_of(row.message, field)
+                    if next_key not in (None, ""):
+                        visit(next_key)
+                state[key] = 2
+
+            for key in by_id:
+                visit(key)
+
+
+def _validate_refs(
+    row: LoadedRow,
+    spec: MessageSpec,
+    tables_by_short: Dict[str, LoadedTable],
+    table: LoadedTable,
+) -> None:
+    for field in spec.fields:
+        for rule in field.rules("ref"):
+            parts = [p.strip() for p in rule.args.split(",", 1)]
+            target = parts[0]
+            if "." not in target:
+                raise DataError(f"{spec.name}.{field.name}: @ref expects table.field")
+            table_name, target_field = target.split(".", 1)
+            target_table = tables_by_short.get(table_name)
+            if target_table is None:
+                raise DataError(f"{spec.name}.{field.name}: @ref table {table_name!r} not loaded")
+            target_spec = find_message(_SCHEMA, target_table.spec.name)
+            target_spec_field = field_by_name(target_spec, target_field)
+            if target_spec_field is None:
+                raise DataError(
+                    f"{spec.name}.{field.name}: @ref field {target_field!r} not found"
+                )
+            allowed = {value_of(r.message, target_spec_field) for r in target_table.rows}
+            condition = ""
+            if len(parts) > 1 and parts[1].startswith("when="):
+                condition = parts[1].split("=", 1)[1]
+            values = value_of(row.message, field)
+            if field.repeated:
+                items = list(values)
+            else:
+                items = [values]
+            for item in items:
+                if is_empty_value(item):
+                    continue
+                if condition and field.kind == "message":
+                    nested = find_message_spec_for_field(field)
+                    if not rule_when_matches(item, nested, condition):
+                        continue
+                key = item
+                if field.kind == "message":
+                    nested = find_message_spec_for_field(field)
+                    key_field = field_by_name(nested, target_field)
+                    key = value_of(item, key_field) if key_field else item
+                if key not in allowed:
+                    raise DataError(
+                        f"row {row.number}: {spec.name}.{field.name} {key!r} "
+                        f"not found in {table_name}.{target_field}"
+                    )
+
+
+_SCHEMA: Schema = Schema(package="mgame.data", messages={}, tables=[])
+
 
 def write_table(path: Path, table: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -566,35 +937,130 @@ def write_table(path: Path, table: Any) -> None:
     print(f"wrote {path} ({path.stat().st_size} bytes)")
 
 
+def write_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    tmp.replace(path)
+    print(f"wrote {path}")
+
+
+def write_schema(
+    schema: Schema,
+    proto_dir: Path,
+    json_path: Optional[Path],
+    go_path: Optional[Path],
+    loaders_path: Optional[Path],
+    validators_path: Optional[Path],
+) -> None:
+    proto_dir.mkdir(parents=True, exist_ok=True)
+    for name, content in generate_proto_files(schema).items():
+        path = proto_dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(content, encoding="utf-8")
+        tmp.replace(path)
+        print(f"wrote {path}")
+    if json_path is not None:
+        json_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = json_path.with_name(json_path.name + ".tmp")
+        tmp.write_text(schema.to_json() + "\n", encoding="utf-8")
+        tmp.replace(json_path)
+        print(f"wrote {json_path}")
+    if go_path is not None:
+        write_text(go_path, generate_go_schema(schema))
+    if loaders_path is not None:
+        write_text(loaders_path, generate_go_loaders(schema))
+    if validators_path is not None:
+        write_text(validators_path, generate_go_validators(schema))
+
+
+def run_emit_proto(
+    excel_dir: Path,
+    proto_dir: Path,
+    json_path: Optional[Path],
+    go_path: Optional[Path],
+    loaders_path: Optional[Path],
+    validators_path: Optional[Path],
+) -> None:
+    schema, _ = load_schema(excel_dir)
+    write_schema(schema, proto_dir, json_path, go_path, loaders_path, validators_path)
+
+
+def run_generate(
+    excel_dir: Path,
+    descriptor: Path,
+    out_dir: Path,
+) -> None:
+    global _SCHEMA
+    schema, workbooks = load_schema(excel_dir)
+    _SCHEMA = schema
+    _MESSAGE_SPECS.clear()
+    _MESSAGE_SPECS.update(schema.messages)
+    pool = load_descriptor_pool(descriptor)
+    tables: List[LoadedTable] = []
+    outputs = set()
+    for book in workbooks:
+        if book.meta.common:
+            continue
+        table = build_table(book, schema, pool)
+        if any(t.meta.table == table.meta.table for t in tables):
+            raise DataError(f"duplicate table {table.meta.table!r}")
+        output = out_dir / table.meta.output
+        if output in outputs:
+            raise DataError(f"duplicate output {output}")
+        outputs.add(output)
+        tables.append(table)
+    tables_by_short = {t.meta.table.rsplit(".", 1)[-1]: t for t in tables}
+    tables_by_short.update({t.meta.table: t for t in tables})
+    # 常见短名：items/tasks/activities/payments
+    for t in tables:
+        short = t.meta.table.rsplit(".", 1)[-1].lower()
+        if short.endswith("table"):
+            short = short[:-5]
+        tables_by_short.setdefault(short, t)
+        if short.endswith("s"):
+            tables_by_short.setdefault(short + "es", t)
+        else:
+            tables_by_short.setdefault(short + "s", t)
+
+    for table in tables:
+        validate_table(table, tables_by_short)
+    for table in tables:
+        write_table(out_dir / table.meta.output, table.message)
+    summary = " ".join(f"{Path(t.meta.output).stem}={len(t.rows)}" for t in tables)
+    print(f"generated {summary}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--items", default="data/excel/items.xlsx")
-    parser.add_argument("--tasks", default="data/excel/tasks.xlsx")
-    parser.add_argument("--activities", default="data/excel/activities.xlsx")
-    parser.add_argument("--payments", default="data/excel/payments.xlsx")
-    parser.add_argument("--descriptor", default="data/generated/gamedata.desc")
-    parser.add_argument("--out-dir", default="data/generated")
+    parser.add_argument("--excel-dir", default="data/excel")
+    parser.add_argument("--emit-proto-dir", type=Path, help="按表生成多个 .proto")
+    parser.add_argument("--schema-json", type=Path, help="同时输出 schema.json")
+    parser.add_argument("--go-schema", type=Path, help="同时输出 Go schema JSON 常量")
+    parser.add_argument("--go-loaders", type=Path, help="输出按表生成的 Load 函数")
+    parser.add_argument("--go-validators", type=Path, help="输出按表生成的 Validate 函数")
+    parser.add_argument("--descriptor", type=Path, help="按 descriptor 生成数据 pb")
+    parser.add_argument("--out-dir", type=Path, default=Path("data/generated"))
     args = parser.parse_args()
 
-    out_dir = Path(args.out_dir)
     try:
-        messages = load_message_types(Path(args.descriptor))
-        items, item_ids = load_items(Path(args.items), messages)
-        tasks = load_tasks(Path(args.tasks), item_ids, messages)
-        activities = load_activities(Path(args.activities), item_ids, messages)
-        payments = load_payments(Path(args.payments), item_ids, messages)
-    except DataError as exc:
+        if args.emit_proto_dir is not None:
+            run_emit_proto(
+                Path(args.excel_dir),
+                args.emit_proto_dir,
+                args.schema_json,
+                args.go_schema,
+                args.go_loaders,
+                args.go_validators,
+            )
+        if args.descriptor is not None:
+            run_generate(Path(args.excel_dir), args.descriptor, args.out_dir)
+        if args.emit_proto_dir is None and args.descriptor is None:
+            parser.error("one of --emit-proto-dir or --descriptor is required")
+    except (DataError, SchemaError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-
-    write_table(out_dir / "items.pb", items)
-    write_table(out_dir / "tasks.pb", tasks)
-    write_table(out_dir / "activities.pb", activities)
-    write_table(out_dir / "payments.pb", payments)
-    print(
-        f"generated items={len(items.items)} tasks={len(tasks.tasks)} "
-        f"activities={len(activities.activities)} payments={len(payments.products)}"
-    )
     return 0
 
 

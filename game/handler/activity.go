@@ -9,6 +9,7 @@ import (
 	"github.com/zhenhuasu/mgame/core/svcproc"
 	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/service"
+	"github.com/zhenhuasu/mgame/gamedata"
 
 	pb "github.com/zhenhuasu/mgame/proto"
 )
@@ -112,11 +113,11 @@ func fromPBActivity(d *pb.ActivityDefinition) (service.ActivityDef, error) {
 		State:         int32(d.State),
 		StartAt:       time.Unix(d.StartAt, 0),
 		EndAt:         time.Unix(d.EndAt, 0),
-		ConditionType: "level",
+		ConditionType: gamedata.ActivityConditionTypeLevel,
 		Target:        d.Target,
 	}
 	if d.ConditionType == pb.ActivityConditionType_ACTIVITY_CONDITION_LOGIN {
-		out.ConditionType = "login"
+		out.ConditionType = gamedata.ActivityConditionTypeLogin
 	}
 	for _, r := range d.Rewards {
 		reward, err := fromPBReward(r)
@@ -158,7 +159,7 @@ func toPBActivityDef(d service.ActivityDef) *pb.ActivityDefinition {
 		ConditionType: pb.ActivityConditionType_ACTIVITY_CONDITION_LEVEL,
 		Target:        d.Target,
 	}
-	if d.ConditionType == "login" {
+	if d.ConditionType == gamedata.ActivityConditionTypeLogin {
 		out.ConditionType = pb.ActivityConditionType_ACTIVITY_CONDITION_LOGIN
 	}
 	for _, r := range d.Rewards {

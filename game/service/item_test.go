@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/zhenhuasu/mgame/game/model"
+	"github.com/zhenhuasu/mgame/gamedata"
 )
 
 func newItemTestManager(t *testing.T, role *model.Role, defs []ItemDef) (*UserManager, *fakeUserRepo) {
@@ -51,8 +52,8 @@ func TestNewItemEngineRejectsInvalidDefs(t *testing.T) {
 		"zero id":        {{ID: 0}},
 		"duplicate id":   {{ID: 1}, {ID: 1}},
 		"usable no type": {{ID: 1, Usable: true, EffectValue: 1}},
-		"unknown type":   {{ID: 1, Usable: true, EffectType: "buff", EffectValue: 1}},
-		"zero value":     {{ID: 1, Usable: true, EffectType: "exp"}},
+		"unknown type":   {{ID: 1, Usable: true, EffectType: gamedata.ItemEffectType("buff"), EffectValue: 1}},
+		"zero value":     {{ID: 1, Usable: true, EffectType: gamedata.ItemEffectTypeExp}},
 	}
 	for name, defs := range cases {
 		if _, err := NewItemEngine(defs, eff); err == nil {
@@ -67,7 +68,7 @@ func TestNewItemEngineRejectsInvalidDefs(t *testing.T) {
 func TestUseItemExpLevelsUpAndPersists(t *testing.T) {
 	role := &model.Role{ID: 7, Account: "a", Name: "r", Level: 1, Items: []model.RoleItem{{ItemID: 1001, Count: 2}}}
 	m, r := newItemTestManager(t, role, []ItemDef{
-		{ID: 1001, Name: "exp", Usable: true, EffectType: "exp", EffectValue: 500},
+		{ID: 1001, Name: "exp", Usable: true, EffectType: gamedata.ItemEffectTypeExp, EffectValue: 500},
 	})
 
 	res, err := m.UseItem(context.Background(), 1, 1001, 1)
@@ -93,7 +94,7 @@ func TestUseItemExpLevelsUpAndPersists(t *testing.T) {
 func TestUseItemErrors(t *testing.T) {
 	role := &model.Role{ID: 7, Account: "a", Items: []model.RoleItem{{ItemID: 1002, Count: 1}}}
 	m, _ := newItemTestManager(t, role, []ItemDef{
-		{ID: 1001, Usable: true, EffectType: "exp", EffectValue: 100},
+		{ID: 1001, Usable: true, EffectType: gamedata.ItemEffectTypeExp, EffectValue: 100},
 		{ID: 1002, Usable: false},
 	})
 
@@ -172,7 +173,7 @@ func TestClaimTaskRewardGrantsInventory(t *testing.T) {
 	role := &model.Role{ID: 7, Account: "a", Level: 1}
 	m, r := newItemTestManager(t, role, []ItemDef{{ID: 1001, Name: "exp"}})
 	te, err := NewTaskEngine([]TaskDef{{
-		ID: "t1", Name: "t1", ConditionType: "level", Target: 1,
+		ID: "t1", Name: "t1", ConditionType: gamedata.TaskConditionTypeLevel, Target: 1,
 		Rewards: []model.TaskReward{
 			{Type: model.GoodsItem, ID: 1001, Count: 2},
 			{Type: model.GoodsCurrency, ID: 1, Count: 50},

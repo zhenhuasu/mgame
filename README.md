@@ -104,10 +104,9 @@ mgame/
 │   └── network/         # HTTP server（优雅关闭）
 ├── web/                 # Web-GM 前端：Vue3 + TypeScript + Vite + Element Plus + Pinia + Vue Router
 ├── data/                # Excel 数据源 + 生成的 protobuf 二进制
-│   ├── excel/           # items.xlsx / tasks.xlsx / activities.xlsx / payments.xlsx
-│   ├── proto/           # 数据表 schema（独立于 proto/，不进 msgid）
-│   └── generated/       # items.pb / tasks.pb / activities.pb / payments.pb
-├── gamedata/            # 数据表 Go 加载/校验 + protoc-gen-gogofaster 生成结构
+│   ├── excel/           # _common.xlsx + items/tasks/activities/payments.xlsx（第 3 行 schema）
+│   └── generated/       # common/activities/items/payments/tasks.proto + schema.json + *.pb
+├── gamedata/            # 数据表 Go 层：typed enum + 生成 Load*/Validate* + pb 结构
 ├── tools/excelgen/      # Excel → protobuf 生成器（Python）
 ├── client/              # 测试客户端（Ping / 登录 / 广播 / Hello / 公会 / 排行榜 / 任务 / 道具 / 聊天 / 邮件 / 活动）
 ├── proto/               # protobuf（gate.proto 客户端协议 + inner.proto 内网协议）
@@ -339,23 +338,28 @@ make k8s-render
 
 ## 数据表（Excel → protobuf）
 
-道具、任务、活动三类静态数据以 Excel 维护，生成原始 protobuf 二进制；生成物纳入版本库，运行时不需要 Excel 或 Python。
+道具、任务、活动、支付四类静态数据以 Excel 维护，生成原始 protobuf 二进制；生成物纳入版本库，运行时不需要 Excel 或 Python。
 
 | 数据 | Excel | 生成文件 | 加载方 |
 |---|---|---|---|
 | 道具 | `data/excel/items.xlsx` | `data/generated/items.pb` | `game` |
 | 任务 | `data/excel/tasks.xlsx` | `data/generated/tasks.pb` | `game` |
 | 活动 | `data/excel/activities.xlsx` | `data/generated/activities.pb` | `activity` |
+| 支付商品 | `data/excel/payments.xlsx` | `data/generated/payments.pb` | `pay` |
 
-- schema 在 `data/proto/*.proto`，Go 结构由 `protoc-gen-gogofaster` 生成到 `gamedata/pb/`。
+- schema 不再手写 proto：`data/excel/*.xlsx` 第 3 行 DSL 是唯一 schema 源，`gen.sh` 按表生成 `data/generated/{common,activities,items,payments,tasks}.proto`，再生成 `schema.json`、`gamedata/{schema_gen,load_gen,validate_gen}.go` 与 `gamedata/pb/*.pb.go`；`schema.json` 保持单份供通用校验器使用。
+- `Schedule` 由 `_common.xlsx` 的 `@file(activities.proto)` 归到 `activities.proto`；普通表按 `output` 自动推导 proto 文件名，也可在 `__meta__` 用 `proto=xxx.proto` 显式指定。
+- 每个工作簿第一行是 `__meta__` 元数据，第二行是列名，第三行是字段 schema：`__meta__ | table=mgame.data.ItemTable | output=items.pb | repeated=items | version=1`。第 4 行起才是数据；列名必须与生成字段同名。可选 `proto=xxx.proto` 指定 proto 文件名、`api=Xxx` 覆盖 `LoadXxx`/`ValidateXxx`。
+- 字段 schema 支持标量/`[]`/内联对象/共享 `_common.xlsx` message、字段级枚举、`!`/`?`、`@unique/@min/@max/@len/@regex/@default/@ref/@cycle/@atLeastOne/@when`；字段枚举会生成 `gamedata.<Message><Field>` typed enum（含 `From`/`Valid`/`String`），`@ops(NAME=op)` 决定常量后缀，如 `RewardTypeItem`。
+- 新增普通表：只新增 `data/excel/<table>.xlsx` 并引用 `_common` schema，生成器与 `gamedata.ValidateTable` 自动处理并生成 `Load*`/`Validate*`；业务侧仍需按需接入运行时逻辑。
 - 奖励单元格为二维数组：`[[1,1001,5],[2,1,100]]`，内层 `[type,id,count]`；`1=item`、`2=currency`。
 - 活动 `schedule` 单元格为 JSON，key 使用 snake_case；支持 `fixed`、`weekly_range`、`weekly_daily`、`cycle`。
-- 重新生成：`./tools/excelgen/gen.sh`。依赖 `protoc`、`protoc-gen-gogofaster`、Python `openpyxl`/`protobuf`（`tools/excelgen/requirements.txt`）。
-- 生成器会校验重复 ID、奖励、任务前置/环、任务奖励道具存在、活动 schedule；`gamedata` 在服务启动时再次校验。
+- 重新生成：`make data`（等价 `./tools/excelgen/gen.sh`）。依赖 `protoc`、`protoc-gen-gogofaster`、Python `openpyxl`/`protobuf`（`tools/excelgen/requirements.txt`）；DSL/生成器测试：`make data-test`。
+- 生成器会校验重复 ID、奖励、任务前置/环、任务/活动/支付奖励道具存在、活动 schedule；`gamedata` 在服务启动时再次校验。
 - 热更：`game` 收到 `SIGHUP` 后成对重新加载 `items.pb` + `tasks.pb`，全部校验通过才在事件队列内替换引擎；任一文件非法则保留旧数据。`activity` 同理热更 `activities.pb`。多实例需逐进程发送信号。
 - 在线角色任务懒同步：热更后下次 `TaskList`/升级时补齐、裁剪并落库；移除道具定义不会清理背包，未知道具仍显示 ID 但不可使用。
 - 生成器写 `.pb` 使用临时文件 + rename，避免热更读到半写文件。
-- `data/proto` 独立于 `proto/`，不参与 `msgid.go` 生成；`data/generated/gamedata.desc` 为中间产物，已 gitignore。
+- 数据表 schema 独立于 `proto/`，不参与 `msgid.go` 生成；`data/generated/gamedata.desc` 为中间产物，已 gitignore。
 
 wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，需自行用 openssl 生成）。
 
@@ -470,9 +474,9 @@ etcdctl get --prefix /mgame/services/            # 查看注册结果
 详见 [AGENTS.md](./AGENTS.md)。要点：
 
 - 改 `.proto` 后运行 `./proto/gen.sh` 重新生成，勿手改 `*.pb.go` / `msgid.go`
-- 改 Excel 数据后运行 `./tools/excelgen/gen.sh`，同时提交 `data/generated/*.pb` 与 `gamedata/pb/*.go`
+- 改 Excel 数据后运行 `./tools/excelgen/gen.sh`，同时提交 `data/excel/*.xlsx`、`data/generated/{common,activities,items,payments,tasks}.proto`、`data/generated/schema.json`、`data/generated/*.pb`、`gamedata/{schema_gen,load_gen,validate_gen}.go`、`gamedata/pb/*.go`
 - `gate.proto` 与 `inner.proto` 必须同属 proto package `gate`；msgid 只由 `inner.proto` 生成一份 `proto/msgid.go`
-- `data/proto/*.proto` 独立生成数据表，不加入 `proto/gen.sh`，避免污染 `msgid.go`
+- 数据表 schema 由 Excel 第 3 行生成，不再维护 `data/proto/*.proto`；不加入 `proto/gen.sh`，避免污染 `msgid.go`
 - 提交前：`gofmt -l .`、`go build ./...`、`go vet ./...`、`go test ./...`；改前端后另跑 `cd web && npm run typecheck && npm run build`
 
 ## License

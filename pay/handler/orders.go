@@ -132,7 +132,7 @@ func platformName(p pb.PayPlatform) string {
 	}
 }
 
-func productType(t string) pb.PayProductType {
+func productType(t model.ProductType) pb.PayProductType {
 	switch t {
 	case model.ProductTypeConsumable:
 		return pb.PayProductType_PAY_PRODUCT_TYPE_CONSUMABLE

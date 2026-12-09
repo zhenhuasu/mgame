@@ -1,5 +1,7 @@
 package model
 
+import "github.com/zhenhuasu/mgame/gamedata"
+
 // TaskStatus 任务状态（与 proto TaskStatus 对应）
 type TaskStatus int32
 
@@ -17,12 +19,12 @@ type RoleTask struct {
 }
 
 // TaskRewardType 任务奖励类型（道具系统预留）
-type TaskRewardType int32
+type TaskRewardType = gamedata.RewardType
 
 const (
 	RewardTypeNone     TaskRewardType = 0
-	RewardTypeItem     TaskRewardType = 1 // 道具
-	RewardTypeCurrency TaskRewardType = 2 // 货币
+	RewardTypeItem                    = gamedata.RewardTypeItem     // 道具
+	RewardTypeCurrency                = gamedata.RewardTypeCurrency // 货币
 )
 
 // TaskReward 任务奖励（类型 + 道具/货币 ID + 数量）

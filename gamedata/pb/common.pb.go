@@ -22,7 +22,6 @@ var _ = math.Inf
 // proto package needs to be updated.
 const _ = proto.GoGoProtoPackageIsVersion3 // please upgrade the proto package
 
-// 奖励：type=1 道具，type=2 货币。
 type Reward struct {
 	Type  int32 `protobuf:"varint,1,opt,name=type,proto3" json:"type,omitempty"`
 	Id    int64 `protobuf:"varint,2,opt,name=id,proto3" json:"id,omitempty"`

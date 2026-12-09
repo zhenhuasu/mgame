@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/zhenhuasu/mgame/game/model"
+	"github.com/zhenhuasu/mgame/gamedata"
 )
 
 func testRewards() []model.TaskReward {
@@ -16,8 +17,8 @@ func testRewards() []model.TaskReward {
 
 func testTaskDefs() []TaskDef {
 	return []TaskDef{
-		{ID: "level_1", Name: "踏上旅途", ConditionType: "level", Target: 1, Rewards: testRewards()},
-		{ID: "level_5", Name: "初出茅庐", ConditionType: "level", Target: 5, Rewards: testRewards(), PrevTaskID: "level_1"},
+		{ID: "level_1", Name: "踏上旅途", ConditionType: gamedata.TaskConditionTypeLevel, Target: 1, Rewards: testRewards()},
+		{ID: "level_5", Name: "初出茅庐", ConditionType: gamedata.TaskConditionTypeLevel, Target: 5, Rewards: testRewards(), PrevTaskID: "level_1"},
 	}
 }
 
@@ -84,19 +85,19 @@ func TestListTasksPersistsRemovedDefinitions(t *testing.T) {
 
 func TestTaskEngineRejectsBadConfig(t *testing.T) {
 	if _, err := NewTaskEngine([]TaskDef{
-		{ID: "x", ConditionType: "unknown", Target: 1, Rewards: testRewards()},
+		{ID: "x", ConditionType: gamedata.TaskConditionType("unknown"), Target: 1, Rewards: testRewards()},
 	}); err == nil {
 		t.Fatal("want unsupported condition error")
 	}
 	if _, err := NewTaskEngine([]TaskDef{
-		{ID: "a", ConditionType: "level", Target: 1, Rewards: testRewards()},
-		{ID: "b", ConditionType: "level", Target: 2, Rewards: testRewards(), PrevTaskID: "a"},
-		{ID: "a", ConditionType: "level", Target: 3, Rewards: testRewards()},
+		{ID: "a", ConditionType: gamedata.TaskConditionTypeLevel, Target: 1, Rewards: testRewards()},
+		{ID: "b", ConditionType: gamedata.TaskConditionTypeLevel, Target: 2, Rewards: testRewards(), PrevTaskID: "a"},
+		{ID: "a", ConditionType: gamedata.TaskConditionTypeLevel, Target: 3, Rewards: testRewards()},
 	}); err == nil {
 		t.Fatal("want duplicate id error")
 	}
 	if _, err := NewTaskEngine([]TaskDef{
-		{ID: "x", ConditionType: "level", Target: 1, Rewards: []model.TaskReward{{Type: model.RewardTypeItem, ID: 1, Count: 0}}},
+		{ID: "x", ConditionType: gamedata.TaskConditionTypeLevel, Target: 1, Rewards: []model.TaskReward{{Type: model.RewardTypeItem, ID: 1, Count: 0}}},
 	}); err == nil {
 		t.Fatal("want invalid reward count error")
 	}

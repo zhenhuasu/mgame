@@ -22,7 +22,6 @@ var _ = math.Inf
 // proto package needs to be updated.
 const _ = proto.GoGoProtoPackageIsVersion3 // please upgrade the proto package
 
-// 支付商品：同一逻辑商品可配置 Apple/Google 两个商店 ID。
 type PaymentProduct struct {
 	Id              string    `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name            string    `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`

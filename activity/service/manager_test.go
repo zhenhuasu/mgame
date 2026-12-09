@@ -8,6 +8,7 @@ import (
 	"github.com/davyxu/cellnet"
 
 	"github.com/zhenhuasu/mgame/activity/model"
+	"github.com/zhenhuasu/mgame/gamedata"
 )
 
 type fakeNotifier struct {
@@ -47,7 +48,7 @@ func TestManagerRunningAndTransitions(t *testing.T) {
 	now := time.Now()
 	defs := []model.Definition{{
 		ID: "a", Name: "A", StartAt: now.Add(-time.Minute), EndAt: now.Add(time.Hour),
-		ConditionType: "level", Target: 1,
+		ConditionType: gamedata.ActivityConditionTypeLevel, Target: 1,
 	}}
 	q := newTestQueue(t)
 	n := &fakeNotifier{ch: make(chan []model.Definition, 16)}
@@ -63,7 +64,7 @@ func TestManagerRunningAndTransitions(t *testing.T) {
 	end := start.Add(60 * time.Millisecond)
 	defs = []model.Definition{{
 		ID: "b", Name: "B", StartAt: start, EndAt: end,
-		ConditionType: "login", Target: 1,
+		ConditionType: gamedata.ActivityConditionTypeLogin, Target: 1,
 	}}
 	done := make(chan struct{})
 	q.Post(func() {
@@ -82,7 +83,7 @@ func TestManagerReplaceCancelsOldJobs(t *testing.T) {
 	n := &fakeNotifier{ch: make(chan []model.Definition, 32)}
 	m := New([]model.Definition{{
 		ID: "old", Name: "Old", StartAt: start, EndAt: start.Add(time.Hour),
-		ConditionType: "level", Target: 1,
+		ConditionType: gamedata.ActivityConditionTypeLevel, Target: 1,
 	}})
 	m.SetNotifier(n)
 	if err := m.Start(context.Background(), q); err != nil {
@@ -95,7 +96,7 @@ func TestManagerReplaceCancelsOldJobs(t *testing.T) {
 	q.Post(func() {
 		m.Replace([]model.Definition{{
 			ID: "new", Name: "New", StartAt: time.Now().Add(-time.Minute), EndAt: time.Now().Add(time.Hour),
-			ConditionType: "level", Target: 1,
+			ConditionType: gamedata.ActivityConditionTypeLevel, Target: 1,
 		}})
 		close(done)
 	})
@@ -123,7 +124,7 @@ func TestManagerWaitsForServerOpenAt(t *testing.T) {
 	m := New([]model.Definition{{
 		ID: "cycle", Name: "C",
 		Schedule:      model.Schedule{Type: model.ScheduleCycle, DurationDays: 1, IntervalDays: 1},
-		ConditionType: "level", Target: 1,
+		ConditionType: gamedata.ActivityConditionTypeLevel, Target: 1,
 	}})
 	m.SetNotifier(n)
 	if !m.RequiresOpenAt() {

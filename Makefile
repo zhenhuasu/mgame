@@ -6,7 +6,13 @@ COMPOSE ?= docker compose -f deploy/docker/docker-compose.yml
 DOCKER_BUILD_ARGS ?= --build-arg GOPROXY=$(GOPROXY)
 SERVICES := gate game guild rank chat mail activity pay center
 
-.PHONY: docker-build docker-buildx docker-push compose-up compose-down compose-logs k8s-dev k8s-prod k8s-render
+.PHONY: data data-test docker-build docker-buildx docker-push compose-up compose-down compose-logs k8s-dev k8s-prod k8s-render
+
+data:
+	./tools/excelgen/gen.sh
+
+data-test:
+	PYTHONPATH=tools/excelgen python3 -m unittest discover -s tools/excelgen -p 'test_*.py'
 
 docker-build:
 	@for service in $(SERVICES); do \

@@ -10,6 +10,7 @@ import (
 	"github.com/zhenhuasu/mgame/activity/service"
 	"github.com/zhenhuasu/mgame/core/auth"
 	"github.com/zhenhuasu/mgame/core/net"
+	"github.com/zhenhuasu/mgame/gamedata"
 
 	pb "github.com/zhenhuasu/mgame/proto"
 )
@@ -122,15 +123,15 @@ func toPB(d *model.Definition) *pb.ActivityDefinition {
 	return out
 }
 
-func conditionType(s string) pb.ActivityConditionType {
-	if s == "login" {
+func conditionType(t gamedata.ActivityConditionType) pb.ActivityConditionType {
+	if t == gamedata.ActivityConditionTypeLogin {
 		return pb.ActivityConditionType_ACTIVITY_CONDITION_LOGIN
 	}
 	return pb.ActivityConditionType_ACTIVITY_CONDITION_LEVEL
 }
 
-func rewardType(s string) pb.TaskRewardType {
-	if s == "currency" {
+func rewardType(t gamedata.RewardType) pb.TaskRewardType {
+	if t == gamedata.RewardTypeCurrency {
 		return pb.TaskRewardType_TASK_REWARD_TYPE_CURRENCY
 	}
 	return pb.TaskRewardType_TASK_REWARD_TYPE_ITEM

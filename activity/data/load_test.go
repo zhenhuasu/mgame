@@ -8,6 +8,7 @@ import (
 	"github.com/gogo/protobuf/proto"
 
 	"github.com/zhenhuasu/mgame/activity/model"
+	"github.com/zhenhuasu/mgame/gamedata"
 	datapb "github.com/zhenhuasu/mgame/gamedata/pb"
 )
 
@@ -27,7 +28,7 @@ func TestLoadGeneratedActivities(t *testing.T) {
 	if fixed.Schedule.Type != model.ScheduleFixed || fixed.StartAt.IsZero() || fixed.EndAt.IsZero() {
 		t.Fatalf("fixed activity not parsed: %+v", fixed)
 	}
-	if len(fixed.Rewards) != 2 || fixed.Rewards[0].Type != "item" {
+	if len(fixed.Rewards) != 2 || fixed.Rewards[0].Type != gamedata.RewardTypeItem {
 		t.Fatalf("fixed rewards not parsed: %+v", fixed.Rewards)
 	}
 	daily := byID["daily_login"]
@@ -37,7 +38,7 @@ func TestLoadGeneratedActivities(t *testing.T) {
 	if daily.Schedule.StartSecond != 20*3600 || daily.Schedule.EndSecond != 22*3600 {
 		t.Fatalf("daily clock = %d..%d", daily.Schedule.StartSecond, daily.Schedule.EndSecond)
 	}
-	if len(daily.Rewards) != 1 || daily.Rewards[0].Type != "currency" {
+	if len(daily.Rewards) != 1 || daily.Rewards[0].Type != gamedata.RewardTypeCurrency {
 		t.Fatalf("daily rewards not parsed: %+v", daily.Rewards)
 	}
 }

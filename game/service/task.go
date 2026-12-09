@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/zhenhuasu/mgame/game/model"
+	"github.com/zhenhuasu/mgame/gamedata"
 )
 
 // TaskEventKind 任务进度事件类型（后续可扩展击杀/收集等）
@@ -51,7 +52,7 @@ type TaskDef struct {
 	ID            string
 	Name          string
 	Desc          string
-	ConditionType string // 条件类型：level（后续 kill/item）
+	ConditionType gamedata.TaskConditionType // 条件类型：level（后续 kill/item）
 	Target        int64
 	Rewards       []model.TaskReward
 	PrevTaskID    string // 前置任务：其完成后本任务才解锁（空=初始可接）
@@ -61,18 +62,6 @@ type TaskDef struct {
 type TaskRewardGranter interface {
 	GrantTaskReward(ctx context.Context, uid int64, role *model.Role,
 		def TaskDef, rewards []model.TaskReward) error
-}
-
-// ParseRewardType 配置字符串 → 奖励类型
-func ParseRewardType(s string) (model.TaskRewardType, bool) {
-	switch s {
-	case "item":
-		return model.RewardTypeItem, true
-	case "currency":
-		return model.RewardTypeCurrency, true
-	default:
-		return model.RewardTypeNone, false
-	}
 }
 
 // TaskChange 任务变化类型（与 proto TaskChange 对应）
@@ -103,7 +92,7 @@ type TaskView struct {
 type TaskEngine struct {
 	defs     []TaskDef
 	byID     map[string]TaskDef
-	triggers map[string]TaskTrigger
+	triggers map[gamedata.TaskConditionType]TaskTrigger
 }
 
 // NewTaskEngine 校验定义并注册条件类型；数据非法时返回 error（启动 fail-fast）
@@ -111,8 +100,8 @@ func NewTaskEngine(defs []TaskDef) (*TaskEngine, error) {
 	e := &TaskEngine{
 		defs: defs,
 		byID: make(map[string]TaskDef, len(defs)),
-		triggers: map[string]TaskTrigger{
-			"level": levelTrigger{},
+		triggers: map[gamedata.TaskConditionType]TaskTrigger{
+			gamedata.TaskConditionTypeLevel: levelTrigger{},
 		},
 	}
 	for _, def := range defs {

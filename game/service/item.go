@@ -10,6 +10,7 @@ import (
 
 	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/repo"
+	"github.com/zhenhuasu/mgame/gamedata"
 )
 
 // 道具/货币业务错误
@@ -25,10 +26,10 @@ type ItemDef struct {
 	ID          int64
 	Name        string
 	Desc        string
-	Type        string // 分类：consumable/material/...
+	Type        gamedata.ItemType // 分类：consumable/material/...
 	Usable      bool
-	EffectType  string // 使用效果类型（V1: exp）
-	EffectValue int64  // 单次使用效果值（exp 为经验量）
+	EffectType  gamedata.ItemEffectType // 使用效果类型（V1: exp）
+	EffectValue int64                   // 单次使用效果值（exp 为经验量）
 }
 
 // ItemEffectResult 使用效果结果
@@ -39,7 +40,7 @@ type ItemEffectResult struct {
 
 // ItemEffect 道具使用效果（可扩展：exp/add_goods/buff 等）
 type ItemEffect interface {
-	Type() string
+	Type() gamedata.ItemEffectType
 	Apply(ctx context.Context, uid int64, value, count int64) (ItemEffectResult, error)
 }
 
@@ -55,7 +56,7 @@ func NewExpItemEffect(gain ExpGainer) ItemEffect {
 	return &expItemEffect{gain: gain}
 }
 
-func (e *expItemEffect) Type() string { return "exp" }
+func (e *expItemEffect) Type() gamedata.ItemEffectType { return gamedata.ItemEffectTypeExp }
 
 func (e *expItemEffect) Apply(ctx context.Context, uid int64, value, count int64) (ItemEffectResult, error) {
 	if value <= 0 || count <= 0 {
@@ -76,7 +77,7 @@ func (e *expItemEffect) Apply(ctx context.Context, uid int64, value, count int64
 type ItemEngine struct {
 	defs    map[int64]ItemDef
 	order   []int64
-	effects map[string]ItemEffect
+	effects map[gamedata.ItemEffectType]ItemEffect
 }
 
 // NewItemEngine 校验道具表并注册使用效果；数据非法时返回 error
@@ -84,7 +85,7 @@ func NewItemEngine(defs []ItemDef, effects ...ItemEffect) (*ItemEngine, error) {
 	e := &ItemEngine{
 		defs:    make(map[int64]ItemDef, len(defs)),
 		order:   make([]int64, 0, len(defs)),
-		effects: make(map[string]ItemEffect, len(effects)),
+		effects: make(map[gamedata.ItemEffectType]ItemEffect, len(effects)),
 	}
 	for _, eff := range effects {
 		if eff == nil || eff.Type() == "" {
@@ -141,7 +142,7 @@ func (e *ItemEngine) Defs() []ItemDef {
 }
 
 // Effect 按类型取使用效果
-func (e *ItemEngine) Effect(t string) (ItemEffect, bool) {
+func (e *ItemEngine) Effect(t gamedata.ItemEffectType) (ItemEffect, bool) {
 	eff, ok := e.effects[t]
 	return eff, ok
 }
@@ -315,7 +316,7 @@ func (m *UserManager) grantGoodsToRole(ctx context.Context, role *model.Role, re
 	prevItems, prevCurrencies := cloneInventory(role)
 	for _, r := range rewards {
 		switch r.Type {
-		case model.GoodsItem:
+		case model.RewardTypeItem:
 			if m.itemEngine == nil || !m.itemEngine.Has(r.ID) {
 				role.Items, role.Currencies = prevItems, prevCurrencies
 				return fmt.Errorf("reward item %d not found", r.ID)
@@ -324,16 +325,16 @@ func (m *UserManager) grantGoodsToRole(ctx context.Context, role *model.Role, re
 				role.Items, role.Currencies = prevItems, prevCurrencies
 				return fmt.Errorf("reward item %d count must be > 0", r.ID)
 			}
-			if err := applyGoods(role, r.Type, r.ID, r.Count); err != nil {
+			if err := applyGoods(role, model.GoodsItem, r.ID, r.Count); err != nil {
 				role.Items, role.Currencies = prevItems, prevCurrencies
 				return err
 			}
-		case model.GoodsCurrency:
+		case model.RewardTypeCurrency:
 			if r.Count <= 0 {
 				role.Items, role.Currencies = prevItems, prevCurrencies
 				return fmt.Errorf("reward currency %d count must be > 0", r.ID)
 			}
-			if err := applyGoods(role, r.Type, r.ID, r.Count); err != nil {
+			if err := applyGoods(role, model.GoodsCurrency, r.ID, r.Count); err != nil {
 				role.Items, role.Currencies = prevItems, prevCurrencies
 				return err
 			}

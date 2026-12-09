@@ -4,7 +4,6 @@ package mgame.data;
 
 option go_package = "github.com/zhenhuasu/mgame/gamedata/pb;pb";
 
-// 奖励：type=1 道具，type=2 货币。
 message Reward {
   int32 type = 1;
   int64 id = 2;

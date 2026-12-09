@@ -35,6 +35,10 @@ func buildDefinition(activity *datapb.Activity) (model.Definition, error) {
 	if err != nil {
 		return model.Definition{}, err
 	}
+	condition, ok := gamedata.ActivityConditionTypeFrom(activity.ConditionType)
+	if !ok {
+		return model.Definition{}, fmt.Errorf("unsupported condition_type %q", activity.ConditionType)
+	}
 	rewards := make([]model.Reward, 0, len(activity.Rewards))
 	for _, reward := range activity.Rewards {
 		rewardType, err := parseRewardType(reward.Type)
@@ -54,7 +58,7 @@ func buildDefinition(activity *datapb.Activity) (model.Definition, error) {
 		StartAt:       start,
 		EndAt:         end,
 		Schedule:      sched,
-		ConditionType: activity.ConditionType,
+		ConditionType: condition,
 		Target:        activity.Target,
 		Rewards:       rewards,
 	}, nil
@@ -68,8 +72,12 @@ func buildSchedule(activity *datapb.Activity) (model.Schedule, time.Time, time.T
 	if sc.AfterOpenDays < 0 {
 		return model.Schedule{}, time.Time{}, time.Time{}, fmt.Errorf("schedule.after_open_days must be >= 0")
 	}
+	algo, ok := gamedata.ScheduleTypeFrom(sc.Type)
+	if !ok {
+		return model.Schedule{}, time.Time{}, time.Time{}, fmt.Errorf("unsupported schedule.type %q", sc.Type)
+	}
 	sched := model.Schedule{
-		Type:          model.ScheduleType(sc.Type),
+		Type:          algo,
 		AfterOpenDays: int(sc.AfterOpenDays),
 		StartWeekday:  int(sc.StartWeekday),
 		EndWeekday:    int(sc.EndWeekday),
@@ -81,8 +89,8 @@ func buildSchedule(activity *datapb.Activity) (model.Schedule, time.Time, time.T
 		sched.Weekdays = append(sched.Weekdays, int(day))
 	}
 	var start, end time.Time
-	switch sc.Type {
-	case "fixed":
+	switch algo {
+	case gamedata.ScheduleTypeFixed:
 		var err error
 		start, err = time.Parse(time.RFC3339, sc.StartAt)
 		if err != nil {
@@ -97,11 +105,11 @@ func buildSchedule(activity *datapb.Activity) (model.Schedule, time.Time, time.T
 		}
 		sched.StartAt = start
 		sched.EndAt = end
-	case "weekly_range":
+	case gamedata.ScheduleTypeWeeklyRange:
 		if sc.StartWeekday < 1 || sc.StartWeekday > 7 || sc.EndWeekday < 1 || sc.EndWeekday > 7 {
 			return model.Schedule{}, time.Time{}, time.Time{}, fmt.Errorf("schedule weekdays must be 1..7")
 		}
-	case "weekly_daily":
+	case gamedata.ScheduleTypeWeeklyDaily:
 		if len(sc.Weekdays) == 0 {
 			return model.Schedule{}, time.Time{}, time.Time{}, fmt.Errorf("schedule.weekdays required")
 		}
@@ -127,7 +135,7 @@ func buildSchedule(activity *datapb.Activity) (model.Schedule, time.Time, time.T
 		if sched.StartSecond >= sched.EndSecond {
 			return model.Schedule{}, time.Time{}, time.Time{}, fmt.Errorf("schedule.start_time must be before end_time")
 		}
-	case "cycle":
+	case gamedata.ScheduleTypeCycle:
 		if sc.DurationDays <= 0 {
 			return model.Schedule{}, time.Time{}, time.Time{}, fmt.Errorf("schedule.duration_days must be > 0")
 		}
@@ -140,15 +148,12 @@ func buildSchedule(activity *datapb.Activity) (model.Schedule, time.Time, time.T
 	return sched, start, end, nil
 }
 
-func parseRewardType(t int32) (string, error) {
-	switch t {
-	case 1:
-		return "item", nil
-	case 2:
-		return "currency", nil
-	default:
-		return "", fmt.Errorf("unsupported reward type %d", t)
+func parseRewardType(t int32) (gamedata.RewardType, error) {
+	rewardType, ok := gamedata.RewardTypeFrom(t)
+	if !ok {
+		return 0, fmt.Errorf("unsupported reward type %d", t)
 	}
+	return rewardType, nil
 }
 
 func clockSeconds(s string) (int, error) {

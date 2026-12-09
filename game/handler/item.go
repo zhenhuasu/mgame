@@ -34,7 +34,7 @@ func (h *Handler) onItemList(ev cellnet.Event, rc svcproc.TransmitContext) {
 			ItemId: v.Def.ID,
 			Name:   v.Def.Name,
 			Desc:   v.Def.Desc,
-			Type:   v.Def.Type,
+			Type:   string(v.Def.Type),
 			Count:  v.Count,
 			Usable: v.Def.Usable,
 		})

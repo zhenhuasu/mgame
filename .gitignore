@@ -18,8 +18,8 @@
 # 本地日志
 /logs/
 
-# Excel 源表（本地维护，不提交）
-/data/excel/*.xlsx
+# Excel 源表入库；仅忽略 Excel 临时锁文件
+/data/excel/~$*.xlsx
 /data/excel/.~*.xlsx
 
 # Excel 生成中间产物

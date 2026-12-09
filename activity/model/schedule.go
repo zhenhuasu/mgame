@@ -1,14 +1,18 @@
 package model
 
-import "time"
+import (
+	"time"
 
-type ScheduleType string
+	"github.com/zhenhuasu/mgame/gamedata"
+)
+
+type ScheduleType = gamedata.ScheduleType
 
 const (
-	ScheduleFixed       ScheduleType = "fixed"
-	ScheduleWeeklyRange ScheduleType = "weekly_range"
-	ScheduleWeeklyDaily ScheduleType = "weekly_daily"
-	ScheduleCycle       ScheduleType = "cycle"
+	ScheduleFixed       = gamedata.ScheduleTypeFixed
+	ScheduleWeeklyRange = gamedata.ScheduleTypeWeeklyRange
+	ScheduleWeeklyDaily = gamedata.ScheduleTypeWeeklyDaily
+	ScheduleCycle       = gamedata.ScheduleTypeCycle
 )
 
 type Schedule struct {

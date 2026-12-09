@@ -6,9 +6,10 @@ import (
 	"time"
 
 	"github.com/zhenhuasu/mgame/game/model"
+	"github.com/zhenhuasu/mgame/gamedata"
 )
 
-func activeDef(id string, condition string, target int64, rewards []model.TaskReward) ActivityDef {
+func activeDef(id string, condition gamedata.ActivityConditionType, target int64, rewards []model.TaskReward) ActivityDef {
 	now := time.Now()
 	return ActivityDef{
 		ID: id, Name: id, StartAt: now.Add(-time.Hour), EndAt: now.Add(time.Hour),
@@ -30,7 +31,7 @@ func newActivityManager(t *testing.T, role *model.Role, defs []ActivityDef) (*Us
 }
 
 func TestActivityDefinitionsKeepSyncedState(t *testing.T) {
-	def := activeDef("sync", "level", 1, []model.TaskReward{{Type: model.RewardTypeCurrency, ID: 1, Count: 1}})
+	def := activeDef("sync", gamedata.ActivityConditionTypeLevel, 1, []model.TaskReward{{Type: model.RewardTypeCurrency, ID: 1, Count: 1}})
 	def.State = ActivityStateNotStarted
 	e := NewActivityEngine()
 	if err := e.Replace([]ActivityDef{def}); err != nil {
@@ -47,7 +48,7 @@ func TestActivityDefinitionsKeepSyncedState(t *testing.T) {
 func TestActivityLevelProgressAndClaim(t *testing.T) {
 	role := &model.Role{ID: 7, Account: "a", Name: "r", Level: 10}
 	m, _ := newActivityManager(t, role, []ActivityDef{
-		activeDef("lv10", "level", 10, []model.TaskReward{{Type: model.RewardTypeCurrency, ID: 1, Count: 100}}),
+		activeDef("lv10", gamedata.ActivityConditionTypeLevel, 10, []model.TaskReward{{Type: model.RewardTypeCurrency, ID: 1, Count: 100}}),
 	})
 
 	views, err := m.ListActivities(context.Background(), 1)
@@ -76,7 +77,7 @@ func TestActivityLevelProgressAndClaim(t *testing.T) {
 func TestActivityLoginDays(t *testing.T) {
 	role := &model.Role{ID: 7, Account: "a", Name: "r", Level: 1}
 	m, _ := newActivityManager(t, role, []ActivityDef{
-		activeDef("login2", "login", 2, []model.TaskReward{{Type: model.RewardTypeCurrency, ID: 1, Count: 1}}),
+		activeDef("login2", gamedata.ActivityConditionTypeLogin, 2, []model.TaskReward{{Type: model.RewardTypeCurrency, ID: 1, Count: 1}}),
 	})
 
 	if err := m.syncActivities(context.Background(), 1, role, true); err != nil {
@@ -104,7 +105,7 @@ func TestActivityEndedCannotClaim(t *testing.T) {
 	role := &model.Role{ID: 7, Account: "a", Name: "r", Level: 10}
 	m, _ := newActivityManager(t, role, []ActivityDef{{
 		ID: "ended", Name: "E", StartAt: time.Now().Add(-2 * time.Hour), EndAt: time.Now().Add(-time.Hour),
-		ConditionType: "level", Target: 1,
+		ConditionType: gamedata.ActivityConditionTypeLevel, Target: 1,
 		Rewards: []model.TaskReward{{Type: model.RewardTypeCurrency, ID: 1, Count: 1}},
 	}})
 	views, err := m.ListActivities(context.Background(), 1)
@@ -122,7 +123,7 @@ func TestActivityEndedCannotClaim(t *testing.T) {
 func TestActivityClaimRewardFailureRollsBack(t *testing.T) {
 	role := &model.Role{ID: 7, Account: "a", Name: "r", Level: 1}
 	m, _ := newActivityManager(t, role, []ActivityDef{
-		activeDef("bad", "level", 1, []model.TaskReward{{Type: model.RewardTypeItem, ID: 9999, Count: 1}}),
+		activeDef("bad", gamedata.ActivityConditionTypeLevel, 1, []model.TaskReward{{Type: model.RewardTypeItem, ID: 9999, Count: 1}}),
 	})
 	items, err := NewItemEngine([]ItemDef{{ID: 1001, Name: "ok"}})
 	if err != nil {
@@ -140,7 +141,7 @@ func TestActivityClaimRewardFailureRollsBack(t *testing.T) {
 
 func TestActivityRoundReset(t *testing.T) {
 	role := &model.Role{ID: 7, Account: "a", Name: "r", Level: 1}
-	def := activeDef("login2", "login", 2, []model.TaskReward{{Type: model.RewardTypeCurrency, ID: 1, Count: 1}})
+	def := activeDef("login2", gamedata.ActivityConditionTypeLogin, 2, []model.TaskReward{{Type: model.RewardTypeCurrency, ID: 1, Count: 1}})
 	def.StartAt = time.Now().Add(-2 * time.Hour)
 	m, _ := newActivityManager(t, role, []ActivityDef{def})
 	if err := m.syncActivities(context.Background(), 1, role, true); err != nil {

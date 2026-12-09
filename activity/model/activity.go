@@ -1,6 +1,10 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"github.com/zhenhuasu/mgame/gamedata"
+)
 
 type State int32
 
@@ -11,7 +15,7 @@ const (
 )
 
 type Reward struct {
-	Type  string
+	Type  gamedata.RewardType
 	ID    int64
 	Count int64
 }
@@ -24,7 +28,7 @@ type Definition struct {
 	StartAt       time.Time
 	EndAt         time.Time
 	Schedule      Schedule
-	ConditionType string
+	ConditionType gamedata.ActivityConditionType
 	Target        int64
 	Rewards       []Reward
 }

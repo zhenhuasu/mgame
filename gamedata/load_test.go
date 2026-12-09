@@ -35,9 +35,19 @@ func TestLoadGeneratedTables(t *testing.T) {
 	if err := ValidateActivities(activities); err != nil {
 		t.Fatalf("validate activities: %v", err)
 	}
-	if len(items.Items) != 3 || len(tasks.Tasks) != 3 || len(activities.Activities) != 4 {
-		t.Fatalf("unexpected counts: items=%d tasks=%d activities=%d",
-			len(items.Items), len(tasks.Tasks), len(activities.Activities))
+	payments, err := LoadPayments(filepath.Join("..", "data", "generated", "payments.pb"))
+	if err != nil {
+		t.Fatalf("load payments: %v", err)
+	}
+	if err := ValidatePayments(payments); err != nil {
+		t.Fatalf("validate payments: %v", err)
+	}
+	if err := ValidatePaymentItems(items, payments); err != nil {
+		t.Fatalf("validate payment items: %v", err)
+	}
+	if len(items.Items) != 3 || len(tasks.Tasks) != 3 || len(activities.Activities) != 4 || len(payments.Products) != 2 {
+		t.Fatalf("unexpected counts: items=%d tasks=%d activities=%d payments=%d",
+			len(items.Items), len(tasks.Tasks), len(activities.Activities), len(payments.Products))
 	}
 }
 
@@ -61,7 +71,7 @@ func TestValidateTaskItemsRejectsUnknownItem(t *testing.T) {
 		Name:          "T",
 		ConditionType: "level",
 		Target:        1,
-		Rewards:       []*pb.Reward{{Type: rewardItem, Id: 2, Count: 1}},
+		Rewards:       []*pb.Reward{{Type: 1, Id: 2, Count: 1}},
 	}}}
 	if err := ValidateTasks(tasks); err != nil {
 		t.Fatalf("validate tasks: %v", err)
@@ -73,8 +83,8 @@ func TestValidateTaskItemsRejectsUnknownItem(t *testing.T) {
 
 func TestValidateTasksRejectsCycle(t *testing.T) {
 	table := &pb.TaskTable{Tasks: []*pb.Task{
-		{Id: "a", Name: "A", ConditionType: "level", Target: 1, PrevTaskId: "b", Rewards: []*pb.Reward{{Type: rewardItem, Id: 1, Count: 1}}},
-		{Id: "b", Name: "B", ConditionType: "level", Target: 1, PrevTaskId: "a", Rewards: []*pb.Reward{{Type: rewardItem, Id: 1, Count: 1}}},
+		{Id: "a", Name: "A", ConditionType: "level", Target: 1, PrevTaskId: "b", Rewards: []*pb.Reward{{Type: 1, Id: 1, Count: 1}}},
+		{Id: "b", Name: "B", ConditionType: "level", Target: 1, PrevTaskId: "a", Rewards: []*pb.Reward{{Type: 1, Id: 1, Count: 1}}},
 	}}
 	if err := ValidateTasks(table); err == nil {
 		t.Fatal("expected cycle error")

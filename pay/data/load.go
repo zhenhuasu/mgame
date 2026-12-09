@@ -28,13 +28,13 @@ func Load(path string) ([]model.Product, error) {
 func convert(p *datapb.PaymentProduct) model.Product {
 	rewards := make([]model.Reward, 0, len(p.Rewards))
 	for _, r := range p.Rewards {
-		rewards = append(rewards, model.Reward{Type: r.Type, ID: r.Id, Count: r.Count})
+		rewards = append(rewards, model.Reward{Type: gamedata.RewardType(r.Type), ID: r.Id, Count: r.Count})
 	}
 	return model.Product{
 		ID:              p.Id,
 		Name:            p.Name,
 		Desc:            p.Desc,
-		Type:            p.Type,
+		Type:            gamedata.PaymentProductType(p.Type),
 		AppleProductID:  p.AppleProductId,
 		GoogleProductID: p.GoogleProductId,
 		Price:           p.Price,
@@ -55,9 +55,7 @@ func Validate(products []model.Product) error {
 			return fmt.Errorf("duplicate payment product %q", p.ID)
 		}
 		seen[p.ID] = true
-		switch p.Type {
-		case model.ProductTypeConsumable, model.ProductTypeNonConsumable, model.ProductTypeSubscription:
-		default:
+		if !p.Type.Valid() {
 			return fmt.Errorf("payment product %q invalid type %q", p.ID, p.Type)
 		}
 		if p.AppleProductID == "" && p.GoogleProductID == "" {
@@ -70,7 +68,7 @@ func Validate(products []model.Product) error {
 			return fmt.Errorf("payment product %q rewards required", p.ID)
 		}
 		for _, r := range p.Rewards {
-			if r.Type != 1 && r.Type != 2 {
+			if !r.Type.Valid() {
 				return fmt.Errorf("payment product %q invalid reward type %d", p.ID, r.Type)
 			}
 			if r.ID <= 0 || r.Count <= 0 {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/repo"
+	"github.com/zhenhuasu/mgame/gamedata"
 )
 
 var (
@@ -31,7 +32,7 @@ type ActivityDef struct {
 	State         int32
 	StartAt       time.Time
 	EndAt         time.Time
-	ConditionType string
+	ConditionType gamedata.ActivityConditionType
 	Target        int64
 	Rewards       []model.TaskReward
 }
@@ -64,7 +65,7 @@ func (e *ActivityEngine) Replace(defs []ActivityDef) error {
 			return fmt.Errorf("activity %q startAt must be before endAt", def.ID)
 		}
 		switch def.ConditionType {
-		case "level", "login":
+		case gamedata.ActivityConditionTypeLevel, gamedata.ActivityConditionTypeLogin:
 		default:
 			return fmt.Errorf("activity %q unsupported condition type %q", def.ID, def.ConditionType)
 		}
@@ -75,7 +76,7 @@ func (e *ActivityEngine) Replace(defs []ActivityDef) error {
 			return fmt.Errorf("activity %q rewards required", def.ID)
 		}
 		for _, r := range def.Rewards {
-			if r.Type != model.RewardTypeItem && r.Type != model.RewardTypeCurrency {
+			if !r.Type.Valid() {
 				return fmt.Errorf("activity %q reward type required", def.ID)
 			}
 			if r.ID < 0 {
@@ -138,12 +139,12 @@ func (e *ActivityEngine) Sync(role *model.Role, now time.Time, countLogin bool) 
 		}
 		progress := a.Progress
 		switch def.ConditionType {
-		case "level":
+		case gamedata.ActivityConditionTypeLevel:
 			if int64(role.Level) > progress {
 				progress = int64(role.Level)
 				changed = true
 			}
-		case "login":
+		case gamedata.ActivityConditionTypeLogin:
 			if countLogin && a.LastLoginDate != today {
 				progress++
 				a.LastLoginDate = today

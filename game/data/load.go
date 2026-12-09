@@ -48,9 +48,9 @@ func convertItems(table *datapb.ItemTable) []service.ItemDef {
 			ID:          it.Id,
 			Name:        it.Name,
 			Desc:        it.Desc,
-			Type:        it.Type,
+			Type:        gamedata.ItemType(it.Type),
 			Usable:      it.Usable,
-			EffectType:  it.EffectType,
+			EffectType:  gamedata.ItemEffectType(it.EffectType),
 			EffectValue: it.EffectValue,
 		})
 	}
@@ -72,7 +72,7 @@ func convertTasks(table *datapb.TaskTable) []service.TaskDef {
 			ID:            t.Id,
 			Name:          t.Name,
 			Desc:          t.Desc,
-			ConditionType: t.ConditionType,
+			ConditionType: gamedata.TaskConditionType(t.ConditionType),
 			Target:        t.Target,
 			Rewards:       rewards,
 			PrevTaskID:    t.PrevTaskId,

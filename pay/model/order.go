@@ -44,7 +44,7 @@ type Order struct {
 	ProductID             string      `bson:"product_id"`
 	Platform              string      `bson:"platform"`
 	StoreProductID        string      `bson:"store_product_id"`
-	ProductType           string      `bson:"product_type"`
+	ProductType           ProductType `bson:"product_type"`
 	Price                 int64       `bson:"price"`
 	Currency              string      `bson:"currency"`
 	Rewards               []Reward    `bson:"rewards"`

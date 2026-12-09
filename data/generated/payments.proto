@@ -6,15 +6,14 @@ option go_package = "github.com/zhenhuasu/mgame/gamedata/pb;pb";
 
 import "common.proto";
 
-// 支付商品：同一逻辑商品可配置 Apple/Google 两个商店 ID。
 message PaymentProduct {
   string id = 1;
   string name = 2;
   string desc = 3;
-  string type = 4; // consumable | non_consumable | subscription
+  string type = 4;
   string apple_product_id = 5;
   string google_product_id = 6;
-  int64 price = 7; // 最小货币单位，展示用
+  int64 price = 7;
   string currency = 8;
   repeated Reward rewards = 9;
   bool enabled = 10;
