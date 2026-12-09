@@ -31,7 +31,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: gate
-          image: registry.example.com/mgame/gate:dev
+          image: ghcr.io/zhenhuasu/mgame/gate:dev
           imagePullPolicy: IfNotPresent
           args: ["-config", "/app/config/gate.yaml"]
           ports:
@@ -122,7 +122,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: game
-          image: registry.example.com/mgame/game:dev
+          image: ghcr.io/zhenhuasu/mgame/game:dev
           imagePullPolicy: IfNotPresent
           args: ["-config", "/app/config/game.yaml"]
           ports:
@@ -213,7 +213,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: guild
-          image: registry.example.com/mgame/guild:dev
+          image: ghcr.io/zhenhuasu/mgame/guild:dev
           imagePullPolicy: IfNotPresent
           args: ["-config", "/app/config/guild.yaml"]
           ports:
@@ -304,7 +304,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: rank
-          image: registry.example.com/mgame/rank:dev
+          image: ghcr.io/zhenhuasu/mgame/rank:dev
           imagePullPolicy: IfNotPresent
           args: ["-config", "/app/config/rank.yaml"]
           ports:
@@ -395,7 +395,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: chat
-          image: registry.example.com/mgame/chat:dev
+          image: ghcr.io/zhenhuasu/mgame/chat:dev
           imagePullPolicy: IfNotPresent
           args: ["-config", "/app/config/chat.yaml"]
           ports:
@@ -486,7 +486,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mail
-          image: registry.example.com/mgame/mail:dev
+          image: ghcr.io/zhenhuasu/mgame/mail:dev
           imagePullPolicy: IfNotPresent
           args: ["-config", "/app/config/mail.yaml"]
           ports:
@@ -577,7 +577,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: activity
-          image: registry.example.com/mgame/activity:dev
+          image: ghcr.io/zhenhuasu/mgame/activity:dev
           imagePullPolicy: IfNotPresent
           args: ["-config", "/app/config/activity.yaml"]
           ports:
@@ -668,7 +668,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: pay
-          image: registry.example.com/mgame/pay:dev
+          image: ghcr.io/zhenhuasu/mgame/pay:dev
           imagePullPolicy: IfNotPresent
           args: ["-config", "/app/config/pay.yaml"]
           ports:
@@ -761,7 +761,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: center
-          image: registry.example.com/mgame/center:dev
+          image: ghcr.io/zhenhuasu/mgame/center:dev
           imagePullPolicy: IfNotPresent
           args: ["-config", "/app/config/center.yaml"]
           ports:

@@ -1,0 +1,277 @@
+# CI 工作流
+#
+# 用途：
+#   - 在 pull_request 上做完整检查，保证合并前数据表、Go、Web-GM、K8s 清单和镜像都能通过。
+#   - 通过 workflow_call 被 release.yml 复用：正式发布前先跑同一套检查，避免“发版即翻车”。
+#
+# 设计取舍：
+#   - 各 job 相互独立并行，任何一个失败都会让整个 CI 失败。
+#   - `data` / `proto` 两个 job 会在 CI 里重新生成并做“漂移检查”：
+#     如果提交的生成物与源数据/协议不一致，直接失败，避免生成物长期失真。
+#   - `docker` job 只在 PR 上构建（不推送），用于发现 Dockerfile / 数据文件 / 前端嵌入问题；
+#     release 自己会做多架构推送，所以 workflow_call 时跳过 `docker`，避免重复构建。
+#   - 所有工具版本尽量固定（Go 用 go.mod、protoc 固定 36.2、Node 固定 24），保证可复现。
+
+name: CI
+
+on:
+  # 每个 PR 都跑完整检查。
+  pull_request:
+  # 供 release.yml 调用：发布前先过同一套检查。
+  workflow_call:
+
+# 最小权限：CI 只读仓库内容；推送镜像的权限由 release.yml 单独授予。
+permissions:
+  contents: read
+
+# 同一 PR / 分支只保留最新一次 CI，旧的自动取消，节省 runner。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 数据表：Excel -> proto/schema/loader/validator -> pb
+  # ---------------------------------------------------------------------------
+  data:
+    name: 数据表生成与漂移检查
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      # gen.sh 会调用 `go env GOPATH` 定位 protoc 插件，因此需要 Go 环境。
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/excelgen/requirements.txt
+
+      # 固定 protoc 版本，避免不同版本生成出不同 descriptor 导致漂移误报。
+      - name: 安装 protoc
+        uses: arduino/setup-protoc@v3
+        with:
+          version: "36.2"
+          repo-token: ${{ github.token }}
+
+      - name: 安装 Python 依赖
+        run: python3 -m pip install -r tools/excelgen/requirements.txt
+
+      # gogofaster 负责把 data/generated/*.proto 生成到 gamedata/pb。
+      - name: 安装 protoc-gen-gogofaster
+        run: go install github.com/gogo/protobuf/protoc-gen-gogofaster@v1.3.2
+
+      # 先跑生成器单测，快速发现 DSL/解析逻辑回归。
+      - name: 生成器单元测试
+        run: make data-test
+
+      # 从 Excel 重新生成全部产物。
+      - name: 重新生成数据表
+        run: make data
+
+      # 漂移检查：若生成结果与仓库提交不一致，说明有人改了 Excel 却没提交生成物，
+      # 或生成器行为发生了变化。失败时打印 diff，便于直接定位。
+      - name: 检查生成物是否漂移
+        run: |
+          set -euo pipefail
+          changed="$(git status --porcelain -- data/generated gamedata)"
+          if [ -n "$changed" ]; then
+            echo "::error::数据表生成物与仓库不一致，请本地执行 make data 并提交生成结果。"
+            echo "$changed"
+            git --no-pager diff --stat -- data/generated gamedata || true
+            exit 1
+          fi
+
+  # ---------------------------------------------------------------------------
+  # 全局协议：proto/*.proto -> *.pb.go + msgid.go
+  # ---------------------------------------------------------------------------
+  proto:
+    name: 协议生成与漂移检查
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 安装 protoc
+        uses: arduino/setup-protoc@v3
+        with:
+          version: "36.2"
+          repo-token: ${{ github.token }}
+
+      # proto/gen.sh 需要 gogofaster（生成消息）和 cellnet 的 msgid 插件。
+      - name: 安装 protoc 插件
+        run: |
+          go install github.com/gogo/protobuf/protoc-gen-gogofaster@v1.3.2
+          go install github.com/davyxu/cellnet/protoc-gen-msg@v4.1.0
+
+      - name: 重新生成协议代码
+        run: ./proto/gen.sh
+
+      # 与 data job 相同的漂移检查：proto 改动必须连同生成物一起提交。
+      - name: 检查协议生成物是否漂移
+        run: |
+          set -euo pipefail
+          changed="$(git status --porcelain -- proto)"
+          if [ -n "$changed" ]; then
+            echo "::error::协议生成物与 .proto 不一致，请本地执行 ./proto/gen.sh 并提交生成结果。"
+            echo "$changed"
+            git --no-pager diff --stat -- proto || true
+            exit 1
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Go：依赖一致性、格式、构建、静态检查、单测
+  # ---------------------------------------------------------------------------
+  go:
+    name: Go 检查与测试
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          # 缓存 go module 与 build cache，缩短后续步骤时间。
+          cache: true
+
+      - name: 下载依赖
+        run: go mod download
+
+      # 防止 go.mod / go.sum 与源码依赖不一致（例如新增依赖忘记 tidy）。
+      - name: 校验 go.mod / go.sum 一致
+        run: |
+          set -euo pipefail
+          go mod tidy
+          if ! git diff --exit-code -- go.mod go.sum; then
+            echo "::error::go.mod / go.sum 未同步，请本地执行 go mod tidy 并提交。"
+            exit 1
+          fi
+
+      # 统一使用 gofmt；任何未格式化文件都视为失败。
+      - name: 检查 gofmt
+        run: |
+          set -euo pipefail
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            echo "::error::以下文件未 gofmt："
+            echo "$files"
+            exit 1
+          fi
+
+      - name: 构建
+        run: go build ./...
+
+      - name: 静态检查
+        run: go vet ./...
+
+      # -race 能捕获并发问题；项目测试不依赖外部 Mongo/Redis（使用内存实现/纯逻辑），
+      # 因此 CI 不需要额外起服务容器。
+      - name: 单元测试
+        run: go test -race ./...
+
+  # ---------------------------------------------------------------------------
+  # Web-GM：类型检查 + 生产构建
+  # ---------------------------------------------------------------------------
+  web:
+    name: Web-GM 类型检查与构建
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: 安装依赖
+        working-directory: web
+        run: npm ci
+
+      - name: 类型检查
+        working-directory: web
+        run: npm run typecheck
+
+      # 构建产物写入 center/webui/dist，后续 center 镜像会 go:embed 进二进制。
+      - name: 生产构建
+        working-directory: web
+        run: npm run build
+
+      # 确认入口文件存在，避免构建脚本空跑却被误判成功。
+      - name: 校验构建产物
+        run: test -f center/webui/dist/index.html
+
+  # ---------------------------------------------------------------------------
+  # K8s 清单：Kustomize 渲染检查
+  # ---------------------------------------------------------------------------
+  manifests:
+    name: Kustomize 渲染检查
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: v1.31.0
+
+      # 只做本地渲染，不连接集群；能发现 kustomization 引用、patch、image 名称等错误。
+      - name: 渲染 dev overlay
+        run: kubectl kustomize deploy/k8s/overlays/dev > /dev/null
+
+      - name: 渲染 prod overlay
+        run: kubectl kustomize deploy/k8s/overlays/prod > /dev/null
+
+  # ---------------------------------------------------------------------------
+  # Docker：PR 冒烟构建（不推送）
+  # ---------------------------------------------------------------------------
+  docker:
+    name: 镜像冒烟构建
+    # 只在 PR 上跑；release.yml 调用本工作流时（事件来自 push）会跳过，避免重复构建。
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      # 多架构运行时基础镜像中的 apk 步骤需要 QEMU；PR 只构建 amd64 可省略，
+      # 但保留显式配置，方便以后把 PR 也切到多架构。
+      - name: 安装 QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: 安装 Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # 构建全部 9 个 target；不推送、不 load，仅验证 Dockerfile 与内置数据/前端是否正常。
+      # 使用 GitHub Actions 缓存，减少重复构建时间。
+      - name: Bake 冒烟构建
+        uses: docker/bake-action@v6
+        env:
+          # 与仓库 Settings -> Variables 中的 GOPROXY 联动；未配置时回退官方代理。
+          GOPROXY: ${{ vars.GOPROXY || 'https://proxy.golang.org,direct' }}
+        with:
+          files: docker-bake.hcl
+          push: false
+          load: false
+          set: |
+            *.platform=linux/amd64
+            *.cache-from=type=gha
+            *.cache-to=type=gha,mode=max

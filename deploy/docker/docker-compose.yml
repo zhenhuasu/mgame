@@ -66,7 +66,7 @@ services:
       context: ../..
       target: guild
       args: *default-build-args
-    image: ${REGISTRY:-registry.example.com/mgame}/guild:${TAG:-dev}
+    image: ${REGISTRY:-ghcr.io/zhenhuasu/mgame}/guild:${TAG:-dev}
     ports:
       - "127.0.0.1:8903:8903"
       - "127.0.0.1:9104:9104"
@@ -95,7 +95,7 @@ services:
       context: ../..
       target: rank
       args: *default-build-args
-    image: ${REGISTRY:-registry.example.com/mgame}/rank:${TAG:-dev}
+    image: ${REGISTRY:-ghcr.io/zhenhuasu/mgame}/rank:${TAG:-dev}
     ports:
       - "127.0.0.1:8904:8904"
       - "127.0.0.1:9105:9105"
@@ -122,7 +122,7 @@ services:
       context: ../..
       target: chat
       args: *default-build-args
-    image: ${REGISTRY:-registry.example.com/mgame}/chat:${TAG:-dev}
+    image: ${REGISTRY:-ghcr.io/zhenhuasu/mgame}/chat:${TAG:-dev}
     ports:
       - "127.0.0.1:8905:8905"
       - "127.0.0.1:9106:9106"
@@ -151,7 +151,7 @@ services:
       context: ../..
       target: mail
       args: *default-build-args
-    image: ${REGISTRY:-registry.example.com/mgame}/mail:${TAG:-dev}
+    image: ${REGISTRY:-ghcr.io/zhenhuasu/mgame}/mail:${TAG:-dev}
     ports:
       - "127.0.0.1:8906:8906"
       - "127.0.0.1:9107:9107"
@@ -180,7 +180,7 @@ services:
       context: ../..
       target: activity
       args: *default-build-args
-    image: ${REGISTRY:-registry.example.com/mgame}/activity:${TAG:-dev}
+    image: ${REGISTRY:-ghcr.io/zhenhuasu/mgame}/activity:${TAG:-dev}
     ports:
       - "127.0.0.1:8907:8907"
       - "127.0.0.1:9108:9108"
@@ -206,7 +206,7 @@ services:
       context: ../..
       target: pay
       args: *default-build-args
-    image: ${REGISTRY:-registry.example.com/mgame}/pay:${TAG:-dev}
+    image: ${REGISTRY:-ghcr.io/zhenhuasu/mgame}/pay:${TAG:-dev}
     ports:
       - "127.0.0.1:8908:8908"
       - "127.0.0.1:8809:8809"
@@ -237,7 +237,7 @@ services:
       context: ../..
       target: game
       args: *default-build-args
-    image: ${REGISTRY:-registry.example.com/mgame}/game:${TAG:-dev}
+    image: ${REGISTRY:-ghcr.io/zhenhuasu/mgame}/game:${TAG:-dev}
     ports:
       - "127.0.0.1:8901:8901"
       - "127.0.0.1:9102:9102"
@@ -280,7 +280,7 @@ services:
       context: ../..
       target: game
       args: *default-build-args
-    image: ${REGISTRY:-registry.example.com/mgame}/game:${TAG:-dev}
+    image: ${REGISTRY:-ghcr.io/zhenhuasu/mgame}/game:${TAG:-dev}
     command: ["-config", "/app/config/game2.yaml"]
     ports:
       - "127.0.0.1:8902:8902"
@@ -311,7 +311,7 @@ services:
       context: ../..
       target: gate
       args: *default-build-args
-    image: ${REGISTRY:-registry.example.com/mgame}/gate:${TAG:-dev}
+    image: ${REGISTRY:-ghcr.io/zhenhuasu/mgame}/gate:${TAG:-dev}
     ports:
       - "127.0.0.1:8801:8801"
       - "127.0.0.1:9101:9101"
@@ -341,7 +341,7 @@ services:
       context: ../..
       target: gate
       args: *default-build-args
-    image: ${REGISTRY:-registry.example.com/mgame}/gate:${TAG:-dev}
+    image: ${REGISTRY:-ghcr.io/zhenhuasu/mgame}/gate:${TAG:-dev}
     command: ["-config", "/app/config/gate.wss.yaml"]
     ports:
       - "127.0.0.1:8802:8802"
@@ -372,7 +372,7 @@ services:
       context: ../..
       target: center
       args: *default-build-args
-    image: ${REGISTRY:-registry.example.com/mgame}/center:${TAG:-dev}
+    image: ${REGISTRY:-ghcr.io/zhenhuasu/mgame}/center:${TAG:-dev}
     ports:
       - "127.0.0.1:8808:8808"
       - "127.0.0.1:9109:9109"

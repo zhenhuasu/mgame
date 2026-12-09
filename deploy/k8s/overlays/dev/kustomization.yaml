@@ -1,31 +1,38 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: mgame
+
+# 开发环境 = 公共资源(base) + 集群内 etcd/Mongo/Redis(dev-deps) + 开发配置。
 resources:
   - ../../base
   - ../../dev-deps
+
+# 开发环境镜像来源统一为 GHCR；tag 默认 dev，便于 `make k8s-dev` 本地手动部署。
+# CI 自动部署时会在 runner 内用 kustomize edit set image 覆盖为本次 sha-<short> 不可变 tag。
 images:
-  - name: registry.example.com/mgame/gate
+  - name: ghcr.io/zhenhuasu/mgame/gate
     newTag: dev
-  - name: registry.example.com/mgame/game
+  - name: ghcr.io/zhenhuasu/mgame/game
     newTag: dev
-  - name: registry.example.com/mgame/guild
+  - name: ghcr.io/zhenhuasu/mgame/guild
     newTag: dev
-  - name: registry.example.com/mgame/rank
+  - name: ghcr.io/zhenhuasu/mgame/rank
     newTag: dev
-  - name: registry.example.com/mgame/chat
+  - name: ghcr.io/zhenhuasu/mgame/chat
     newTag: dev
-  - name: registry.example.com/mgame/mail
+  - name: ghcr.io/zhenhuasu/mgame/mail
     newTag: dev
-  - name: registry.example.com/mgame/activity
+  - name: ghcr.io/zhenhuasu/mgame/activity
     newTag: dev
-  - name: registry.example.com/mgame/pay
+  - name: ghcr.io/zhenhuasu/mgame/pay
     newTag: dev
-  - name: registry.example.com/mgame/center
+  - name: ghcr.io/zhenhuasu/mgame/center
     newTag: dev
+
+# 开发配置由本 overlay 生成 mgame-config Secret。
+# base 已不再生成同名 Secret，所以这里不需要 behavior: replace。
 secretGenerator:
   - name: mgame-config
-    behavior: replace
     files:
       - config/gate.yaml
       - config/game.yaml
@@ -38,3 +45,13 @@ secretGenerator:
       - config/center.yaml
 generatorOptions:
   disableNameSuffixHash: true
+
+# dev 使用可变的 dev tag，强制每次重新拉取镜像，避免 imagePullPolicy: IfNotPresent
+# 命中节点上的旧镜像。CI 自动部署改用不可变 sha tag 时，该策略也不会造成问题。
+patches:
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Always

@@ -123,11 +123,13 @@ deploy/k8s/
 | `deployments.yaml` | 定义 9 个服务的 Deployment：单副本、`Recreate` 更新策略、非 root、只读根文件系统、资源限制、启动/存活/就绪探针。 |
 | `services.yaml` | 定义 9 个 ClusterIP Service，同时暴露业务端口和 metrics 端口，供集群内部访问与 Prometheus 抓取。 |
 | `ingress.yaml` | 定义 nginx Ingress：`game.example.com/ws` 转发到 gate `8801`，`gm.example.com/` 转发到 center `8808`；包含 WebSocket 超时/关闭缓冲配置和 TLS。 |
-| `kustomization.yaml` | base 入口：引用上述资源，并用 `secretGenerator` 把 `base/config/*.yaml` 打成 `mgame-config` Secret。 |
+| `kustomization.yaml` | base 入口：只引用上述资源，**不生成 Secret**；开发配置由 `overlays/dev` 生成，生产要求预创建 `mgame-config`。 |
 
 ### 2.2 `base/config/` 文件说明
 
-这些是生产/基础环境配置，默认使用外部依赖占位地址，并包含 `CHANGE_ME_*` 密钥占位。
+这些是**配置模板与参考**，默认使用外部依赖占位地址，并包含 `CHANGE_ME_*` 密钥占位。
+
+> 注意：base 已不再用这些文件生成 `mgame-config`。直接 `kubectl apply -k deploy/k8s/base` 不会创建 Secret；生产请以它们为模板，提前创建 Secret 或接入 External Secrets。
 
 | 文件 | 作用与关键点 |
 |---|---|
@@ -140,8 +142,8 @@ deploy/k8s/
 | `activity.yaml` | activity 配置：监听 `8907`、metrics `9108`、`activities.pb` 路径；不依赖 Mongo/Redis。 |
 | `center.yaml` | center 配置：HTTP 监听 `8808`、metrics `9109`、etcd/Mongo/Redis 外部地址、JWT Secret、初始管理员、CORS。 |
 
-> 所有配置文件都会被 `secretGenerator` 打成 **一个** `mgame-config` Secret。
-> Pod 通过 `subPath` 只挂载自己需要的那个 YAML 到 `/app/config/<service>.yaml`。
+> Pod 通过 `subPath` 只挂载自己需要的那个 YAML 到 `/app/config/<service>.yaml`，
+> 因此生产 `mgame-config` Secret 必须一次性包含全部 9 个 key。
 
 ### 2.3 `dev-deps/` 文件说明
 
@@ -158,7 +160,7 @@ deploy/k8s/
 
 | 文件 | 作用 |
 |---|---|
-| `kustomization.yaml` | 组合 `base` + `dev-deps`；把镜像 tag 固定为 `dev`；用 `secretGenerator behavior: replace` 替换 `mgame-config` 为开发配置。 |
+| `kustomization.yaml` | 组合 `base` + `dev-deps`；把镜像 tag 固定为 `dev`；用 `secretGenerator` 生成 `mgame-config` 开发配置；强制 dev 镜像 `imagePullPolicy: Always`。 |
 | `config/gate.yaml` | 开发 gate 配置：`advertise: ws://127.0.0.1:8801/ws`，便于本机 `port-forward` 后客户端连接；使用开发密钥。 |
 | `config/game.yaml` | 开发 game 配置：连接 `etcd:2379`、`mongodb://mongo:27017`、`redis:6379`。 |
 | `config/guild.yaml` | 开发 guild 配置：连接集群内 `etcd:2379`、`mongo:27017`、`redis:6379`。 |
@@ -172,10 +174,11 @@ deploy/k8s/
 
 | 文件 | 作用 |
 |---|---|
-| `kustomization.yaml` | 生产入口：引用 `base`，把 9 个服务镜像 tag 切换为 `prod`。它**不包含** `dev-deps`，因此生产必须提供外部 etcd / MongoDB / Redis。 |
+| `kustomization.yaml` | 生产入口：引用 `base`，9 个服务镜像统一为 `ghcr.io/zhenhuasu/mgame/<service>:latest` 兜底。它**不包含** `dev-deps`，因此生产必须提供外部 etcd / MongoDB / Redis。 |
 
-> 当前 `overlays/prod/kustomization.yaml` 只切换 tag，生产地址和密钥需要改 `base/config/*.yaml`，或改用 External Secrets / Sealed Secrets 注入。
-> `/deploy/k8s/overlays/prod/config/` 已被 `.gitignore` 忽略，可用于本地生产覆盖配置；如新增该目录，需要在 `overlays/prod/kustomization.yaml` 中自行添加对应的 `secretGenerator`。
+> 生产不生成 `mgame-config`：请提前用 External Secrets / Sealed Secrets 或手工创建完整配置 Secret。
+> CI 发布时会在 runner 内用 `kustomize edit set image` 把镜像覆盖为本次 `vX.Y.Z` 不可变 tag，再 `kubectl apply -k`。
+> `/deploy/k8s/overlays/prod/config/` 已被 `.gitignore` 忽略；base 不再读取它，仅作本地参考。
 
 ---
 
@@ -183,37 +186,33 @@ deploy/k8s/
 
 ### 3.1 构建并推送镜像
 
+镜像默认发布到 GHCR：
+
+```text
+ghcr.io/zhenhuasu/mgame/<service>:<tag>
+```
+
 本地单架构构建：
 
 ```bash
-make docker-build
+make docker-build TAG=dev
 # 网络受限时：
-GOPROXY=https://goproxy.cn,direct make docker-build
+GOPROXY=https://goproxy.cn,direct make docker-build TAG=dev
 ```
 
-多架构构建并推送（需要先创建 buildx builder）：
+多架构构建并推送（需要先 `docker login ghcr.io` 并创建 buildx builder）：
 
 ```bash
-docker buildx create --name mgame --use
-make docker-push REGISTRY=registry.example.com/mgame TAG=dev
+make docker-push REGISTRY=ghcr.io/zhenhuasu/mgame TAG=dev ALIAS_TAG=dev
 ```
 
-也可以单独构建某个服务：
+也可以直接用 bake 单独构建某个服务：
 
 ```bash
-docker build --target center \
-  --build-arg GOPROXY=https://goproxy.cn,direct \
-  -t registry.example.com/mgame/center:dev .
-docker push registry.example.com/mgame/center:dev
+docker buildx bake gate --set '*.platform=linux/amd64' --load
 ```
 
-镜像默认名称：
-
-```text
-registry.example.com/mgame/<service>:<tag>
-```
-
-如果使用其他仓库，需要同步修改 `overlays/*/kustomization.yaml` 中的 `images`，或直接编辑对应 Deployment 的 `image`。
+如果使用其他仓库，覆盖 `REGISTRY`，并同步修改 `overlays/*/kustomization.yaml` 中的 `images.name`。
 
 ### 3.2 配置外部 etcd / MongoDB / Redis
 
@@ -328,9 +327,9 @@ kubectl -n mgame exec -it etcd-0 -- \
 
 生产 overlay 不部署 etcd / MongoDB / Redis，使用外部依赖。部署前确认：
 
-1. 已按第 3 节替换 `base/config/*.yaml` 中的外部地址和密钥。
+1. 已准备好生产 `mgame-config` Secret（内容参考 `base/config/*.yaml`，替换外部地址与密钥）。
 2. 已确认 `advertise`、Ingress host、TLS Secret 与实际域名一致。
-3. 镜像 `:prod` 已推送到集群可拉取的仓库。
+3. 镜像 `vX.Y.Z` 已推送到 GHCR，且集群可拉取（公开包或配置 imagePullSecret）。
 4. 外部 etcd / MongoDB / Redis 已允许 `mgame` 命名空间内的 Pod 访问。
 
 部署：
@@ -348,20 +347,31 @@ kubectl kustomize deploy/k8s/overlays/prod > /tmp/mgame-prod.yaml
 kubectl apply -f /tmp/mgame-prod.yaml
 ```
 
-生产更新流程建议：
+推荐通过 GitHub Actions 发布（详见 `.github/workflows/README.md`）：
 
 ```bash
-# 1. 构建并推送新 tag，例如 v1.2.3
-make docker-push REGISTRY=registry.example.com/mgame TAG=v1.2.3
+git tag v1.2.3
+git push origin v1.2.3
+# release.yml 会构建并推送 GHCR，生产 Environment 审批通过后自动 apply
+```
 
-# 2. 修改 deploy/k8s/overlays/prod/kustomization.yaml 的 newTag 为 v1.2.3
-# 3. 应用
-kubectl apply -k deploy/k8s/overlays/prod
+手动兜底流程：
 
-# 4. 查看滚动/重建状态
-kubectl -n mgame rollout status deploy/gate
-kubectl -n mgame rollout status deploy/game
-kubectl -n mgame rollout status deploy/center
+```bash
+# 1. 构建并推送新 tag
+make docker-push REGISTRY=ghcr.io/zhenhuasu/mgame TAG=v1.2.3
+
+# 2. 在 prod overlay 内用不可变 tag 覆盖全部 9 个服务
+cd deploy/k8s/overlays/prod
+for svc in gate game guild rank chat mail activity pay center; do
+  kustomize edit set image "ghcr.io/zhenhuasu/mgame/${svc}:v1.2.3"
+done
+
+# 3. 应用并等待就绪
+kubectl apply -k .
+for svc in gate game guild rank chat mail activity pay center; do
+  kubectl -n mgame rollout status "deploy/${svc}"
+done
 ```
 
 > 当前 Deployment 使用 `strategy: Recreate` + 单副本，更新时会有短暂中断。
@@ -458,7 +468,7 @@ kubectl -n ingress-nginx logs deploy/ingress-nginx-controller --tail=200
 
 ### 7.1 更新镜像
 
-修改 `overlays/*/kustomization.yaml` 里的 `newTag`，或直接编辑 Deployment 的 `image`，然后：
+自动发布由 `release.yml` 完成；手动发布时用 `kustomize edit set image` 固定不可变 tag，然后：
 
 ```bash
 kubectl apply -k deploy/k8s/overlays/prod
@@ -484,10 +494,19 @@ kubectl delete -k deploy/k8s/overlays/prod
 
 > 删除命名空间会级联删除其中的 PVC。开发环境如需要保留数据，请先备份或单独保留 PVC。
 
+### 7.4 CI/CD 自动发布
+
+- push `main`：构建 `ghcr.io/zhenhuasu/mgame/<service>:sha-<short>` + `dev`，自动部署 `overlays/dev`。
+- 稳定 tag `vX.Y.Z`：构建版本镜像 + `latest`，在 `production` Environment 审批后自动部署 `overlays/prod`。
+- 预发布 tag（含 `-`）：只出镜像，不部署。
+- 生产部署前会校验 `mgame-config` Secret 存在。
+- 详细配置、Secrets、回滚与排障见 `.github/workflows/README.md`。
+
 ---
 
 ## 8. 注意事项与限制
 
+- **镜像仓库**：默认 GHCR `ghcr.io/zhenhuasu/mgame/<service>`；若包为 private，需要给 `mgame` 命名空间配置 `ghcr-pull` imagePullSecret。
 - **单副本限制**：当前 `advertise` 是静态配置，多副本会注册相同地址。需要多 game 副本时，应改为 StatefulSet/headless，或为每个 Pod 注入不同配置。
 - **更新中断**：`strategy: Recreate` + 单副本意味着更新期间服务短暂不可用。
 - **在线态不持久**：gate/game 的在线会话在进程内存中，Pod 重建后客户端需要重连/重登。

@@ -1,0 +1,305 @@
+# 发布工作流
+#
+# 触发：
+#   - push 到 main：构建 sha-<短哈希> 与 dev 别名镜像，并自动部署开发环境。
+#   - push 稳定 tag（如 v1.2.3）：构建版本号与 latest 别名镜像，并在生产 Environment
+#     人工审批通过后自动部署生产。
+#   - push 预发布 tag（如 v1.2.3-rc1）：只构建版本号镜像，不打 latest、不自动部署。
+#
+# 流程：
+#   1. ci       —— 复用 ci.yml，先跑完整检查（数据/协议/Go/Web/K8s）。
+#   2. prepare  —— 根据触发条件计算镜像 tag、别名、部署环境。
+#   3. build    —— 多架构构建并推送 GHCR（amd64 + arm64）。
+#   4. deploy-dev / deploy-prod —— 用不可变 tag 覆盖 Kustomize 镜像后 apply 到集群。
+#
+# 必需的 GitHub 配置：
+#   - Secrets：KUBE_CONFIG_DEV、KUBE_CONFIG_PROD（内容为 base64 编码的 kubeconfig）。
+#   - Environments：development（无保护）、production（建议配置 Required reviewers）。
+#   - 生产命名空间需预先存在 Secret：mgame-config（9 份完整 YAML）与 mgame-tls。
+#
+# 说明：
+#   - 只使用 GITHUB_TOKEN 推 GHCR，不依赖额外 PAT；若组织限制了 token 权限，请改用 PAT。
+#   - 镜像 tag 始终使用不可变值（sha-* / vX.Y.Z）部署，dev/latest 仅作为人类可读别名。
+#   - kustomize edit set image 只在 runner 的工作区生效，不会回写仓库。
+
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+# 发布期间不做取消：避免版本构建/部署被下一次 push 打断。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+# 推送镜像需要 packages: write；读取仓库内容需要 contents: read。
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. 复用 CI：发布前强制通过同一套检查
+  # ---------------------------------------------------------------------------
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  # ---------------------------------------------------------------------------
+  # 2. 计算发布参数
+  # ---------------------------------------------------------------------------
+  prepare:
+    name: 计算发布参数
+    runs-on: ubuntu-latest
+    outputs:
+      # 小写化的 GHCR 仓库前缀，例如 ghcr.io/zhenhuasu/mgame。
+      registry: ${{ steps.meta.outputs.registry }}
+      # 主 tag：main 为 sha-<short>，tag 为版本号。
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      # 浮动别名：main=dev，稳定版本=latest，预发布为空。
+      alias_tag: ${{ steps.meta.outputs.alias_tag }}
+      # 部署环境：development / production / 空（不部署）。
+      deploy_env: ${{ steps.meta.outputs.deploy_env }}
+    steps:
+      - name: 解析触发条件
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # GHCR 要求仓库名全小写；GitHub 的 repository 可能包含大写字母。
+          registry="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "registry=${registry}" >> "$GITHUB_OUTPUT"
+
+          ref="${GITHUB_REF}"
+          name="${GITHUB_REF_NAME}"
+
+          if [[ "${ref}" == refs/heads/main ]]; then
+            # 主分支：不可变 sha tag + dev 别名，部署开发环境。
+            short="${GITHUB_SHA:0:7}"
+            echo "image_tag=sha-${short}" >> "$GITHUB_OUTPUT"
+            echo "alias_tag=dev" >> "$GITHUB_OUTPUT"
+            echo "deploy_env=development" >> "$GITHUB_OUTPUT"
+          elif [[ "${ref}" == refs/tags/* ]]; then
+            if [[ "${name}" == *-* ]]; then
+              # 预发布（含 '-'，如 v1.2.3-rc1）：只推版本镜像，不打别名、不部署。
+              echo "image_tag=${name}" >> "$GITHUB_OUTPUT"
+              echo "alias_tag=" >> "$GITHUB_OUTPUT"
+              echo "deploy_env=" >> "$GITHUB_OUTPUT"
+            else
+              # 稳定版本：版本 tag + latest 别名，审批后部署生产。
+              echo "image_tag=${name}" >> "$GITHUB_OUTPUT"
+              echo "alias_tag=latest" >> "$GITHUB_OUTPUT"
+              echo "deploy_env=production" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "::error::不支持的事件引用：${ref}"
+            exit 1
+          fi
+
+  # ---------------------------------------------------------------------------
+  # 3. 构建并推送 GHCR
+  # ---------------------------------------------------------------------------
+  build:
+    name: 构建并推送镜像
+    needs:
+      - ci
+      - prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      # 推送多架构镜像（arm64 的 apk 等步骤需要 QEMU 模拟）。
+      - name: 安装 QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: 安装 Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # docker-bake.hcl 中的变量通过同名环境变量注入：
+      #   REGISTRY / TAG / ALIAS_TAG
+      # 多架构、tag 规则、label 均在 docker-bake.hcl 中定义。
+      - name: 多架构构建并推送
+        uses: docker/bake-action@v6
+        env:
+          REGISTRY: ${{ needs.prepare.outputs.registry }}
+          TAG: ${{ needs.prepare.outputs.image_tag }}
+          ALIAS_TAG: ${{ needs.prepare.outputs.alias_tag }}
+          # 可选仓库 Variable；未配置时使用官方代理。
+          GOPROXY: ${{ vars.GOPROXY || 'https://proxy.golang.org,direct' }}
+        with:
+          files: docker-bake.hcl
+          push: true
+          set: |
+            *.cache-from=type=gha
+            *.cache-to=type=gha,mode=max
+
+      - name: 写入发布摘要
+        run: |
+          {
+            echo "## 镜像已推送"
+            echo ""
+            echo "- 仓库：\`${{ needs.prepare.outputs.registry }}\`"
+            echo "- 主 tag：\`${{ needs.prepare.outputs.image_tag }}\`"
+            echo "- 别名 tag：\`${{ needs.prepare.outputs.alias_tag || '（无）' }}\`"
+            echo "- 目标环境：\`${{ needs.prepare.outputs.deploy_env || '（仅出镜像）' }}\`"
+            echo ""
+            echo "服务：gate / game / guild / rank / chat / mail / activity / pay / center"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # 4a. 部署开发环境（main 分支）
+  # ---------------------------------------------------------------------------
+  deploy-dev:
+    name: 部署开发环境
+    needs:
+      - prepare
+      - build
+    if: needs.prepare.outputs.deploy_env == 'development'
+    runs-on: ubuntu-latest
+    environment: development
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: v1.31.0
+
+      # kustomize edit set image 需要独立 kustomize 可执行文件（kubectl 无此子命令）。
+      - name: 安装 kustomize
+        uses: imranismail/setup-kustomize@v2
+        with:
+          kustomize-version: "5.8.3"
+
+      # KUBE_CONFIG_DEV 以 base64 存储，避免多行 YAML 在 Secret 中被转义。
+      - name: 准备 kubeconfig
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_DEV }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KUBE_CONFIG}" ]; then
+            echo "::error::缺少 secrets.KUBE_CONFIG_DEV"
+            exit 1
+          fi
+          mkdir -p "${RUNNER_TEMP}/kube"
+          echo "${KUBE_CONFIG}" | base64 -d > "${RUNNER_TEMP}/kube/config"
+          echo "KUBECONFIG=${RUNNER_TEMP}/kube/config" >> "$GITHUB_ENV"
+
+      # 把 dev overlay 的镜像 tag 固定为本次不可变 sha tag，避免 dev 别名缓存旧镜像。
+      - name: 固定本次镜像 tag
+        working-directory: deploy/k8s/overlays/dev
+        env:
+          REGISTRY: ${{ needs.prepare.outputs.registry }}
+          TAG: ${{ needs.prepare.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          for svc in gate game guild rank chat mail activity pay center; do
+            kustomize edit set image "${REGISTRY}/${svc}:${TAG}"
+          done
+
+      - name: 应用开发环境
+        run: kubectl apply -k deploy/k8s/overlays/dev
+
+      - name: 等待开发环境就绪
+        run: |
+          set -euo pipefail
+          for svc in gate game guild rank chat mail activity pay center; do
+            kubectl -n mgame rollout status "deploy/${svc}" --timeout=180s
+          done
+
+  # ---------------------------------------------------------------------------
+  # 4b. 部署生产环境（稳定版本 tag，需 production Environment 审批）
+  # ---------------------------------------------------------------------------
+  deploy-prod:
+    name: 部署生产环境
+    needs:
+      - prepare
+      - build
+    if: needs.prepare.outputs.deploy_env == 'production'
+    runs-on: ubuntu-latest
+    # 在 GitHub 仓库 Settings -> Environments 中为 production 配置 Required reviewers，
+    # 任务会在此处暂停，审批通过后才继续。
+    environment: production
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: v1.31.0
+
+      - name: 安装 kustomize
+        uses: imranismail/setup-kustomize@v2
+        with:
+          kustomize-version: "5.8.3"
+
+      - name: 准备 kubeconfig
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_PROD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KUBE_CONFIG}" ]; then
+            echo "::error::缺少 secrets.KUBE_CONFIG_PROD"
+            exit 1
+          fi
+          mkdir -p "${RUNNER_TEMP}/kube"
+          echo "${KUBE_CONFIG}" | base64 -d > "${RUNNER_TEMP}/kube/config"
+          echo "KUBECONFIG=${RUNNER_TEMP}/kube/config" >> "$GITHUB_ENV"
+
+      # base 不再生成 mgame-config，生产必须提前用 External Secrets / Sealed Secrets
+      # 或手工创建该 Secret，否则 Pod 会因缺配置启动失败。
+      - name: 校验生产配置 Secret
+        run: |
+          set -euo pipefail
+          kubectl apply -f deploy/k8s/base/namespace.yaml
+          if ! kubectl -n mgame get secret mgame-config >/dev/null 2>&1; then
+            echo "::error::生产命名空间缺少 Secret mgame-config，请先创建完整配置后再发布。"
+            exit 1
+          fi
+
+      # 用版本 tag 覆盖 prod overlay 的 latest 兜底 tag。
+      - name: 固定本次镜像 tag
+        working-directory: deploy/k8s/overlays/prod
+        env:
+          REGISTRY: ${{ needs.prepare.outputs.registry }}
+          TAG: ${{ needs.prepare.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          for svc in gate game guild rank chat mail activity pay center; do
+            kustomize edit set image "${REGISTRY}/${svc}:${TAG}"
+          done
+
+      - name: 应用生产环境
+        run: kubectl apply -k deploy/k8s/overlays/prod
+
+      - name: 等待生产环境就绪
+        run: |
+          set -euo pipefail
+          for svc in gate game guild rank chat mail activity pay center; do
+            kubectl -n mgame rollout status "deploy/${svc}" --timeout=300s
+          done
+
+      - name: 写入部署摘要
+        run: |
+          {
+            echo "## 生产环境已更新"
+            echo ""
+            echo "- 版本：\`${{ needs.prepare.outputs.image_tag }}\`"
+            echo "- 仓库：\`${{ needs.prepare.outputs.registry }}\`"
+            echo "- 命名空间：\`mgame\`"
+          } >> "$GITHUB_STEP_SUMMARY"

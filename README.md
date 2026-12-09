@@ -244,20 +244,21 @@ redis-cli get mgame:pay:order:id                                       # 全局�
 
 ## Docker / Compose / Kubernetes
 
-- **镜像**：`Dockerfile` 提供 `gate/game/guild/rank/chat/mail/activity/pay/center` 九个 target，默认镜像仓库 `registry.example.com/mgame`、tag `dev`；`game2` 复用 game 镜像，`gate-wss` 复用 gate 镜像。
+- **镜像**：`Dockerfile` 提供 `gate/game/guild/rank/chat/mail/activity/pay/center` 九个 target，默认镜像仓库 `ghcr.io/zhenhuasu/mgame`、tag `dev`；`game2` 复用 game 镜像，`gate-wss` 复用 gate 镜像；同目录 `docker-bake.hcl` 统一 9 服务多架构构建。
 - **容器配置**：`deploy/docker/config/*.yaml` 是容器专用配置，本地 `config/*.yaml` 保持不变。容器配置把监听地址改为 `0.0.0.0`、etcd/Mongo/Redis 改为 Compose 服务名、关闭文件日志并开启 metrics。
 - **多架构**：默认 `linux/amd64,linux/arm64`，通过 `docker buildx` 构建；Go/Node builder 使用 `BUILDPLATFORM`，最终镜像才切目标架构。
 - **Compose**：包含 etcd/Mongo/Redis + 9 服务，gate `8801`、center `8808`、pay HTTP `8809` 默认只绑定 `127.0.0.1`；metrics `9101-9110` 绑定本机供现有 `deploy/monitoring` 抓取。
-- **K8s**：`deploy/k8s/base` 连接外部 etcd/Mongo/Redis 并全部单副本；`deploy/k8s/overlays/dev` 引入单副本 `dev-deps`；`overlays/prod` 只切换镜像 tag，生产地址/密钥需替换 `base/config` 或使用 External Secrets。详细部署步骤与每个文件的作用见 [deploy/k8s/README.md](deploy/k8s/README.md)。
+- **K8s**：`deploy/k8s/base` 连接外部 etcd/Mongo/Redis 并全部单副本，镜像来自 GHCR；`overlays/dev` 引入单副本 `dev-deps` 并生成开发配置 Secret；`overlays/prod` 使用 `latest` 兜底，生产必须预创建 `mgame-config`（base 已不再生成 Secret）。详细部署步骤与每个文件的作用见 [deploy/k8s/README.md](deploy/k8s/README.md)。
+- **CI/CD**：GitHub Actions + GHCR；PR 跑数据/协议/Go/Web/K8s/镜像检查，`main` 推 `sha-*`+`dev` 并部署开发环境，稳定 `vX.Y.Z` tag 在 production Environment 审批后部署生产。见 [.github/workflows/README.md](.github/workflows/README.md)。
 - **单副本限制**：当前 `advertise` 是静态配置，K8s 多副本会让多个 Pod 注册同一地址；需要多 game 副本时再改 StatefulSet/headless 或每 Pod 配置注入。
 
 ```bash
 # 本地单架构构建（网络受限时可指定 GOPROXY）
-make docker-build
-GOPROXY=https://goproxy.cn,direct make docker-build
+make docker-build TAG=dev
+GOPROXY=https://goproxy.cn,direct make docker-build TAG=dev
 
-# 多架构构建并推送（需要先 docker buildx create --use）
-make docker-push REGISTRY=registry.example.com/mgame TAG=dev
+# 多架构构建并推送（需要先 docker login ghcr.io && docker buildx create --use）
+make docker-push REGISTRY=ghcr.io/zhenhuasu/mgame TAG=dev ALIAS_TAG=dev
 
 # Compose 全栈（默认 gate 8801、center 8808、pay 8908/8809；metrics 9101-9110）
 docker compose -f deploy/docker/docker-compose.yml up -d --build
@@ -278,7 +279,7 @@ kubectl -n mgame port-forward svc/center 8808:8808
 make k8s-render
 ```
 
-> 生产 secret（HMAC/JWT/Mongo/Redis/admin）不要提交；K8s Secret 不是加密，建议使用 External Secrets / Sealed Secrets。当前 etcd client 仅支持 endpoints，不支持 TLS 证书配置。
+> 生产 secret（HMAC/JWT/Mongo/Redis/admin）不要提交；K8s `mgame-config` Secret 需提前创建，Secret 不是加密，建议使用 External Secrets / Sealed Secrets。GHCR 包默认可能私有，需设为 public 或配置 imagePullSecret。当前 etcd client 仅支持 endpoints，不支持 TLS 证书配置。
 
 ## 配置
 
