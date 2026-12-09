@@ -44,11 +44,12 @@ type Deps struct {
 	Manager    *service.UserManager
 	GateSecret string
 	ServerID   string
-	Guild      GuildSender
-	Rank       RankSender
-	Chat       ChatSender
-	Mail       MailSender
-	Pay        PaySender
+	Guild      GuildBackend
+	Rank       RankBackend
+	Chat       ChatBackend
+	Mail       MailBackend
+	Activity   ActivityBackend
+	Pay        PayBackend
 }
 
 // Handler 消息处理单元：持有用户管理器与握手表（事件在单队列内串行，无需加锁）
@@ -56,11 +57,12 @@ type Handler struct {
 	mgr      *service.UserManager
 	secret   string
 	serverID string
-	guild    GuildSender
-	rank     RankSender
-	chat     ChatSender
-	mail     MailSender
-	pay      PaySender
+	guild    GuildBackend
+	rank     RankBackend
+	chat     ChatBackend
+	mail     MailBackend
+	activity ActivityBackend
+	pay      PayBackend
 
 	authed map[int64]bool
 }
@@ -75,6 +77,7 @@ func New(deps Deps) *Handler {
 		rank:     deps.Rank,
 		chat:     deps.Chat,
 		mail:     deps.Mail,
+		activity: deps.Activity,
 		pay:      deps.Pay,
 		authed:   make(map[int64]bool),
 	}

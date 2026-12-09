@@ -129,24 +129,14 @@ func main() {
 		Rank:       rpool,
 		Chat:       cpool,
 		Mail:       mpool,
+		Activity:   apool,
 		Pay:        ppool,
 	})
 	mgr.SetProgressNotifier(h)
 	mgr.SetTaskNotifier(h)
 	go watchDataReload(ctx, cfg.Data.ItemsFile, cfg.Data.TasksFile, mgr)
-	gpool.SetForwarder(h)
-	rpool.SetForwarder(h)
-	cpool.SetForwarder(h)
-	cpool.SetResync(h.ResyncChatGuild)
-	mpool.SetForwarder(h)
-	apool.SetForwarder(h)
-	ppool.SetForwarder(h)
-	gpool.Start(ctx)
-	rpool.Start(ctx)
-	cpool.Start(ctx)
-	mpool.Start(ctx)
-	apool.Start(ctx)
-	ppool.Start(ctx)
+	h.SetForwarder()
+	h.Start(ctx)
 
 	// 监听 gate 连入（内部阻塞在事件循环，ctx 取消后返回）
 	if err := network.Listen(ctx, cfg, h); err != nil {

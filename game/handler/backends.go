@@ -1,0 +1,99 @@
+package handler
+
+import (
+	"context"
+
+	activityclient "github.com/zhenhuasu/mgame/game/client/activity"
+	"github.com/zhenhuasu/mgame/game/client/chat"
+	"github.com/zhenhuasu/mgame/game/client/guild"
+	mailclient "github.com/zhenhuasu/mgame/game/client/mail"
+	payclient "github.com/zhenhuasu/mgame/game/client/pay"
+	"github.com/zhenhuasu/mgame/game/client/rank"
+)
+
+// GuildBackend game→guild 连接池生命周期与发送接口。
+type GuildBackend interface {
+	GuildSender
+	Start(context.Context)
+	SetForwarder(guild.Forwarder)
+}
+
+// RankBackend game→rank 连接池生命周期与更新接口。
+type RankBackend interface {
+	RankSender
+	Start(context.Context)
+	SetForwarder(rank.Forwarder)
+}
+
+// ChatBackend game→chat 连接池生命周期与发送接口。
+type ChatBackend interface {
+	ChatSender
+	Start(context.Context)
+	SetForwarder(chat.Forwarder)
+	SetResync(func())
+}
+
+// MailBackend game→mail 连接池生命周期与发送接口。
+type MailBackend interface {
+	MailSender
+	Start(context.Context)
+	SetForwarder(mailclient.Forwarder)
+}
+
+// ActivityBackend game→activity 连接池生命周期接口。
+type ActivityBackend interface {
+	Start(context.Context)
+	SetForwarder(activityclient.Forwarder)
+}
+
+// PayBackend game→pay 连接池生命周期与发送接口。
+type PayBackend interface {
+	PaySender
+	Start(context.Context)
+	SetForwarder(payclient.Forwarder)
+}
+
+// SetForwarder 注入全部后端连接池的下行回调，须在 Start 之前调用。
+func (h *Handler) SetForwarder() {
+	if h.guild != nil {
+		h.guild.SetForwarder(h)
+	}
+	if h.rank != nil {
+		h.rank.SetForwarder(h)
+	}
+	if h.chat != nil {
+		h.chat.SetForwarder(h)
+		h.chat.SetResync(h.ResyncChatGuild)
+	}
+	if h.mail != nil {
+		h.mail.SetForwarder(h)
+	}
+	if h.activity != nil {
+		h.activity.SetForwarder(h)
+	}
+	if h.pay != nil {
+		h.pay.SetForwarder(h)
+	}
+}
+
+// Start 启动全部后端连接池并注册对应协议。
+func (h *Handler) Start(ctx context.Context) {
+	if h.guild != nil {
+		h.guild.Start(ctx)
+	}
+	if h.rank != nil {
+		h.rank.Start(ctx)
+	}
+	if h.chat != nil {
+		h.chat.Start(ctx)
+	}
+	if h.mail != nil {
+		h.mail.Start(ctx)
+	}
+	if h.activity != nil {
+		h.activity.Start(ctx)
+	}
+	if h.pay != nil {
+		h.pay.Start(ctx)
+	}
+}
