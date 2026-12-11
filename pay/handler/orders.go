@@ -41,7 +41,7 @@ func (h *Handler) onCreateOrder(ev cellnet.Event, rc svcproc.TransmitContext) {
 	o, err := h.mgr.CreateOrder(context.Background(), rc.UID, rc.RoleID, req.ProductId, platformName(req.Platform), req.ClientOrderId)
 	if err != nil {
 		payRequests.WithLabelValues("create_order", "failed").Inc()
-		h.reply(ev.Session(), rc.UID, &pb.PayCreateOrderAck{Code: 1, Reason: err.Error()})
+		h.reply(ev.Session(), rc.UID, &pb.PayCreateOrderAck{Code: 1, Reason: publicPayError(err)})
 		return
 	}
 	payRequests.WithLabelValues("create_order", "ok").Inc()
@@ -70,7 +70,7 @@ func (h *Handler) onSubmitReceipt(ev cellnet.Event, rc svcproc.TransmitContext) 
 	})
 	if err != nil {
 		payRequests.WithLabelValues("submit_receipt", "failed").Inc()
-		h.reply(ev.Session(), rc.UID, &pb.PaySubmitReceiptAck{Code: 1, Reason: err.Error(), OrderId: req.OrderId})
+		h.reply(ev.Session(), rc.UID, &pb.PaySubmitReceiptAck{Code: 1, Reason: publicPayError(err), OrderId: req.OrderId})
 		return
 	}
 	payRequests.WithLabelValues("submit_receipt", "ok").Inc()
@@ -86,7 +86,7 @@ func (h *Handler) onQueryOrder(ev cellnet.Event, rc svcproc.TransmitContext) {
 	o, err := h.mgr.QueryOrder(context.Background(), rc.UID, req.OrderId)
 	if err != nil {
 		payRequests.WithLabelValues("query_order", "failed").Inc()
-		h.reply(ev.Session(), rc.UID, &pb.PayOrderQueryAck{Code: 1, Reason: err.Error(), OrderId: req.OrderId})
+		h.reply(ev.Session(), rc.UID, &pb.PayOrderQueryAck{Code: 1, Reason: publicPayError(err), OrderId: req.OrderId})
 		return
 	}
 	payRequests.WithLabelValues("query_order", "ok").Inc()

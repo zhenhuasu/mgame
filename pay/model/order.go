@@ -13,6 +13,9 @@ const (
 	StatusExpired    OrderStatus = 4 // 已过期
 	StatusRefunded   OrderStatus = 5 // 已退款
 	StatusRevoked    OrderStatus = 6 // 已撤销
+	// StatusDeliveryFailed 表示发货重试次数已耗尽，需要人工重放。
+	// 该状态是终态，不参与普通重试扫描，避免耗尽订单长期占满扫描批次。
+	StatusDeliveryFailed OrderStatus = 7
 )
 
 func (s OrderStatus) String() string {
@@ -31,8 +34,27 @@ func (s OrderStatus) String() string {
 		return "refunded"
 	case StatusRevoked:
 		return "revoked"
+	case StatusDeliveryFailed:
+		return "delivery_failed"
 	default:
 		return "unknown"
+	}
+}
+
+// Retryable 表示订单仍可被普通发货任务重新认领。
+func (s OrderStatus) Retryable() bool { return s == StatusPaid }
+
+// InFlight 表示订单已被某个发货 attempt 认领。
+func (s OrderStatus) InFlight() bool { return s == StatusDelivering }
+
+// Terminal 表示订单已进入不可自动推进的终态。
+// 注意：已退款/撤销也不允许后续发货 ACK 把状态覆盖回 delivered。
+func (s OrderStatus) Terminal() bool {
+	switch s {
+	case StatusDelivered, StatusExpired, StatusRefunded, StatusRevoked, StatusDeliveryFailed:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -61,8 +83,12 @@ type Order struct {
 	DeliveredAt           *time.Time  `bson:"delivered_at,omitempty"`
 	ExpireAt              time.Time   `bson:"expire_at"`
 	NextRetryAt           *time.Time  `bson:"next_retry_at,omitempty"`
-	DeliverAttempts       int32       `bson:"deliver_attempts"`
-	LastError             string      `bson:"last_error,omitempty"`
+	// LeaseUntil 是本次 delivering 的租约截止时间。
+	// 进程崩溃后，对账任务只回收 lease_until <= now 的订单，
+	// 避免把仍在本进程正常等待 ACK 的订单误判为卡死。
+	LeaseUntil      *time.Time `bson:"lease_until,omitempty"`
+	DeliverAttempts int32      `bson:"deliver_attempts"`
+	LastError       string     `bson:"last_error,omitempty"`
 }
 
 // Delivered 是否已发货。

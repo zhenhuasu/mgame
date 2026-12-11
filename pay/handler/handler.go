@@ -102,13 +102,18 @@ func (h *Handler) SendOnline(_ context.Context, o *model.Order) (int, error) {
 
 func (h *Handler) SendOffline(_ context.Context, o *model.Order) (bool, error) {
 	req := deliverReq(o, false, h.cfg)
+	// 先在锁内快照，网络发送放到锁外，避免慢连接阻塞连接管理。
 	h.mu.RLock()
-	defer h.mu.RUnlock()
+	sessions := make([]cellnet.Session, 0, len(h.sessions))
 	for _, ses := range h.sessions {
-		ses.Send(req)
-		return true, nil
+		sessions = append(sessions, ses)
 	}
-	return false, nil
+	h.mu.RUnlock()
+	if len(sessions) == 0 {
+		return false, nil
+	}
+	sessions[0].Send(req)
+	return true, nil
 }
 
 func deliverReq(o *model.Order, onlineOnly bool, cfg PayConfig) *pb.PayDeliverReq {

@@ -1,6 +1,12 @@
 # 支付服务配置（Apple / Google IAP）
 listen: "127.0.0.1:8908"
 httpListen: "127.0.0.1:8809"
+http:
+  readHeaderTimeoutSeconds: 5
+  readTimeoutSeconds: 10
+  writeTimeoutSeconds: 10
+  idleTimeoutSeconds: 60
+  maxBodyBytes: 2097152
 logLevel: debug
 
 log:
@@ -56,6 +62,8 @@ order:
   deliverTimeoutMs: 3000
   deliverMaxAttempts: 5
   retryIntervalMs: 5000
+  jobIntervalSeconds: 30
+  retryBatchSize: 200
   mailTitle: "支付到账通知"
   mailContent: "您的购买已到账，请查收附件。"
 

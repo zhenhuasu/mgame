@@ -37,6 +37,16 @@ func (r *Repo) EnsureIndexes(ctx context.Context) error {
 			Options: options.Index().SetName("pay_delivery_retry"),
 		},
 		{
+			// 租约对账：status=delivering 且 lease_until<=now。
+			Keys:    bson.D{{Key: "status", Value: 1}, {Key: "lease_until", Value: 1}},
+			Options: options.Index().SetName("pay_delivery_lease"),
+		},
+		{
+			// Apple 通知兜底查询；订阅续期同一原交易号可能有多笔，不能唯一。
+			Keys:    bson.D{{Key: "platform", Value: 1}, {Key: "original_transaction_id", Value: 1}, {Key: "created_at", Value: -1}},
+			Options: options.Index().SetName("pay_original_txn"),
+		},
+		{
 			Keys:    bson.D{{Key: "status", Value: 1}, {Key: "expire_at", Value: 1}},
 			Options: options.Index().SetName("pay_pending_expire"),
 		},

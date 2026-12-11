@@ -3,27 +3,14 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"sort"
-	"sync"
 	"time"
 
 	"github.com/zhenhuasu/mgame/config"
 	dbmongo "github.com/zhenhuasu/mgame/core/mongo"
-	"github.com/zhenhuasu/mgame/pay/data"
 	"github.com/zhenhuasu/mgame/pay/model"
 	"github.com/zhenhuasu/mgame/pay/provider"
 	"github.com/zhenhuasu/mgame/pay/repo"
-)
-
-var (
-	ErrProductNotFound = errors.New("pay product not found")
-	ErrProductDisabled = errors.New("pay product disabled")
-	ErrPlatform        = errors.New("unsupported pay platform")
-	ErrOrderOwner      = errors.New("pay order owner mismatch")
-	ErrOrderStatus     = errors.New("pay order status invalid")
-	ErrReceiptMissing  = errors.New("payment receipt required")
 )
 
 // Deliverer 由 handler 实现：向在线 game 广播或指定 game 发邮件。
@@ -45,35 +32,30 @@ type SubmitInput struct {
 	Receipt       string
 }
 
-// Manager 支付服务。
+// Manager 支付服务门面。
+// 商品目录与发货状态机各自管理并发；Manager 自身不再持有大锁或执行 I/O 状态。
 type Manager struct {
-	cfg config.Pay
-
-	mu        sync.RWMutex
-	products  map[string]model.Product
+	cfg       config.Pay
+	catalog   *Catalog
 	providers map[string]provider.Provider
 	apple     *provider.Apple
 
-	repo      repo.OrderRepo
-	deliverer Deliverer
-	attempts  map[int64]*attempt
+	repo     repo.OrderRepo
+	delivery *deliveryEngine
 }
 
 // New 创建支付管理器。
 func New(cfg config.Pay, r repo.OrderRepo, apple *provider.Apple, google *provider.Google, products []model.Product) (*Manager, error) {
-	if err := data.Validate(products); err != nil {
+	catalog, err := NewCatalog(products)
+	if err != nil {
 		return nil, err
 	}
 	m := &Manager{
 		cfg:       cfg,
-		products:  make(map[string]model.Product, len(products)),
+		catalog:   catalog,
 		providers: make(map[string]provider.Provider, 2),
 		apple:     apple,
 		repo:      r,
-		attempts:  make(map[int64]*attempt),
-	}
-	for _, p := range products {
-		m.products[p.ID] = p
 	}
 	if apple != nil {
 		m.providers[model.PlatformApple] = apple
@@ -81,57 +63,32 @@ func New(cfg config.Pay, r repo.OrderRepo, apple *provider.Apple, google *provid
 	if google != nil {
 		m.providers[model.PlatformGoogle] = google
 	}
+	m.delivery = newDeliveryEngine(cfg, r)
 	return m, nil
 }
 
 // SetDeliverer 注入发货通道。
-func (m *Manager) SetDeliverer(d Deliverer) { m.deliverer = d }
+func (m *Manager) SetDeliverer(d Deliverer) { m.delivery.SetDeliverer(d) }
 
-// ReplaceProducts 热更商品表。
+// ReplaceProducts 热更商品表；校验失败保留旧快照。
 func (m *Manager) ReplaceProducts(products []model.Product) error {
-	if err := data.Validate(products); err != nil {
-		return err
-	}
-	next := make(map[string]model.Product, len(products))
-	for _, p := range products {
-		next[p.ID] = p
-	}
-	m.mu.Lock()
-	m.products = next
-	m.mu.Unlock()
-	return nil
+	return m.catalog.Replace(products)
 }
 
 // Products 返回指定平台可售商品。
 func (m *Manager) Products(platform string) []model.Product {
-	if platform == "" {
-		platform = model.PlatformApple
-	}
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	out := make([]model.Product, 0, len(m.products))
-	for _, p := range m.products {
-		if !p.Enabled || p.StoreProductID(platform) == "" {
-			continue
-		}
-		out = append(out, p)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
+	return m.catalog.Products(platform)
 }
 
 // GetProduct 读取商品。
 func (m *Manager) GetProduct(productID string) (model.Product, bool) {
-	m.mu.RLock()
-	p, ok := m.products[productID]
-	m.mu.RUnlock()
-	return p, ok
+	return m.catalog.Get(productID)
 }
 
 // CreateOrder 创建待支付订单。
 func (m *Manager) CreateOrder(ctx context.Context, uid, roleID int64, productID, platform, clientOrderID string) (*model.Order, error) {
 	if uid <= 0 || roleID <= 0 {
-		return nil, fmt.Errorf("uid/role_id required")
+		return nil, fmt.Errorf("%w: uid/role_id required", ErrRequestInvalid)
 	}
 	if platform != model.PlatformApple && platform != model.PlatformGoogle {
 		return nil, ErrPlatform
@@ -200,7 +157,7 @@ func (m *Manager) SubmitReceipt(ctx context.Context, in SubmitInput) (*model.Ord
 		}
 	} else {
 		if in.ProductID == "" || in.Platform == "" {
-			return nil, fmt.Errorf("order_id or product_id+platform required")
+			return nil, fmt.Errorf("%w: order_id or product_id+platform required", ErrRequestInvalid)
 		}
 		o, err = m.CreateOrder(ctx, in.UID, in.RoleID, in.ProductID, in.Platform, in.ClientOrderID)
 		if err != nil {
@@ -211,7 +168,7 @@ func (m *Manager) SubmitReceipt(ctx context.Context, in SubmitInput) (*model.Ord
 	if o.UID != in.UID {
 		return nil, ErrOrderOwner
 	}
-	if o.Status == model.StatusRefunded || o.Status == model.StatusRevoked {
+	if o.Status == model.StatusRefunded || o.Status == model.StatusRevoked || o.Status == model.StatusDeliveryFailed {
 		return nil, ErrOrderStatus
 	}
 	if o.Status == model.StatusDelivered {
@@ -231,8 +188,9 @@ func (m *Manager) SubmitReceipt(ctx context.Context, in SubmitInput) (*model.Ord
 	}
 	p, ok := m.providers[o.Platform]
 	if !ok {
-		return nil, fmt.Errorf("%w: %s provider not configured", ErrPlatform, o.Platform)
+		return nil, fmt.Errorf("%w: %s", ErrProviderNotConfigured, o.Platform)
 	}
+	verifyStart := time.Now()
 	v, err := p.Verify(ctx, &model.VerifyInput{
 		Order:         o,
 		ProductID:     o.StoreProductID,
@@ -241,21 +199,25 @@ func (m *Manager) SubmitReceipt(ctx context.Context, in SubmitInput) (*model.Ord
 		Receipt:       in.Receipt,
 	})
 	if err != nil {
+		observeProviderVerify(o.Platform, provider.Result(err), verifyStart)
 		return nil, err
 	}
+	observeProviderVerify(o.Platform, "ok", verifyStart)
 	if v.ProductID != "" && o.StoreProductID != "" && v.ProductID != o.StoreProductID {
 		return nil, fmt.Errorf("%w: receipt product %q", provider.ErrProductMismatch, v.ProductID)
 	}
 	paid, err := m.repo.MarkPaid(ctx, o.OrderID, v.TransactionID, v.OriginalTransactionID, v.PurchaseToken, v.Environment, time.Now())
 	if err != nil {
 		if dbmongo.IsDuplicate(err) {
-			return nil, fmt.Errorf("transaction already used")
+			return nil, fmt.Errorf("%w: transaction", ErrTransactionUsed)
 		}
 		return nil, err
 	}
 	go m.finalize(o, v)
 	if paid.Status != model.StatusDelivered {
-		m.Deliver(context.Background(), paid)
+		if err := m.delivery.Deliver(context.Background(), paid); err != nil {
+			deliverLog.Warnf("pay deliver order=%d: %v", paid.OrderID, err)
+		}
 	}
 	return paid, nil
 }
@@ -293,29 +255,48 @@ func (m *Manager) QueryOrder(ctx context.Context, uid, orderID int64) (*model.Or
 }
 
 // HandleAppleNotification 处理退款/撤销通知。
+// transactionId 存在时只按入账交易号精确查询；只有缺失时才回退原交易号最新订单。
 func (m *Manager) HandleAppleNotification(ctx context.Context, signedPayload string) (*model.Order, error) {
 	if m.apple == nil {
-		return nil, fmt.Errorf("apple provider not configured")
+		return nil, fmt.Errorf("%w: apple", ErrProviderNotConfigured)
 	}
 	n, err := m.apple.VerifyNotification(signedPayload)
 	if err != nil {
+		payAppleNotifications.WithLabelValues("unknown", provider.Result(err)).Inc()
 		return nil, err
 	}
-	txID := n.TransactionID
-	if txID == "" {
-		txID = n.OriginalID
-	}
-	o, ok, err := m.repo.GetByTransaction(ctx, model.PlatformApple, txID)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, repo.ErrOrderNotFound
+	var (
+		o  *model.Order
+		ok bool
+	)
+	if n.TransactionID != "" {
+		o, ok, err = m.repo.GetByProviderTransaction(ctx, model.PlatformApple, n.TransactionID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			payAppleNotifications.WithLabelValues(n.NotificationType, "not_found").Inc()
+			return nil, repo.ErrOrderNotFound
+		}
+	} else {
+		if n.OriginalID == "" {
+			return nil, fmt.Errorf("%w: empty transaction id", ErrRequestInvalid)
+		}
+		o, ok, err = m.repo.GetByOriginalTransactionLatest(ctx, model.PlatformApple, n.OriginalID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			payAppleNotifications.WithLabelValues(n.NotificationType, "not_found").Inc()
+			return nil, repo.ErrOrderNotFound
+		}
+		deliverLog.Warnf("apple notification without transaction id, fallback original=%s order=%d", n.OriginalID, o.OrderID)
 	}
 	switch n.NotificationType {
 	case "REFUND", "REVOKE":
 		revoked := n.NotificationType == "REVOKE"
 		if err := m.repo.MarkRefunded(ctx, o.OrderID, revoked, time.Now()); err != nil {
+			payAppleNotifications.WithLabelValues(n.NotificationType, "error").Inc()
 			return nil, err
 		}
 		o.Status = model.StatusRefunded
@@ -323,5 +304,21 @@ func (m *Manager) HandleAppleNotification(ctx context.Context, signedPayload str
 			o.Status = model.StatusRevoked
 		}
 	}
+	payAppleNotifications.WithLabelValues(n.NotificationType, "ok").Inc()
 	return o, nil
+}
+
+// Deliver 触发一次发货，主要供内部和测试调用。
+func (m *Manager) Deliver(ctx context.Context, o *model.Order) error {
+	return m.delivery.Deliver(ctx, o)
+}
+
+// OnDeliverAck 处理 game 发货回执。
+func (m *Manager) OnDeliverAck(orderID int64, online bool, code int32, reason string) {
+	m.delivery.OnDeliverAck(orderID, online, code, reason)
+}
+
+// RunJobs 启动后台对账。
+func (m *Manager) RunJobs(ctx context.Context) {
+	m.delivery.RunJobs(ctx)
 }

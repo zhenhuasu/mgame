@@ -12,6 +12,7 @@ type Pay struct {
 	Listen string `yaml:"listen"`
 	// Apple 通知/健康检查 HTTP 监听地址
 	HTTPListen string  `yaml:"httpListen"`
+	HTTP       PayHTTP `yaml:"http"`
 	LogLevel   string  `yaml:"logLevel"`
 	Log        Logging `yaml:"log"`
 	Metrics    Metrics `yaml:"metrics"`
@@ -37,6 +38,34 @@ type PayData struct {
 	ProductsFile string `yaml:"productsFile"`
 }
 
+// PayHTTP Apple 通知/健康检查 HTTP 超时与请求体限制。
+type PayHTTP struct {
+	ReadHeaderTimeoutSeconds int   `yaml:"readHeaderTimeoutSeconds"`
+	ReadTimeoutSeconds       int   `yaml:"readTimeoutSeconds"`
+	WriteTimeoutSeconds      int   `yaml:"writeTimeoutSeconds"`
+	IdleTimeoutSeconds       int   `yaml:"idleTimeoutSeconds"`
+	MaxBodyBytes             int64 `yaml:"maxBodyBytes"`
+}
+
+// ApplyDefaults 填充 HTTP 默认值。
+func (h *PayHTTP) ApplyDefaults() {
+	if h.ReadHeaderTimeoutSeconds <= 0 {
+		h.ReadHeaderTimeoutSeconds = 5
+	}
+	if h.ReadTimeoutSeconds <= 0 {
+		h.ReadTimeoutSeconds = 10
+	}
+	if h.WriteTimeoutSeconds <= 0 {
+		h.WriteTimeoutSeconds = 10
+	}
+	if h.IdleTimeoutSeconds <= 0 {
+		h.IdleTimeoutSeconds = 60
+	}
+	if h.MaxBodyBytes <= 0 {
+		h.MaxBodyBytes = 2 << 20
+	}
+}
+
 // PayOrder 订单与发货参数。
 type PayOrder struct {
 	// 未支付订单过期秒数
@@ -47,6 +76,10 @@ type PayOrder struct {
 	DeliverMaxAttempts int `yaml:"deliverMaxAttempts"`
 	// 发货重试间隔毫秒
 	RetryIntervalMs int `yaml:"retryIntervalMs"`
+	// 后台对账周期秒数
+	JobIntervalSeconds int `yaml:"jobIntervalSeconds"`
+	// 单轮重试/租约回收批次
+	RetryBatchSize int `yaml:"retryBatchSize"`
 	// 离线邮件标题/正文
 	MailTitle   string `yaml:"mailTitle"`
 	MailContent string `yaml:"mailContent"`
@@ -65,6 +98,12 @@ func (o *PayOrder) ApplyDefaults() {
 	}
 	if o.RetryIntervalMs <= 0 {
 		o.RetryIntervalMs = 5000
+	}
+	if o.JobIntervalSeconds <= 0 {
+		o.JobIntervalSeconds = 30
+	}
+	if o.RetryBatchSize <= 0 {
+		o.RetryBatchSize = 200
 	}
 	if o.MailTitle == "" {
 		o.MailTitle = "支付到账通知"
@@ -137,6 +176,7 @@ func LoadPay(path string) (*Pay, error) {
 	}
 	cfg.Registry.ApplyDefaults()
 	cfg.Mongo.ApplyDefaults()
+	cfg.HTTP.ApplyDefaults()
 	cfg.Order.ApplyDefaults()
 	cfg.Apple.ApplyDefaults()
 	if cfg.Data.ProductsFile == "" {
@@ -150,6 +190,9 @@ func LoadPay(path string) (*Pay, error) {
 	}
 	if cfg.ServerID == "" {
 		return nil, errf("serverId required")
+	}
+	if cfg.HTTP.MaxBodyBytes <= 0 {
+		return nil, errf("http.maxBodyBytes must be >0")
 	}
 	if cfg.Apple.Enabled && cfg.Apple.BundleID == "" {
 		return nil, errf("apple.bundleId required")
@@ -187,4 +230,16 @@ func (o PayOrder) DeliverTimeout() time.Duration {
 // RetryInterval 发货重试间隔。
 func (o PayOrder) RetryInterval() time.Duration {
 	return time.Duration(o.RetryIntervalMs) * time.Millisecond
+}
+
+// DeliveryLease 发货租约时长。
+// 租约必须长于单次 ACK 等待，给网络抖动和写库留出余量；
+// 进程崩溃后，对账任务只处理超过该时长的 delivering 订单。
+func (o PayOrder) DeliveryLease() time.Duration {
+	return o.DeliverTimeout() + o.RetryInterval()
+}
+
+// JobInterval 后台对账周期。
+func (o PayOrder) JobInterval() time.Duration {
+	return time.Duration(o.JobIntervalSeconds) * time.Second
 }

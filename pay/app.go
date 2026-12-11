@@ -5,6 +5,9 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 
 	"github.com/zhenhuasu/mgame/config"
 	"github.com/zhenhuasu/mgame/core/mongo"
@@ -42,6 +45,11 @@ func run(ctx context.Context, cfg *config.Pay) error {
 	if err := orderRepo.EnsureIndexes(ctx); err != nil {
 		return err
 	}
+	// 存量进程可能留下没有租约的 delivering 订单；启动时补当前时间，
+	// 首轮对账即可回收。该操作幂等，可重复执行。
+	if _, err := orderRepo.BackfillDeliveryLeases(ctx, time.Now()); err != nil {
+		return err
+	}
 
 	var apple *provider.Apple
 	if cfg.Apple.Enabled {
@@ -64,7 +72,12 @@ func run(ctx context.Context, cfg *config.Pay) error {
 	go mgr.RunJobs(ctx)
 	go watchReload(ctx, cfg, mgr)
 
-	httpSrv := payhttp.New(*cfg, mgr)
+	httpSrv := payhttp.New(*cfg, mgr, func(ctx context.Context) error {
+		if err := db.Raw().Ping(ctx, readpref.Primary()); err != nil {
+			return err
+		}
+		return kv.Raw().Ping(ctx).Err()
+	})
 	if err := httpSrv.Start(ctx); err != nil {
 		return err
 	}

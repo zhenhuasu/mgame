@@ -97,7 +97,10 @@ func (a *Apple) Verify(ctx context.Context, in *model.VerifyInput) (*model.Verif
 	if productID == "" {
 		productID = in.Order.StoreProductID
 	}
-	txn := findAppleTxn(resp, productID, in.TransactionID)
+	txn, err := selectAppleTxn(resp, productID, in.TransactionID, time.Now())
+	if err != nil {
+		return nil, err
+	}
 	if txn == nil {
 		return nil, fmt.Errorf("%w: transaction/product not found", ErrProductMismatch)
 	}
@@ -113,7 +116,7 @@ func (a *Apple) Verify(ctx context.Context, in *model.VerifyInput) (*model.Verif
 		Currency:              in.Order.Currency,
 	}
 	if v.TransactionID == "" {
-		v.TransactionID = txn.OriginalTransactionID
+		return nil, fmt.Errorf("%w: missing transaction id", ErrInvalidReceipt)
 	}
 	if txn.ExpiresDateMS != "" {
 		ms, err := strconv.ParseInt(txn.ExpiresDateMS, 10, 64)
@@ -145,38 +148,22 @@ func (a *Apple) post(ctx context.Context, url, receipt string) (*appleVerifyResp
 	req.Header.Set("Content-Type", "application/json")
 	res, err := a.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("apple verifyReceipt: %w", err)
+		return nil, unavailable("apple verifyReceipt", 0, err)
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if err != nil {
-		return nil, err
+		return nil, unavailable("apple verifyReceipt read", res.StatusCode, err)
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("apple verifyReceipt http %d: %s", res.StatusCode, string(raw))
+		if res.StatusCode >= 500 || res.StatusCode == http.StatusTooManyRequests {
+			return nil, unavailable("apple verifyReceipt", res.StatusCode, fmt.Errorf("%s", string(raw)))
+		}
+		return nil, rejected("apple verifyReceipt", res.StatusCode, fmt.Errorf("%s", string(raw)))
 	}
 	var out appleVerifyResponse
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("apple verifyReceipt decode: %w", err)
+		return nil, rejected("apple verifyReceipt decode", res.StatusCode, err)
 	}
 	return &out, nil
-}
-
-func findAppleTxn(resp *appleVerifyResponse, productID, txnID string) *appleTxn {
-	var candidates []appleTxn
-	if resp.Receipt != nil {
-		candidates = append(candidates, resp.Receipt.InApp...)
-	}
-	candidates = append(candidates, resp.LatestReceiptInfo...)
-	for i := range candidates {
-		t := &candidates[i]
-		if txnID != "" && t.TransactionID != txnID && t.OriginalTransactionID != txnID {
-			continue
-		}
-		if productID != "" && t.ProductID != "" && t.ProductID != productID {
-			continue
-		}
-		return t
-	}
-	return nil
 }

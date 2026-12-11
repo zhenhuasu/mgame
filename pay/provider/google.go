@@ -37,7 +37,7 @@ func (g *Google) service(ctx context.Context) (*androidpublisher.Service, error)
 	}
 	svc, err := androidpublisher.NewService(ctx, opts...)
 	if err != nil {
-		return nil, fmt.Errorf("google publisher service: %w", err)
+		return nil, unavailable("google publisher service", 0, err)
 	}
 	g.svc = svc
 	return svc, nil
@@ -64,7 +64,7 @@ func (g *Google) verifyProduct(ctx context.Context, svc *androidpublisher.Servic
 	}
 	p, err := svc.Purchases.Products.Get(g.cfg.PackageName, productID, in.PurchaseToken).Context(ctx).Do()
 	if err != nil {
-		return nil, fmt.Errorf("google product get: %w", err)
+		return nil, googleErr("google product get", err)
 	}
 	if p.PurchaseState != 0 {
 		return nil, fmt.Errorf("%w: google purchase state %d", ErrInvalidReceipt, p.PurchaseState)
@@ -93,7 +93,7 @@ func (g *Google) verifySubscription(ctx context.Context, svc *androidpublisher.S
 	}
 	sub, err := svc.Purchases.Subscriptionsv2.Get(g.cfg.PackageName, in.PurchaseToken).Context(ctx).Do()
 	if err != nil {
-		return nil, fmt.Errorf("google subscription get: %w", err)
+		return nil, googleErr("google subscription get", err)
 	}
 	switch sub.SubscriptionState {
 	case "SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD", "SUBSCRIPTION_STATE_CANCELED":
@@ -177,4 +177,14 @@ func ignoreAlready(err error) error {
 		return nil
 	}
 	return err
+}
+
+// googleErr 最小化区分瞬态网络/5xx 与确定性拒绝。
+// 完整结构化 googleapi.Error 分类可后续扩展。
+func googleErr(op string, err error) error {
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "timeout") || strings.Contains(msg, "temporar") || strings.Contains(msg, "unavailable") {
+		return unavailable(op, 0, err)
+	}
+	return rejected(op, 0, err)
 }
