@@ -6,8 +6,8 @@
 
 部署清单使用 Kustomize 管理，分为三层：
 
-- `base/`：所有环境共用的 Deployment / Service / Ingress / 基础配置，默认连接**外部** etcd、MongoDB、Redis。
-- `dev-deps/`：仅开发环境使用，在集群内部署单副本 etcd / MongoDB / Redis。
+- `base/`：所有环境共用的 Deployment / Service / Ingress / 基础配置，默认连接**外部** etcd、MongoDB、Redis、NATS。
+- `dev-deps/`：仅开发环境使用，在集群内部署单副本 etcd / MongoDB / Redis / NATS JetStream。
 - `overlays/dev/`：开发环境 overlay，引入 `dev-deps` 并替换为开发配置。
 - `overlays/prod/`：生产环境 overlay，只切换镜像 tag，依赖外部 etcd / MongoDB / Redis。
 
@@ -40,17 +40,19 @@ kubectl kustomize deploy/k8s/overlays/dev >/dev/null && echo "kustomize ok"
 - 可访问的 etcd：`etcd.example.com:2379`（占位地址，需替换）
 - 可访问的 MongoDB：`mongodb://mongo.example.com:27017`（占位地址，需替换）
 - 可访问的 Redis：`redis.example.com:6379`（占位地址，需替换）
+- 可访问的 NATS：`nats.example.com:4222`（占位地址，需替换；阶段 1 接入时使用）
 - 镜像仓库可被集群拉取
 - Ingress Controller（默认清单使用 `ingressClassName: nginx`）
 - TLS 证书 Secret（默认名为 `mgame-tls`）
 
-开发 overlay 会自带 etcd / MongoDB / Redis，但要求集群有可用的默认 `StorageClass`，因为三个依赖都使用 PVC：
+开发 overlay 会自带 etcd / MongoDB / Redis / NATS，但要求集群有可用的默认 `StorageClass`，因为四个依赖都使用 PVC：
 
 | 依赖 | 存储请求 |
 |---|---|
 | etcd | `1Gi` |
 | MongoDB | `2Gi` |
 | Redis | `1Gi` |
+| NATS | `1Gi` |
 
 如果没有默认 StorageClass，需要先给 `deploy/k8s/dev-deps/*.yaml` 的 `volumeClaimTemplates` 补上 `storageClassName`。
 
@@ -97,6 +99,7 @@ deploy/k8s/
 │   ├── kustomization.yaml            # dev-deps 入口
 │   ├── etcd.yaml                     # 开发用单副本 etcd
 │   ├── mongo.yaml                    # 开发用单副本 MongoDB
+│   ├── nats.yaml                     # 开发用单副本 NATS JetStream
 │   └── redis.yaml                    # 开发用单副本 Redis
 └── overlays/
     ├── dev/
@@ -151,9 +154,10 @@ deploy/k8s/
 
 | 文件 | 作用 |
 |---|---|
-| `kustomization.yaml` | 引用 `etcd.yaml`、`mongo.yaml`、`redis.yaml` 三个开发依赖。 |
+| `kustomization.yaml` | 引用 `etcd.yaml`、`mongo.yaml`、`nats.yaml`、`redis.yaml` 四个开发依赖。 |
 | `etcd.yaml` | 单副本 etcd 3.5：headless Service `etcd` + StatefulSet + `1Gi` PVC；供服务通过 `etcd:2379` 注册/发现。 |
 | `mongo.yaml` | 单副本 MongoDB 7：headless Service `mongo` + StatefulSet + `2Gi` PVC；供 game/guild/chat/mail/pay/center 使用。 |
+| `nats.yaml` | 单副本 NATS 2.10 JetStream：headless Service `nats`（4222/8222）+ StatefulSet + `1Gi` PVC；阶段 0 尚未被业务服务使用。 |
 | `redis.yaml` | 单副本 Redis 7（AOF 开启）：headless Service `redis` + StatefulSet + `1Gi` PVC；供 game/rank/guild/chat/mail/pay/center 使用。 |
 
 ### 2.4 `overlays/dev/` 文件说明
@@ -280,7 +284,7 @@ kubectl -n mgame create secret tls mgame-tls \
 
 - `mgame` 命名空间
 - 9 个业务服务
-- 单副本 etcd / MongoDB / Redis（带 PVC）
+- 单副本 etcd / MongoDB / Redis / NATS JetStream（带 PVC）
 
 命令：
 
@@ -325,7 +329,7 @@ kubectl -n mgame exec -it etcd-0 -- \
 
 ## 5. 部署生产 / 外部依赖环境
 
-生产 overlay 不部署 etcd / MongoDB / Redis，使用外部依赖。部署前确认：
+生产 overlay 不部署 etcd / MongoDB / Redis / NATS，使用外部依赖。部署前确认：
 
 1. 已准备好生产 `mgame-config` Secret（内容参考 `base/config/*.yaml`，替换外部地址与密钥）。
 2. 已确认 `advertise`、Ingress host、TLS Secret 与实际域名一致。

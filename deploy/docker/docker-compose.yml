@@ -33,6 +33,23 @@ services:
     logging: *default-logging
     networks: [mgame]
 
+  nats:
+    image: nats:2.10-alpine
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports:
+      - "127.0.0.1:4222:4222"
+      - "127.0.0.1:8222:8222"
+    volumes:
+      - nats-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8222/healthz >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [mgame]
+
   mongo:
     image: mongo:7
     volumes:
@@ -402,6 +419,7 @@ volumes:
   etcd-data:
   mongo-data:
   redis-data:
+  nats-data:
 
 networks:
   mgame:

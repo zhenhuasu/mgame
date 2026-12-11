@@ -19,7 +19,8 @@ mgame/
 │   ├── redislock/       # 基于 Redis 的分布式锁（SET NX PX + token 校验释放/续期）
 │   ├── mongo/           # MongoDB 连接 + 泛型 CRUD/索引助手（fail-fast）
 │   ├── metrics/         # Prometheus 指标注册、HTTP 暴露、通用后端/连接指标
-│   └── scheduler/       # 通用定时调度（At/Every/Daily，RunInQueue/RunAsync）
+│   ├── scheduler/       # 通用定时调度（At/Every/Daily，RunInQueue/RunAsync）
+│   └── mq/              # MQ 抽象 + NATS JetStream 连接器（阶段 0 基础设施，服务尚未接入）
 ├── gate/                # 网关服务：ws/wss 接入客户端，tcp 连 game/rank
 │   ├── main.go          # 入口：配置 + net.Init
 │   ├── app.go           # 装配：前端/后端/rank/登录态接线 + 自注册 + 事件循环
@@ -122,7 +123,7 @@ mgame/
 
 ## 快速开始
 
-需要 Go 1.26+、本机 etcd（2379）、MongoDB（27017）与 Redis（6379）；game/guild/chat/mail/center/pay 依赖 MongoDB 与 Redis，rank 只依赖 Redis，activity 不依赖 Mongo/Redis；各服务默认启用 etcd 注册发现，缺失 etcd 时 center 启动失败、gate 无法被发现。
+需要 Go 1.26+、本机 etcd（2379）、MongoDB（27017）与 Redis（6379）；NATS（4222）为阶段 0 基础设施，当前服务尚未接入；game/guild/chat/mail/center/pay 依赖 MongoDB 与 Redis，rank 只依赖 Redis，activity 不依赖 Mongo/Redis；各服务默认启用 etcd 注册发现，缺失 etcd 时 center 启动失败、gate 无法被发现。
 
 ```bash
 go build ./...
@@ -247,8 +248,8 @@ redis-cli get mgame:pay:order:id                                       # 全局�
 - **镜像**：`Dockerfile` 提供 `gate/game/guild/rank/chat/mail/activity/pay/center` 九个 target，默认镜像仓库 `ghcr.io/zhenhuasu/mgame`、tag `dev`；`game2` 复用 game 镜像，`gate-wss` 复用 gate 镜像；同目录 `docker-bake.hcl` 统一 9 服务多架构构建。
 - **容器配置**：`deploy/docker/config/*.yaml` 是容器专用配置，本地 `config/*.yaml` 保持不变。容器配置把监听地址改为 `0.0.0.0`、etcd/Mongo/Redis 改为 Compose 服务名、关闭文件日志并开启 metrics。
 - **多架构**：默认 `linux/amd64,linux/arm64`，通过 `docker buildx` 构建；Go/Node builder 使用 `BUILDPLATFORM`，最终镜像才切目标架构。
-- **Compose**：包含 etcd/Mongo/Redis + 9 服务，gate `8801`、center `8808`、pay HTTP `8809` 默认只绑定 `127.0.0.1`；metrics `9101-9110` 绑定本机供现有 `deploy/monitoring` 抓取。
-- **K8s**：`deploy/k8s/base` 连接外部 etcd/Mongo/Redis 并全部单副本，镜像来自 GHCR；`overlays/dev` 引入单副本 `dev-deps` 并生成开发配置 Secret；`overlays/prod` 使用 `latest` 兜底，生产必须预创建 `mgame-config`（base 已不再生成 Secret）。详细部署步骤与每个文件的作用见 [deploy/k8s/README.md](deploy/k8s/README.md)。
+- **Compose**：包含 etcd/Mongo/Redis/NATS + 9 服务，gate `8801`、center `8808`、pay HTTP `8809` 默认只绑定 `127.0.0.1`；metrics `9101-9110` 绑定本机供现有 `deploy/monitoring` 抓取。
+- **K8s**：`deploy/k8s/base` 连接外部 etcd/Mongo/Redis（NATS 可选）并全部单副本，镜像来自 GHCR；`overlays/dev` 引入单副本 `dev-deps`（含 NATS）并生成开发配置 Secret；`overlays/prod` 使用 `latest` 兜底，生产必须预创建 `mgame-config`（base 已不再生成 Secret）。详细部署步骤与每个文件的作用见 [deploy/k8s/README.md](deploy/k8s/README.md)。
 - **CI/CD**：GitHub Actions + GHCR；PR 跑数据/协议/Go/Web/K8s/镜像检查，`main` 推 `sha-*`+`dev` 并部署开发环境，稳定 `vX.Y.Z` tag 在 production Environment 审批后部署生产。见 [.github/workflows/README.md](.github/workflows/README.md)。
 - **单副本限制**：当前 `advertise` 是静态配置，K8s 多副本会让多个 Pod 注册同一地址；需要多 game 副本时再改 StatefulSet/headless 或每 Pod 配置注入。
 
@@ -329,6 +330,7 @@ make k8s-render
 | `registry.endpoints` | etcd 地址，**非空即启用**；仓库默认已启用；空 = 不注册且回退静态，center 无法发现 gate |
 | `registry.prefix` | etcd 键前缀，空 = `/mgame` |
 | `registry.ttl` | 租约秒数，默认 10s |
+| `mq.*` | 阶段 0 NATS JetStream 配置（enabled/addrs/prefix/超时/重连/streamReplicas/认证/consumer），当前服务尚未接入 |
 | `mongo.uri` | MongoDB 连接串，**空 = game/guild 启动失败** |
 | `mongo.database` | 数据库名，空 = `mgame` |
 | `redis.addr` | 各服务共用的 Redis 地址，**空 = game/guild 启动失败** |
