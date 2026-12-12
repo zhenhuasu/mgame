@@ -13,8 +13,9 @@ python3 tools/excelgen/gen.py \
   --schema-json data/generated/schema.json \
   --go-schema gamedata/schema_gen.go \
   --go-loaders gamedata/load_gen.go \
-  --go-validators gamedata/validate_gen.go
-gofmt -w gamedata/schema_gen.go gamedata/load_gen.go gamedata/validate_gen.go
+  --go-validators gamedata/validate_gen.go \
+  --go-data gamedata/dataconfig_gen.go
+gofmt -w gamedata/schema_gen.go gamedata/load_gen.go gamedata/validate_gen.go gamedata/dataconfig_gen.go
 
 # 2) *.proto → descriptor + Go 类型。先清掉旧生成文件，避免同一 message 重复定义。
 rm -f gamedata/pb/*.pb.go

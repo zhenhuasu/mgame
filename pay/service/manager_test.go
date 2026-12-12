@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/zhenhuasu/mgame/config"
+	"github.com/zhenhuasu/mgame/gamedata"
+	datapb "github.com/zhenhuasu/mgame/gamedata/pb"
 	"github.com/zhenhuasu/mgame/pay/model"
 	"github.com/zhenhuasu/mgame/pay/repo"
 )
@@ -95,7 +97,7 @@ func (f *fakeRepo) GetByOriginalTransactionLatest(_ context.Context, platform, o
 	cp := *latest
 	return &cp, true, nil
 }
-func (f *fakeRepo) GetByClientOrder(_ context.Context, uid int64, productID, clientOrderID string) (*model.Order, bool, error) {
+func (f *fakeRepo) GetByClientOrder(_ context.Context, uid, productID int64, clientOrderID string) (*model.Order, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, o := range f.orders {
@@ -264,15 +266,15 @@ func testManager(t *testing.T, r repo.OrderRepo) *Manager {
 	cfg := config.Pay{}
 	cfg.Order.ApplyDefaults()
 	cfg.Order.DeliverTimeoutMs = 1000
-	products := []model.Product{{
-		ID:             "diamond_60",
+	products := []*datapb.PaymentProduct{{
+		Id:             60,
 		Name:           "60钻石",
-		Type:           model.ProductTypeConsumable,
-		AppleProductID: "com.game.diamond60",
+		Type:           string(model.ProductTypeConsumable),
+		AppleProductId: "com.game.diamond60",
 		Price:          6,
 		Currency:       "CNY",
 		Enabled:        true,
-		Rewards:        []model.Reward{{Type: 2, ID: 2, Count: 60}},
+		Rewards:        []*datapb.Reward{{Type: int32(gamedata.RewardTypeCurrency), Id: 2, Count: 60}},
 	}}
 	m, err := New(cfg, r, nil, nil, products)
 	if err != nil {
@@ -284,11 +286,11 @@ func testManager(t *testing.T, r repo.OrderRepo) *Manager {
 func TestCreateOrderIdempotentByClientOrder(t *testing.T) {
 	r := newFakeRepo()
 	m := testManager(t, r)
-	a, err := m.CreateOrder(context.Background(), 1, 2, "diamond_60", model.PlatformApple, "client-1")
+	a, err := m.CreateOrder(context.Background(), 1, 2, 60, model.PlatformApple, "client-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := m.CreateOrder(context.Background(), 1, 2, "diamond_60", model.PlatformApple, "client-1")
+	b, err := m.CreateOrder(context.Background(), 1, 2, 60, model.PlatformApple, "client-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +307,7 @@ func TestDeliverWaitsForOfflineMailAck(t *testing.T) {
 	m := testManager(t, r)
 	d := &fakeDeliverer{online: 0, offline: true}
 	m.SetDeliverer(d)
-	o, err := m.CreateOrder(context.Background(), 1, 2, "diamond_60", model.PlatformApple, "")
+	o, err := m.CreateOrder(context.Background(), 1, 2, 60, model.PlatformApple, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +337,7 @@ func TestDeliverMarksDeliveredOnOnlineAck(t *testing.T) {
 	m := testManager(t, r)
 	d := &fakeDeliverer{online: 1, offline: true}
 	m.SetDeliverer(d)
-	o, err := m.CreateOrder(context.Background(), 1, 2, "diamond_60", model.PlatformApple, "")
+	o, err := m.CreateOrder(context.Background(), 1, 2, 60, model.PlatformApple, "")
 	if err != nil {
 		t.Fatal(err)
 	}

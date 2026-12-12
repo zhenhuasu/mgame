@@ -49,9 +49,9 @@ type roleDoc struct {
 
 // roleTaskDoc 角色任务进度（内嵌 roles.tasks）
 type roleTaskDoc struct {
-	TaskID   string `bson:"task_id"`
-	Progress int64  `bson:"progress"`
-	Status   int32  `bson:"status"`
+	TaskID   int64 `bson:"task_id"`
+	Progress int64 `bson:"progress"`
+	Status   int32 `bson:"status"`
 }
 
 // roleItemDoc 角色道具（内嵌 roles.items）
@@ -68,7 +68,7 @@ type roleCurrencyDoc struct {
 
 // roleActivityDoc 角色活动进度（内嵌 roles.activities）
 type roleActivityDoc struct {
-	ActivityID    string `bson:"activity_id"`
+	ActivityID    int64  `bson:"activity_id"`
 	RoundStart    int64  `bson:"round_start,omitempty"`
 	Progress      int64  `bson:"progress"`
 	Claimed       bool   `bson:"claimed"`

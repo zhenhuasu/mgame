@@ -58,5 +58,4 @@ role:
   maxLevel: 100
 
 data:
-  itemsFile: "data/generated/items.pb"
-  tasksFile: "data/generated/tasks.pb"
+  dir: "data/generated"

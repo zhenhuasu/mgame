@@ -67,7 +67,7 @@ func TestLoadMissingAndCorrupt(t *testing.T) {
 func TestValidateTaskItemsRejectsUnknownItem(t *testing.T) {
 	items := &pb.ItemTable{Items: []*pb.Item{{Id: 1, Name: "a"}}}
 	tasks := &pb.TaskTable{Tasks: []*pb.Task{{
-		Id:            "t",
+		Id:            1,
 		Name:          "T",
 		ConditionType: "level",
 		Target:        1,
@@ -83,8 +83,8 @@ func TestValidateTaskItemsRejectsUnknownItem(t *testing.T) {
 
 func TestValidateTasksRejectsCycle(t *testing.T) {
 	table := &pb.TaskTable{Tasks: []*pb.Task{
-		{Id: "a", Name: "A", ConditionType: "level", Target: 1, PrevTaskId: "b", Rewards: []*pb.Reward{{Type: 1, Id: 1, Count: 1}}},
-		{Id: "b", Name: "B", ConditionType: "level", Target: 1, PrevTaskId: "a", Rewards: []*pb.Reward{{Type: 1, Id: 1, Count: 1}}},
+		{Id: 1, Name: "A", ConditionType: "level", Target: 1, PrevTaskId: 2, Rewards: []*pb.Reward{{Type: 1, Id: 1, Count: 1}}},
+		{Id: 2, Name: "B", ConditionType: "level", Target: 1, PrevTaskId: 1, Rewards: []*pb.Reward{{Type: 1, Id: 1, Count: 1}}},
 	}}
 	if err := ValidateTasks(table); err == nil {
 		t.Fatal("expected cycle error")
@@ -100,7 +100,7 @@ func TestValidateItemsRejectsBadUsable(t *testing.T) {
 
 func TestValidateActivitiesRejectsBadReward(t *testing.T) {
 	table := &pb.ActivityTable{Activities: []*pb.Activity{{
-		Id:            "a",
+		Id:            1,
 		Name:          "A",
 		Schedule:      &pb.Schedule{Type: "fixed"},
 		ConditionType: "level",
@@ -128,5 +128,32 @@ func TestLoadRoundTrip(t *testing.T) {
 	}
 	if len(got.Items) != 1 || got.Items[0].Name != "a" {
 		t.Fatalf("unexpected table: %+v", got)
+	}
+}
+
+func TestLoadAllAndReadOnlyTable(t *testing.T) {
+	data, err := LoadAll(filepath.Join("..", "data", "generated"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.Tasks.Len() != 3 || data.Items.Len() != 3 || data.Activities.Len() != 4 || data.Payments.Len() != 2 {
+		t.Fatalf("unexpected counts: tasks=%d items=%d activities=%d payments=%d",
+			data.Tasks.Len(), data.Items.Len(), data.Activities.Len(), data.Payments.Len())
+	}
+	if task, ok := data.Tasks.Get(1); !ok || task.Id != 1 {
+		t.Fatalf("task 1 = %+v ok=%v", task, ok)
+	}
+	if _, ok := data.Tasks.Get(9999); ok {
+		t.Fatal("unexpected task 9999")
+	}
+	ids := data.Items.IDs()
+	ids[0] = 9999
+	if again := data.Items.IDs(); again[0] == 9999 {
+		t.Fatal("IDs must return a copy")
+	}
+	all := data.Items.All()
+	all[0] = nil
+	if again := data.Items.All(); again[0] == nil {
+		t.Fatal("All must return a copy")
 	}
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/gamedata"
+	datapb "github.com/zhenhuasu/mgame/gamedata/pb"
 )
 
 // TaskEventKind 任务进度事件类型（后续可扩展击杀/收集等）
@@ -25,15 +26,11 @@ type TaskEvent struct {
 
 // TaskTrigger 任务条件：不同条件类型实现该接口即可扩展
 type TaskTrigger interface {
-	// Kind 该条件响应的事件类型
 	Kind() TaskEventKind
-	// Init 从角色当前状态计算绝对初始进度；ok=false 表示仅事件驱动
 	Init(role *model.Role) (progress int64, ok bool)
-	// Apply 按事件更新进度（增量或绝对，由实现决定）
 	Apply(progress int64, ev TaskEvent) int64
 }
 
-// levelTrigger 等级条件：进度 = 角色等级
 type levelTrigger struct{}
 
 func (levelTrigger) Kind() TaskEventKind { return TaskEventLevel }
@@ -50,7 +47,7 @@ func (levelTrigger) Apply(progress int64, ev TaskEvent) int64 {
 // TaskRewardGranter 任务奖励发放接口（道具系统预留；未注入时仅记录日志）
 type TaskRewardGranter interface {
 	GrantTaskReward(ctx context.Context, uid int64, role *model.Role,
-		def TaskDef, rewards []model.TaskReward) error
+		def *datapb.Task, rewards []model.TaskReward) error
 }
 
 // TaskChange 任务变化类型（与 proto TaskChange 对应）
@@ -66,68 +63,69 @@ const (
 
 // TaskChangeEvent 单次任务变化（持久化后用于推送）
 type TaskChangeEvent struct {
-	Def    TaskDef
+	Def    *datapb.Task
 	Task   model.RoleTask
 	Change TaskChange
 }
 
 // TaskView 任务定义 + 当前进度（回包用）
 type TaskView struct {
-	Def  TaskDef
+	Def  *datapb.Task
 	Task model.RoleTask
 }
 
 // TaskEngine 任务规则引擎（纯计算，不碰 IO）
 type TaskEngine struct {
-	defs     []TaskDef
-	byID     map[string]TaskDef
+	defs     []*datapb.Task
+	byID     map[int64]*datapb.Task
 	triggers map[gamedata.TaskConditionType]TaskTrigger
 }
 
 // NewTaskEngine 校验定义并注册条件类型；数据非法时返回 error（启动 fail-fast）
-func NewTaskEngine(defs []TaskDef) (*TaskEngine, error) {
+func NewTaskEngine(defs []*datapb.Task) (*TaskEngine, error) {
 	e := &TaskEngine{
 		defs: defs,
-		byID: make(map[string]TaskDef, len(defs)),
+		byID: make(map[int64]*datapb.Task, len(defs)),
 		triggers: map[gamedata.TaskConditionType]TaskTrigger{
 			gamedata.TaskConditionTypeLevel: levelTrigger{},
 		},
 	}
 	for _, def := range defs {
-		if def.ID == "" {
+		if def.Id <= 0 {
 			return nil, fmt.Errorf("task id required")
 		}
-		if _, dup := e.byID[def.ID]; dup {
-			return nil, fmt.Errorf("duplicate task id %q", def.ID)
+		if _, dup := e.byID[def.Id]; dup {
+			return nil, fmt.Errorf("duplicate task id %d", def.Id)
 		}
 		if def.Target <= 0 {
-			return nil, fmt.Errorf("task %q target must be > 0", def.ID)
+			return nil, fmt.Errorf("task %d target must be > 0", def.Id)
 		}
 		if len(def.Rewards) == 0 {
-			return nil, fmt.Errorf("task %q rewards required", def.ID)
+			return nil, fmt.Errorf("task %d rewards required", def.Id)
 		}
 		for _, r := range def.Rewards {
-			if r.Type == model.RewardTypeNone {
-				return nil, fmt.Errorf("task %q reward type required", def.ID)
+			if !gamedata.RewardType(r.Type).Valid() {
+				return nil, fmt.Errorf("task %d reward type required", def.Id)
 			}
-			if r.ID < 0 {
-				return nil, fmt.Errorf("task %q reward id must be >= 0", def.ID)
+			if r.Id < 0 {
+				return nil, fmt.Errorf("task %d reward id must be >= 0", def.Id)
 			}
 			if r.Count <= 0 {
-				return nil, fmt.Errorf("task %q reward count must be > 0", def.ID)
+				return nil, fmt.Errorf("task %d reward count must be > 0", def.Id)
 			}
 		}
-		if _, ok := e.triggers[def.ConditionType]; !ok {
-			return nil, fmt.Errorf("task %q unsupported condition type %q", def.ID, def.ConditionType)
+		cond := gamedata.TaskConditionType(def.ConditionType)
+		if _, ok := e.triggers[cond]; !ok {
+			return nil, fmt.Errorf("task %d unsupported condition type %q", def.Id, def.ConditionType)
 		}
-		e.byID[def.ID] = def
+		e.byID[def.Id] = def
 	}
 	for _, def := range defs {
-		if def.PrevTaskID == "" {
+		if def.PrevTaskId == 0 {
 			continue
 		}
-		if _, ok := e.byID[def.PrevTaskID]; !ok {
-			return nil, fmt.Errorf("task %q prevTaskId %q not found", def.ID, def.PrevTaskID)
+		if _, ok := e.byID[def.PrevTaskId]; !ok {
+			return nil, fmt.Errorf("task %d prevTaskId %d not found", def.Id, def.PrevTaskId)
 		}
 	}
 	if err := e.checkCycles(); err != nil {
@@ -142,17 +140,17 @@ func (e *TaskEngine) checkCycles() error {
 		visiting  = 1
 		done      = 2
 	)
-	state := make(map[string]int, len(e.defs))
-	var visit func(id string) error
-	visit = func(id string) error {
+	state := make(map[int64]int, len(e.defs))
+	var visit func(id int64) error
+	visit = func(id int64) error {
 		switch state[id] {
 		case visiting:
-			return fmt.Errorf("task dependency cycle at %q", id)
+			return fmt.Errorf("task dependency cycle at %d", id)
 		case done:
 			return nil
 		}
 		state[id] = visiting
-		if prev := e.byID[id].PrevTaskID; prev != "" {
+		if prev := e.byID[id].PrevTaskId; prev != 0 {
 			if err := visit(prev); err != nil {
 				return err
 			}
@@ -161,7 +159,7 @@ func (e *TaskEngine) checkCycles() error {
 		return nil
 	}
 	for _, def := range e.defs {
-		if err := visit(def.ID); err != nil {
+		if err := visit(def.Id); err != nil {
 			return err
 		}
 	}
@@ -169,7 +167,7 @@ func (e *TaskEngine) checkCycles() error {
 }
 
 // Def 按 ID 取任务定义
-func (e *TaskEngine) Def(id string) (TaskDef, bool) {
+func (e *TaskEngine) Def(id int64) (*datapb.Task, bool) {
 	def, ok := e.byID[id]
 	return def, ok
 }
@@ -179,9 +177,9 @@ func (e *TaskEngine) Views(role *model.Role) []TaskView {
 	index := taskIndex(role.Tasks)
 	out := make([]TaskView, 0, len(e.defs))
 	for _, def := range e.defs {
-		t, ok := index[def.ID]
+		t, ok := index[def.Id]
 		if !ok {
-			t = model.RoleTask{TaskID: def.ID, Status: model.TaskInProgress}
+			t = model.RoleTask{TaskID: def.Id, Status: model.TaskInProgress}
 		}
 		out = append(out, TaskView{Def: def, Task: t})
 	}
@@ -196,14 +194,14 @@ func (e *TaskEngine) Sync(role *model.Role) []TaskChangeEvent {
 	for changed := true; changed; {
 		changed = false
 		for _, def := range e.defs {
-			t, exists := work[def.ID]
+			t, exists := work[def.Id]
 			isNew := false
 			if !exists {
 				if !prevSatisfied(def, work) {
 					continue
 				}
-				t = model.RoleTask{TaskID: def.ID, Status: model.TaskInProgress}
-				work[def.ID] = t
+				t = model.RoleTask{TaskID: def.Id, Status: model.TaskInProgress}
+				work[def.Id] = t
 				isNew = true
 				changed = true
 			}
@@ -211,7 +209,8 @@ func (e *TaskEngine) Sync(role *model.Role) []TaskChangeEvent {
 				continue
 			}
 
-			if trig := e.triggers[def.ConditionType]; trig != nil {
+			cond := gamedata.TaskConditionType(def.ConditionType)
+			if trig := e.triggers[cond]; trig != nil {
 				if p, ok := trig.Init(role); ok && p > t.Progress {
 					t.Progress = p
 				}
@@ -219,10 +218,10 @@ func (e *TaskEngine) Sync(role *model.Role) []TaskChangeEvent {
 			if t.Progress > def.Target {
 				t.Progress = def.Target
 			}
-			prev := work[def.ID]
+			prev := work[def.Id]
 			if t.Progress >= def.Target {
 				t.Status = model.TaskCompleted
-				work[def.ID] = t
+				work[def.Id] = t
 				events = append(events, TaskChangeEvent{Def: def, Task: t, Change: TaskChangeCompleted})
 				changed = true
 				continue
@@ -231,7 +230,7 @@ func (e *TaskEngine) Sync(role *model.Role) []TaskChangeEvent {
 				events = append(events, TaskChangeEvent{Def: def, Task: t, Change: TaskChangeUnlocked})
 			}
 			if t.Progress != prev.Progress {
-				work[def.ID] = t
+				work[def.Id] = t
 				if !isNew {
 					events = append(events, TaskChangeEvent{Def: def, Task: t, Change: TaskChangeProgress})
 				}
@@ -248,11 +247,11 @@ func (e *TaskEngine) Apply(role *model.Role, ev TaskEvent) []TaskChangeEvent {
 	work := taskIndex(role.Tasks)
 	completed := false
 	for _, def := range e.defs {
-		t, ok := work[def.ID]
+		t, ok := work[def.Id]
 		if !ok || t.Status != model.TaskInProgress {
 			continue
 		}
-		trig := e.triggers[def.ConditionType]
+		trig := e.triggers[gamedata.TaskConditionType(def.ConditionType)]
 		if trig == nil || trig.Kind() != ev.Kind {
 			continue
 		}
@@ -269,12 +268,12 @@ func (e *TaskEngine) Apply(role *model.Role, ev TaskEvent) []TaskChangeEvent {
 		t.Progress = p
 		if p >= def.Target {
 			t.Status = model.TaskCompleted
-			work[def.ID] = t
+			work[def.Id] = t
 			events = append(events, TaskChangeEvent{Def: def, Task: t, Change: TaskChangeCompleted})
 			completed = true
 			continue
 		}
-		work[def.ID] = t
+		work[def.Id] = t
 		events = append(events, TaskChangeEvent{Def: def, Task: t, Change: TaskChangeProgress})
 	}
 	writeBackTasks(role, work, e.defs)
@@ -285,10 +284,10 @@ func (e *TaskEngine) Apply(role *model.Role, ev TaskEvent) []TaskChangeEvent {
 }
 
 // Reward 标记任务已领取；仅已完成状态可领取
-func (e *TaskEngine) Reward(role *model.Role, taskID string) (TaskChangeEvent, error) {
+func (e *TaskEngine) Reward(role *model.Role, taskID int64) (TaskChangeEvent, error) {
 	def, ok := e.byID[taskID]
 	if !ok {
-		return TaskChangeEvent{}, fmt.Errorf("task %q not found", taskID)
+		return TaskChangeEvent{}, fmt.Errorf("task %d not found", taskID)
 	}
 	for i := range role.Tasks {
 		t := &role.Tasks[i]
@@ -297,40 +296,52 @@ func (e *TaskEngine) Reward(role *model.Role, taskID string) (TaskChangeEvent, e
 		}
 		switch t.Status {
 		case model.TaskRewarded:
-			return TaskChangeEvent{}, fmt.Errorf("task %q already rewarded", taskID)
+			return TaskChangeEvent{}, fmt.Errorf("task %d already rewarded", taskID)
 		case model.TaskCompleted:
 			t.Status = model.TaskRewarded
 			return TaskChangeEvent{Def: def, Task: *t, Change: TaskChangeRewarded}, nil
 		default:
-			return TaskChangeEvent{}, fmt.Errorf("task %q not completed", taskID)
+			return TaskChangeEvent{}, fmt.Errorf("task %d not completed", taskID)
 		}
 	}
-	return TaskChangeEvent{}, fmt.Errorf("task %q not found", taskID)
+	return TaskChangeEvent{}, fmt.Errorf("task %d not found", taskID)
 }
 
-func taskIndex(tasks []model.RoleTask) map[string]model.RoleTask {
-	out := make(map[string]model.RoleTask, len(tasks))
+func taskIndex(tasks []model.RoleTask) map[int64]model.RoleTask {
+	out := make(map[int64]model.RoleTask, len(tasks))
 	for _, t := range tasks {
 		out[t.TaskID] = t
 	}
 	return out
 }
 
-func prevSatisfied(def TaskDef, work map[string]model.RoleTask) bool {
-	if def.PrevTaskID == "" {
+func prevSatisfied(def *datapb.Task, work map[int64]model.RoleTask) bool {
+	if def.PrevTaskId == 0 {
 		return true
 	}
-	prev, ok := work[def.PrevTaskID]
+	prev, ok := work[def.PrevTaskId]
 	return ok && prev.Status >= model.TaskCompleted
 }
 
 // writeBackTasks 按配置顺序回写（丢弃已下线任务定义）
-func writeBackTasks(role *model.Role, work map[string]model.RoleTask, defs []TaskDef) {
+func writeBackTasks(role *model.Role, work map[int64]model.RoleTask, defs []*datapb.Task) {
 	tasks := make([]model.RoleTask, 0, len(defs))
 	for _, def := range defs {
-		if t, ok := work[def.ID]; ok {
+		if t, ok := work[def.Id]; ok {
 			tasks = append(tasks, t)
 		}
 	}
 	role.Tasks = tasks
+}
+
+func TaskRewards(def *datapb.Task) []model.TaskReward {
+	out := make([]model.TaskReward, 0, len(def.Rewards))
+	for _, r := range def.Rewards {
+		out = append(out, model.TaskReward{
+			Type:  gamedata.RewardType(r.Type),
+			ID:    r.Id,
+			Count: r.Count,
+		})
+	}
+	return out
 }

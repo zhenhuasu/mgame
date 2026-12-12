@@ -85,7 +85,7 @@ func handleEvent(msg interface{}, events chan<- evt, done chan struct{}) {
 	case *pb.ClaimTaskRewardAck:
 		events <- evt{"claimtaskack", msg}
 	case *pb.TaskUpdateNtf:
-		log.Infof("TaskUpdateNtf task=%s change=%d progress=%d/%d status=%s",
+		log.Infof("TaskUpdateNtf task=%d change=%d progress=%d/%d status=%s",
 			msg.Task.TaskId, msg.Change, msg.Task.Progress, msg.Task.Target, taskStatusName(msg.Task.Status))
 		events <- evt{"taskupdatentf", msg}
 
@@ -140,7 +140,7 @@ func handleEvent(msg interface{}, events chan<- evt, done chan struct{}) {
 		events <- evt{"claimactivityack", msg}
 	case *pb.ActivityStateNotify:
 		if d := msg.Activity; d != nil {
-			log.Infof("ActivityStateNotify id=%s name=%q state=%s",
+			log.Infof("ActivityStateNotify id=%d name=%q state=%s",
 				d.ActivityId, d.Name, activityStateName(d.State))
 		}
 		events <- evt{"activitystatenotify", msg}

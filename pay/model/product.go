@@ -1,7 +1,10 @@
 // Package model 支付领域模型。
 package model
 
-import "github.com/zhenhuasu/mgame/gamedata"
+import (
+	"github.com/zhenhuasu/mgame/gamedata"
+	datapb "github.com/zhenhuasu/mgame/gamedata/pb"
+)
 
 const (
 	PlatformApple  = "apple"
@@ -23,27 +26,13 @@ type Reward struct {
 	Count int64               `bson:"count"`
 }
 
-// Product 支付商品定义（来自 Excel 生成的 payments.pb）。
-type Product struct {
-	ID              string      `bson:"id"`
-	Name            string      `bson:"name"`
-	Desc            string      `bson:"desc"`
-	Type            ProductType `bson:"type"`
-	AppleProductID  string      `bson:"apple_product_id,omitempty"`
-	GoogleProductID string      `bson:"google_product_id,omitempty"`
-	Price           int64       `bson:"price"`
-	Currency        string      `bson:"currency"`
-	Rewards         []Reward    `bson:"rewards"`
-	Enabled         bool        `bson:"enabled"`
-}
-
 // StoreProductID 返回指定平台的商店商品 ID。
-func (p Product) StoreProductID(platform string) string {
+func StoreProductID(p *datapb.PaymentProduct, platform string) string {
 	switch platform {
 	case PlatformApple:
-		return p.AppleProductID
+		return p.AppleProductId
 	case PlatformGoogle:
-		return p.GoogleProductID
+		return p.GoogleProductId
 	default:
 		return ""
 	}

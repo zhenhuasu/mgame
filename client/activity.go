@@ -10,7 +10,7 @@ import (
 
 type activityOpts struct {
 	op string
-	id string
+	id int64
 }
 
 func runActivity(conn cellnet.Session, o activityOpts,
@@ -34,7 +34,7 @@ func runActivity(conn cellnet.Session, o activityOpts,
 		}
 
 	case "claim":
-		if o.id == "" {
+		if o.id <= 0 {
 			log.Errorf("-activity claim requires -activity-id")
 			exit(1)
 		}
@@ -49,7 +49,7 @@ func runActivity(conn cellnet.Session, o activityOpts,
 			log.Errorf("claim activity failed code=%d reason=%q", ack.Code, ack.Reason)
 			exit(1)
 		}
-		log.Infof("claim activity ok id=%s rewards=[%s]", o.id, rewardText(ack.Rewards))
+		log.Infof("claim activity ok id=%d rewards=[%s]", o.id, rewardText(ack.Rewards))
 		if ack.Activity != nil {
 			printActivityInfo(ack.Activity)
 		}
@@ -66,7 +66,7 @@ func printActivityInfo(a *pb.ActivityInfo) {
 		return
 	}
 	d := a.Definition
-	log.Infof("  %s %q state=%s condition=%s progress=%d/%d claimed=%v rewards=[%s] start=%d end=%d desc=%q",
+	log.Infof("  %d %q state=%s condition=%s progress=%d/%d claimed=%v rewards=[%s] start=%d end=%d desc=%q",
 		d.ActivityId, d.Name, activityStateName(d.State), activityConditionName(d.ConditionType),
 		a.Progress, d.Target, a.Claimed, rewardText(d.Rewards), d.StartAt, d.EndAt, d.Desc)
 }

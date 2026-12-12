@@ -66,10 +66,9 @@ type Game struct {
 	Data GameDataConfig `yaml:"data"`
 }
 
-// GameDataConfig 数据表文件路径。
+// GameDataConfig 数据表目录。
 type GameDataConfig struct {
-	ItemsFile string `yaml:"itemsFile"`
-	TasksFile string `yaml:"tasksFile"`
+	Dir string `yaml:"dir"`
 }
 
 type RoleData struct {
@@ -137,11 +136,8 @@ func LoadGame(path string) (*Game, error) {
 	cfg.Mongo.ApplyDefaults()
 	cfg.User.ApplyDefaults()
 	cfg.Role.ApplyDefaults()
-	if cfg.Data.ItemsFile == "" {
-		cfg.Data.ItemsFile = "data/generated/items.pb"
-	}
-	if cfg.Data.TasksFile == "" {
-		cfg.Data.TasksFile = "data/generated/tasks.pb"
+	if cfg.Data.Dir == "" {
+		cfg.Data.Dir = "data/generated"
 	}
 	if !cfg.Mongo.Enabled() {
 		return nil, errf("mongo.uri required")

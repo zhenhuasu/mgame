@@ -3,47 +3,47 @@ package service
 import (
 	"time"
 
-	"github.com/zhenhuasu/mgame/activity/model"
+	pb "github.com/zhenhuasu/mgame/proto"
 )
 
 type plan struct {
 	StartAt time.Time
 	EndAt   time.Time
-	State   model.State
+	State   pb.ActivityState
 	NextAt  time.Time
 	HasNext bool
 }
 
-func resolve(d model.Definition, openAt, now time.Time) plan {
+func resolve(d Definition, openAt, now time.Time) plan {
 	s := d.Schedule
 	switch s.Type {
-	case "", model.ScheduleFixed:
+	case "", ScheduleFixed:
 		return fixedPlan(d, now)
-	case model.ScheduleWeeklyRange:
+	case ScheduleWeeklyRange:
 		return weeklyRangePlan(s, openAt, now)
-	case model.ScheduleWeeklyDaily:
+	case ScheduleWeeklyDaily:
 		return weeklyDailyPlan(s, openAt, now)
-	case model.ScheduleCycle:
+	case ScheduleCycle:
 		return cyclePlan(s, openAt, now)
 	default:
 		return fixedPlan(d, now)
 	}
 }
 
-func fixedPlan(d model.Definition, now time.Time) plan {
+func fixedPlan(d Definition, now time.Time) plan {
 	p := plan{StartAt: d.StartAt, EndAt: d.EndAt}
 	switch {
 	case now.Before(d.StartAt):
-		p.State = model.StateNotStarted
+		p.State = pb.ActivityState_ACTIVITY_STATE_NOT_STARTED
 	case now.Before(d.EndAt):
-		p.State = model.StateRunning
+		p.State = pb.ActivityState_ACTIVITY_STATE_RUNNING
 	default:
-		p.State = model.StateEnded
+		p.State = pb.ActivityState_ACTIVITY_STATE_ENDED
 	}
 	return p
 }
 
-func weeklyRangePlan(s model.Schedule, openAt, now time.Time) plan {
+func weeklyRangePlan(s Schedule, openAt, now time.Time) plan {
 	threshold := addDays(openAt, s.AfterOpenDays)
 	first := dayOnOrAfter(threshold, s.StartWeekday)
 	if first.Before(threshold) {
@@ -57,7 +57,7 @@ func weeklyRangePlan(s model.Schedule, openAt, now time.Time) plan {
 		return addDays(start, 7)
 	}
 	if now.Before(first) {
-		return plan{StartAt: first, EndAt: endOf(first), State: model.StateNotStarted, NextAt: first, HasNext: true}
+		return plan{StartAt: first, EndAt: endOf(first), State: pb.ActivityState_ACTIVITY_STATE_NOT_STARTED, NextAt: first, HasNext: true}
 	}
 	cur := first
 	for {
@@ -69,12 +69,12 @@ func weeklyRangePlan(s model.Schedule, openAt, now time.Time) plan {
 	}
 	end := endOf(cur)
 	if now.Before(end) {
-		return plan{StartAt: cur, EndAt: end, State: model.StateRunning, NextAt: nextOf(cur), HasNext: true}
+		return plan{StartAt: cur, EndAt: end, State: pb.ActivityState_ACTIVITY_STATE_RUNNING, NextAt: nextOf(cur), HasNext: true}
 	}
-	return plan{StartAt: cur, EndAt: end, State: model.StateEnded, NextAt: nextOf(cur), HasNext: true}
+	return plan{StartAt: cur, EndAt: end, State: pb.ActivityState_ACTIVITY_STATE_ENDED, NextAt: nextOf(cur), HasNext: true}
 }
 
-func weeklyDailyPlan(s model.Schedule, openAt, now time.Time) plan {
+func weeklyDailyPlan(s Schedule, openAt, now time.Time) plan {
 	threshold := addDays(openAt, s.AfterOpenDays)
 	window := time.Duration(s.EndSecond-s.StartSecond) * time.Second
 	endOf := func(start time.Time) time.Time { return start.Add(window) }
@@ -84,19 +84,19 @@ func weeklyDailyPlan(s model.Schedule, openAt, now time.Time) plan {
 		end := endOf(latest)
 		next, hasNext := nextDailyStart(threshold, latest.Add(time.Nanosecond), s)
 		if now.Before(end) {
-			return plan{StartAt: latest, EndAt: end, State: model.StateRunning, NextAt: next, HasNext: hasNext}
+			return plan{StartAt: latest, EndAt: end, State: pb.ActivityState_ACTIVITY_STATE_RUNNING, NextAt: next, HasNext: hasNext}
 		}
-		return plan{StartAt: latest, EndAt: end, State: model.StateEnded, NextAt: next, HasNext: hasNext}
+		return plan{StartAt: latest, EndAt: end, State: pb.ActivityState_ACTIVITY_STATE_ENDED, NextAt: next, HasNext: hasNext}
 	}
 
 	next, hasNext := nextDailyStart(threshold, threshold, s)
 	if !hasNext {
-		return plan{State: model.StateEnded}
+		return plan{State: pb.ActivityState_ACTIVITY_STATE_ENDED}
 	}
-	return plan{StartAt: next, EndAt: endOf(next), State: model.StateNotStarted, NextAt: next, HasNext: true}
+	return plan{StartAt: next, EndAt: endOf(next), State: pb.ActivityState_ACTIVITY_STATE_NOT_STARTED, NextAt: next, HasNext: true}
 }
 
-func latestDailyStart(threshold, now time.Time, s model.Schedule) (time.Time, bool) {
+func latestDailyStart(threshold, now time.Time, s Schedule) (time.Time, bool) {
 	day := dayStart(now)
 	for i := 0; i < 7; i++ {
 		d := addDays(day, -i)
@@ -112,7 +112,7 @@ func latestDailyStart(threshold, now time.Time, s model.Schedule) (time.Time, bo
 	return time.Time{}, false
 }
 
-func nextDailyStart(threshold, after time.Time, s model.Schedule) (time.Time, bool) {
+func nextDailyStart(threshold, after time.Time, s Schedule) (time.Time, bool) {
 	day := dayStart(after)
 	if day.Before(dayStart(threshold)) {
 		day = dayStart(threshold)
@@ -131,13 +131,13 @@ func nextDailyStart(threshold, after time.Time, s model.Schedule) (time.Time, bo
 	return time.Time{}, false
 }
 
-func cyclePlan(s model.Schedule, openAt, now time.Time) plan {
+func cyclePlan(s Schedule, openAt, now time.Time) plan {
 	first := addDays(openAt, s.AfterOpenDays)
 	period := s.DurationDays + s.IntervalDays
 	endOf := func(start time.Time) time.Time { return addDays(start, s.DurationDays) }
 	nextOf := func(start time.Time) time.Time { return addDays(start, period) }
 	if now.Before(first) {
-		return plan{StartAt: first, EndAt: endOf(first), State: model.StateNotStarted, NextAt: first, HasNext: true}
+		return plan{StartAt: first, EndAt: endOf(first), State: pb.ActivityState_ACTIVITY_STATE_NOT_STARTED, NextAt: first, HasNext: true}
 	}
 	cur := first
 	for {
@@ -149,9 +149,9 @@ func cyclePlan(s model.Schedule, openAt, now time.Time) plan {
 	}
 	end := endOf(cur)
 	if now.Before(end) {
-		return plan{StartAt: cur, EndAt: end, State: model.StateRunning, NextAt: nextOf(cur), HasNext: true}
+		return plan{StartAt: cur, EndAt: end, State: pb.ActivityState_ACTIVITY_STATE_RUNNING, NextAt: nextOf(cur), HasNext: true}
 	}
-	return plan{StartAt: cur, EndAt: end, State: model.StateEnded, NextAt: nextOf(cur), HasNext: true}
+	return plan{StartAt: cur, EndAt: end, State: pb.ActivityState_ACTIVITY_STATE_ENDED, NextAt: nextOf(cur), HasNext: true}
 }
 
 func addDays(t time.Time, days int) time.Time {

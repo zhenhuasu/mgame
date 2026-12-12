@@ -2,24 +2,25 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
 	"github.com/davyxu/cellnet"
 	logx "github.com/zhenhuasu/mgame/core/log"
 
-	"github.com/zhenhuasu/mgame/activity/model"
 	"github.com/zhenhuasu/mgame/core/scheduler"
+	pb "github.com/zhenhuasu/mgame/proto"
 )
 
 var log = logx.New("activity.service")
 
 type Notifier interface {
-	SyncActivities(defs []model.Definition)
+	SyncActivities(defs []Definition)
 }
 
 type Manager struct {
-	defs     []model.Definition
+	defs     []Definition
 	notifier Notifier
 	openAt   time.Time
 
@@ -28,7 +29,7 @@ type Manager struct {
 	jobs  []*scheduler.Job
 }
 
-func New(defs []model.Definition) *Manager {
+func New(defs []Definition) *Manager {
 	return &Manager{defs: defs}
 }
 
@@ -56,15 +57,13 @@ func (m *Manager) Stop() {
 	}
 }
 
-func (m *Manager) Definitions() []model.Definition {
-	out := make([]model.Definition, 0, len(m.defs))
+func (m *Manager) Definitions() []Definition {
+	out := make([]Definition, 0, len(m.defs))
 	for i := range m.defs {
 		if m.defs[i].StartAt.IsZero() || m.defs[i].EndAt.IsZero() {
 			continue
 		}
-		d := m.defs[i]
-		d.Rewards = append([]model.Reward(nil), d.Rewards...)
-		out = append(out, d)
+		out = append(out, m.defs[i])
 	}
 	return out
 }
@@ -72,7 +71,7 @@ func (m *Manager) Definitions() []model.Definition {
 func (m *Manager) RequiresOpenAt() bool {
 	for i := range m.defs {
 		switch m.defs[i].Schedule.Type {
-		case "", model.ScheduleFixed:
+		case "", ScheduleFixed:
 		default:
 			return true
 		}
@@ -95,7 +94,7 @@ func (m *Manager) SetServerOpenAt(t time.Time) {
 	m.notify()
 }
 
-func (m *Manager) Replace(defs []model.Definition) {
+func (m *Manager) Replace(defs []Definition) {
 	m.cancelJobs()
 	m.defs = defs
 	for i := range m.defs {
@@ -127,13 +126,13 @@ func (m *Manager) scheduler() *scheduler.Scheduler {
 	return m.sched
 }
 
-func (m *Manager) schedule(id string) {
+func (m *Manager) schedule(id int64) {
 	d := m.find(id)
 	if d == nil || m.scheduler() == nil {
 		return
 	}
-	if d.Schedule.Type != "" && d.Schedule.Type != model.ScheduleFixed && m.openAt.IsZero() {
-		d.State = model.StateNotStarted
+	if d.Schedule.Type != "" && d.Schedule.Type != ScheduleFixed && m.openAt.IsZero() {
+		d.State = pb.ActivityState_ACTIVITY_STATE_NOT_STARTED
 		d.StartAt = time.Time{}
 		d.EndAt = time.Time{}
 		return
@@ -143,18 +142,18 @@ func (m *Manager) schedule(id string) {
 	d.StartAt = p.StartAt
 	d.EndAt = p.EndAt
 	switch p.State {
-	case model.StateRunning:
+	case pb.ActivityState_ACTIVITY_STATE_RUNNING:
 		m.addJob(id, p.EndAt, m.tick)
-	case model.StateNotStarted:
+	case pb.ActivityState_ACTIVITY_STATE_NOT_STARTED:
 		m.addJob(id, p.StartAt, m.tick)
-	case model.StateEnded:
+	case pb.ActivityState_ACTIVITY_STATE_ENDED:
 		if p.HasNext {
 			m.addJob(id, p.NextAt, m.tick)
 		}
 	}
 }
 
-func (m *Manager) addJob(id string, at time.Time, fn func(string)) {
+func (m *Manager) addJob(id int64, at time.Time, fn func(int64)) {
 	if at.IsZero() {
 		return
 	}
@@ -162,7 +161,7 @@ func (m *Manager) addJob(id string, at time.Time, fn func(string)) {
 	if sched == nil {
 		return
 	}
-	j, err := sched.At("activity:"+id, at, scheduler.RunInQueue, func(context.Context) {
+	j, err := sched.At(fmt.Sprintf("activity:%d", id), at, scheduler.RunInQueue, func(context.Context) {
 		fn(id)
 	})
 	if err != nil {
@@ -171,7 +170,7 @@ func (m *Manager) addJob(id string, at time.Time, fn func(string)) {
 			return
 		}
 		if err != scheduler.ErrStopped {
-			log.Warnf("schedule activity %s at %s: %v", id, at.Format(time.RFC3339), err)
+			log.Warnf("schedule activity %d at %s: %v", id, at.Format(time.RFC3339), err)
 		}
 		return
 	}
@@ -185,7 +184,7 @@ func (m *Manager) addJob(id string, at time.Time, fn func(string)) {
 	m.mu.Unlock()
 }
 
-func (m *Manager) tick(id string) {
+func (m *Manager) tick(id int64) {
 	d := m.find(id)
 	if d == nil || m.scheduler() == nil {
 		return
@@ -204,7 +203,7 @@ func (m *Manager) tick(id string) {
 	m.schedule(id)
 }
 
-func (m *Manager) find(id string) *model.Definition {
+func (m *Manager) find(id int64) *Definition {
 	for i := range m.defs {
 		if m.defs[i].ID == id {
 			return &m.defs[i]
@@ -217,7 +216,7 @@ func (m *Manager) notify() {
 	defs := m.Definitions()
 	running := 0
 	for i := range defs {
-		if defs[i].State == model.StateRunning {
+		if defs[i].State == pb.ActivityState_ACTIVITY_STATE_RUNNING {
 			running++
 		}
 	}

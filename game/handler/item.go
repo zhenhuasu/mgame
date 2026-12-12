@@ -30,7 +30,7 @@ func (h *Handler) onItemList(ev cellnet.Event, rc svcproc.TransmitContext) {
 	ack := &pb.ItemListAck{Code: 0}
 	for _, v := range items {
 		ack.Items = append(ack.Items, &pb.ItemInfo{
-			ItemId: v.Def.ID,
+			ItemId: v.Def.Id,
 			Name:   v.Def.Name,
 			Desc:   v.Def.Desc,
 			Type:   string(v.Def.Type),

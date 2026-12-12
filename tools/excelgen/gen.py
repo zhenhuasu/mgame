@@ -40,6 +40,7 @@ from schema import (  # noqa: E402
     SchemaError,
     TableMeta,
     compile_schema,
+    generate_go_dataconfig,
     generate_go_loaders,
     generate_go_schema,
     generate_go_validators,
@@ -309,8 +310,20 @@ def collect_workbooks(excel_dir: Path) -> List[Path]:
     return files
 
 
+def validate_table_ids(workbooks: List[WorkbookData]) -> None:
+    for book in workbooks:
+        if book.meta.common:
+            continue
+        if not book.headers or book.headers[0].strip() != "id":
+            raise DataError(f"{book.path}: first column must be id")
+        schema = book.schemas[0].strip()
+        if not schema.startswith("int64"):
+            raise DataError(f"{book.path}: id schema must be int64")
+
+
 def load_schema(excel_dir: Path) -> Tuple[Schema, List[WorkbookData]]:
     workbooks = [read_workbook(path) for path in collect_workbooks(excel_dir)]
+    validate_table_ids(workbooks)
     common: List[Tuple[str, str]] = []
     tables: List[Tuple[TableMeta, List[str], List[str]]] = []
     package = "mgame.data"
@@ -910,6 +923,8 @@ def _validate_refs(
             for item in items:
                 if is_empty_value(item):
                     continue
+                if isinstance(item, (int, float)) and item == 0:
+                    continue
                 if condition and field.kind == "message":
                     nested = find_message_spec_for_field(field)
                     if not rule_when_matches(item, nested, condition):
@@ -952,6 +967,7 @@ def write_schema(
     go_path: Optional[Path],
     loaders_path: Optional[Path],
     validators_path: Optional[Path],
+    dataconfig_path: Optional[Path],
 ) -> None:
     proto_dir.mkdir(parents=True, exist_ok=True)
     for name, content in generate_proto_files(schema).items():
@@ -973,6 +989,8 @@ def write_schema(
         write_text(loaders_path, generate_go_loaders(schema))
     if validators_path is not None:
         write_text(validators_path, generate_go_validators(schema))
+    if dataconfig_path is not None:
+        write_text(dataconfig_path, generate_go_dataconfig(schema))
 
 
 def run_emit_proto(
@@ -982,9 +1000,18 @@ def run_emit_proto(
     go_path: Optional[Path],
     loaders_path: Optional[Path],
     validators_path: Optional[Path],
+    dataconfig_path: Optional[Path],
 ) -> None:
     schema, _ = load_schema(excel_dir)
-    write_schema(schema, proto_dir, json_path, go_path, loaders_path, validators_path)
+    write_schema(
+        schema,
+        proto_dir,
+        json_path,
+        go_path,
+        loaders_path,
+        validators_path,
+        dataconfig_path,
+    )
 
 
 def run_generate(
@@ -1040,6 +1067,7 @@ def main() -> int:
     parser.add_argument("--go-schema", type=Path, help="同时输出 Go schema JSON 常量")
     parser.add_argument("--go-loaders", type=Path, help="输出按表生成的 Load 函数")
     parser.add_argument("--go-validators", type=Path, help="输出按表生成的 Validate 函数")
+    parser.add_argument("--go-data", type=Path, help="输出 DataConfig 与 LoadAll")
     parser.add_argument("--descriptor", type=Path, help="按 descriptor 生成数据 pb")
     parser.add_argument("--out-dir", type=Path, default=Path("data/generated"))
     args = parser.parse_args()
@@ -1053,6 +1081,7 @@ def main() -> int:
                 args.go_schema,
                 args.go_loaders,
                 args.go_validators,
+                args.go_data,
             )
         if args.descriptor is not None:
             run_generate(Path(args.excel_dir), args.descriptor, args.out_dir)

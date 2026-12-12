@@ -27,7 +27,7 @@ redis:
   password: ""
   db: 0
 data:
-  productsFile: "data/generated/payments.pb"
+  dir: "data/generated"
 order:
   expireSeconds: 900
   deliverTimeoutMs: 3000

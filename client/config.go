@@ -35,7 +35,7 @@ type cliOptions struct {
 	rankOffset  int
 	rankLimit   int
 	taskOp      string
-	taskID      string
+	taskID      int64
 	itemOp      string
 	itemID      int64
 	itemCount   int64
@@ -52,9 +52,9 @@ type cliOptions struct {
 	mailLimit   int
 	mailUnread  bool
 	activityOp  string
-	activityID  string
+	activityID  int64
 	payOp       string
-	payProduct  string
+	payProduct  int64
 	payPlatform string
 	payOrder    int64
 	payClientID string
@@ -93,7 +93,7 @@ func parseFlags() *cliOptions {
 	flag.IntVar(&o.rankOffset, "rank-offset", 0, "榜单偏移")
 	flag.IntVar(&o.rankLimit, "rank-limit", 20, "榜单条数")
 	flag.StringVar(&o.taskOp, "task", "", "任务操作: list|claim")
-	flag.StringVar(&o.taskID, "task-id", "", "任务 id（claim 用）")
+	flag.Int64Var(&o.taskID, "task-id", 0, "任务 id（claim 用）")
 	flag.StringVar(&o.itemOp, "item", "", "道具操作: list|use")
 	flag.Int64Var(&o.itemID, "item-id", 0, "道具 id（use 用）")
 	flag.Int64Var(&o.itemCount, "item-count", 1, "使用数量（use 用）")
@@ -110,9 +110,9 @@ func parseFlags() *cliOptions {
 	flag.IntVar(&o.mailLimit, "mail-limit", 20, "邮件列表条数")
 	flag.BoolVar(&o.mailUnread, "mail-unread", false, "邮件列表只看未读")
 	flag.StringVar(&o.activityOp, "activity", "", "活动操作: list|claim")
-	flag.StringVar(&o.activityID, "activity-id", "", "活动 id（claim 用）")
+	flag.Int64Var(&o.activityID, "activity-id", 0, "活动 id（claim 用）")
 	flag.StringVar(&o.payOp, "pay", "", "支付操作: list|create|query")
-	flag.StringVar(&o.payProduct, "pay-product", "", "商品 id（create 用）")
+	flag.Int64Var(&o.payProduct, "pay-product", 0, "商品 id（create 用）")
 	flag.StringVar(&o.payPlatform, "pay-platform", "apple", "支付平台: apple|google")
 	flag.Int64Var(&o.payOrder, "pay-order", 0, "支付订单号（query 用）")
 	flag.StringVar(&o.payClientID, "pay-client-order", "", "客户端幂等订单号（create 用）")

@@ -137,12 +137,12 @@ deploy/k8s/
 | 文件 | 作用与关键点 |
 |---|---|
 | `gate.yaml` | gate 配置：`protocol: ws`、监听 `8801`、metrics `9101`、`auth.mode: jwt`、etcd `etcd.example.com:2379`、`advertise: wss://game.example.com/ws`。需要替换 JWT/HMAC 密钥和域名。 |
-| `game.yaml` | game 配置：监听 `8901`、metrics `9102`、Mongo/Redis 外部地址、guild/rank/chat/mail/activity/pay 外部地址，以及 `items.pb` / `tasks.pb` 路径。 |
+| `game.yaml` | game 配置：监听 `8901`、metrics `9102`、Mongo/Redis 外部地址、guild/rank/chat/mail/activity/pay 外部地址，以及静态数据目录 `data/generated`（含四张 `.pb`）。 |
 | `guild.yaml` | guild 配置：监听 `8903`、metrics `9104`、Mongo/Redis 外部地址、etcd 发现。 |
 | `rank.yaml` | rank 配置：监听 `8904`、metrics `9105`、Redis 外部地址。rank 只依赖 Redis。 |
 | `chat.yaml` | chat 配置：监听 `8905`、metrics `9106`、Mongo/Redis 外部地址，以及消息保留天数等参数。 |
 | `mail.yaml` | mail 配置：监听 `8906`、metrics `9107`、Mongo/Redis 外部地址，以及分页/附件/缓存等参数。 |
-| `activity.yaml` | activity 配置：监听 `8907`、metrics `9108`、`activities.pb` 路径；不依赖 Mongo/Redis。 |
+| `activity.yaml` | activity 配置：监听 `8907`、metrics `9108`、静态数据目录 `data/generated`（含四张 `.pb`）；不依赖 Mongo/Redis。 |
 | `center.yaml` | center 配置：HTTP 监听 `8808`、metrics `9109`、etcd/Mongo/Redis 外部地址、JWT Secret、初始管理员、CORS。 |
 
 > Pod 通过 `subPath` 只挂载自己需要的那个 YAML 到 `/app/config/<service>.yaml`，

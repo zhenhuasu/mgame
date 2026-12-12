@@ -10,7 +10,7 @@ func TestLoadActivity(t *testing.T) {
 	if cfg.Listen == "" || cfg.Advertise == "" || cfg.ActivityID == "" {
 		t.Fatalf("listen/advertise/id not filled: %+v", cfg)
 	}
-	if cfg.Data.ActivitiesFile == "" {
-		t.Fatal("activitiesFile not filled")
+	if cfg.Data.Dir == "" {
+		t.Fatal("data dir not filled")
 	}
 }

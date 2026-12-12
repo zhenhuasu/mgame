@@ -33,9 +33,9 @@ type Pay struct {
 	Google    PayGoogle `yaml:"google"`
 }
 
-// PayData Excel 生成的支付商品表路径。
+// PayData Excel 生成的静态数据目录。
 type PayData struct {
-	ProductsFile string `yaml:"productsFile"`
+	Dir string `yaml:"dir"`
 }
 
 // PayHTTP Apple 通知/健康检查 HTTP 超时与请求体限制。
@@ -179,8 +179,8 @@ func LoadPay(path string) (*Pay, error) {
 	cfg.HTTP.ApplyDefaults()
 	cfg.Order.ApplyDefaults()
 	cfg.Apple.ApplyDefaults()
-	if cfg.Data.ProductsFile == "" {
-		cfg.Data.ProductsFile = "data/generated/payments.pb"
+	if cfg.Data.Dir == "" {
+		cfg.Data.Dir = "data/generated"
 	}
 	if !cfg.Mongo.Enabled() {
 		return nil, errf("mongo.uri required")

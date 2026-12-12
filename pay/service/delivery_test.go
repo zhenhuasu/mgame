@@ -27,7 +27,7 @@ func (d *ackInSendDeliverer) SendOffline(context.Context, *model.Order) (bool, e
 func TestDeliverAcceptsAckBeforeSessionsRegistered(t *testing.T) {
 	r := newFakeRepo()
 	m := testManager(t, r)
-	o, err := m.CreateOrder(context.Background(), 1, 2, "diamond_60", model.PlatformApple, "")
+	o, err := m.CreateOrder(context.Background(), 1, 2, 60, model.PlatformApple, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestPersistFinalRetriesAfterTransientFailure(t *testing.T) {
 	m := testManager(t, r)
 	d := &fakeDeliverer{online: 1, offline: true}
 	m.SetDeliverer(d)
-	o, err := m.CreateOrder(context.Background(), 1, 2, "diamond_60", model.PlatformApple, "")
+	o, err := m.CreateOrder(context.Background(), 1, 2, 60, model.PlatformApple, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestPersistFinalRetriesAfterTransientFailure(t *testing.T) {
 func TestRecoverStaleDelivery(t *testing.T) {
 	r := newFakeRepo()
 	m := testManager(t, r)
-	o, err := m.CreateOrder(context.Background(), 1, 2, "diamond_60", model.PlatformApple, "")
+	o, err := m.CreateOrder(context.Background(), 1, 2, 60, model.PlatformApple, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestRecoverStaleDelivery(t *testing.T) {
 func TestMarkExhaustedMovesToTerminal(t *testing.T) {
 	r := newFakeRepo()
 	m := testManager(t, r)
-	o, err := m.CreateOrder(context.Background(), 1, 2, "diamond_60", model.PlatformApple, "")
+	o, err := m.CreateOrder(context.Background(), 1, 2, 60, model.PlatformApple, "")
 	if err != nil {
 		t.Fatal(err)
 	}

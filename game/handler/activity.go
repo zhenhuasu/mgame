@@ -2,14 +2,12 @@ package handler
 
 import (
 	"context"
-	"time"
 
 	"github.com/davyxu/cellnet"
 
 	"github.com/zhenhuasu/mgame/core/svcproc"
 	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/service"
-	"github.com/zhenhuasu/mgame/gamedata"
 
 	pb "github.com/zhenhuasu/mgame/proto"
 )
@@ -49,7 +47,7 @@ func (h *Handler) onClaimActivityReward(ev cellnet.Event, rc svcproc.TransmitCon
 	view, rewards, err := h.mgr.ClaimActivityReward(ctx, rc.UID, req.ActivityId)
 	if err != nil {
 		gameActivityClaims.WithLabelValues("failed").Inc()
-		log.Warnf("claim activity uid=%d activity=%s: %v", rc.UID, req.ActivityId, err)
+		log.Warnf("claim activity uid=%d activity=%d: %v", rc.UID, req.ActivityId, err)
 		h.replyForwardS2C(ev.Session(), rc.UID, errAckClaimActivity(clientReason(err)))
 		return
 	}
@@ -58,113 +56,49 @@ func (h *Handler) onClaimActivityReward(ev cellnet.Event, rc svcproc.TransmitCon
 	for _, r := range rewards {
 		ack.Rewards = append(ack.Rewards, toPBReward(r))
 	}
-	log.Infof("activity claimed uid=%d activity=%s rewards=%d", rc.UID, req.ActivityId, len(rewards))
+	log.Infof("activity claimed uid=%d activity=%d rewards=%d", rc.UID, req.ActivityId, len(rewards))
 	h.replyForwardS2C(ev.Session(), rc.UID, ack)
 }
 
 func (h *Handler) SyncActivities(defs []*pb.ActivityDefinition) {
 	old := h.mgr.ActivityDefinitions()
-	next := make([]service.ActivityDef, 0, len(defs))
-	for _, d := range defs {
-		def, err := fromPBActivity(d)
-		if err != nil {
-			log.Warnf("activity sync invalid: %v", err)
-			return
-		}
-		next = append(next, def)
-	}
-	if err := h.mgr.ReplaceActivities(next); err != nil {
+	if err := h.mgr.ReplaceActivities(defs); err != nil {
 		log.Warnf("replace activities: %v", err)
 		return
 	}
 	h.pushActivityChanges(old, h.mgr.ActivityDefinitions())
 }
 
-func (h *Handler) pushActivityChanges(old, next []service.ActivityDef) {
+func (h *Handler) pushActivityChanges(old, next []*pb.ActivityDefinition) {
 	type key struct {
-		state   int32
+		state   pb.ActivityState
 		startAt int64
 		endAt   int64
 	}
-	prev := make(map[string]key, len(old))
+	prev := make(map[int64]key, len(old))
 	for _, d := range old {
-		prev[d.ID] = key{state: d.State, startAt: d.StartAt.Unix(), endAt: d.EndAt.Unix()}
+		prev[d.ActivityId] = key{state: d.State, startAt: d.StartAt, endAt: d.EndAt}
 	}
 	for _, d := range next {
-		k := key{state: d.State, startAt: d.StartAt.Unix(), endAt: d.EndAt.Unix()}
-		if oldKey, ok := prev[d.ID]; ok && oldKey == k {
+		k := key{state: d.State, startAt: d.StartAt, endAt: d.EndAt}
+		if oldKey, ok := prev[d.ActivityId]; ok && oldKey == k {
 			continue
 		}
-		packet, err := encodeForwardPacket(0, &pb.ActivityStateNotify{Activity: toPBActivityDef(d)})
+		packet, err := encodeForwardPacket(0, &pb.ActivityStateNotify{Activity: d})
 		if err != nil {
-			log.Errorf("encode activity notify %s: %v", d.ID, err)
+			log.Errorf("encode activity notify %d: %v", d.ActivityId, err)
 			continue
 		}
 		h.broadcastEncoded(packet, 0)
 	}
 }
 
-func fromPBActivity(d *pb.ActivityDefinition) (service.ActivityDef, error) {
-	out := service.ActivityDef{
-		ID:            d.ActivityId,
-		Name:          d.Name,
-		Desc:          d.Desc,
-		State:         int32(d.State),
-		StartAt:       time.Unix(d.StartAt, 0),
-		EndAt:         time.Unix(d.EndAt, 0),
-		ConditionType: gamedata.ActivityConditionTypeLevel,
-		Target:        d.Target,
-	}
-	if d.ConditionType == pb.ActivityConditionType_ACTIVITY_CONDITION_LOGIN {
-		out.ConditionType = gamedata.ActivityConditionTypeLogin
-	}
-	for _, r := range d.Rewards {
-		reward, err := fromPBReward(r)
-		if err != nil {
-			return service.ActivityDef{}, err
-		}
-		out.Rewards = append(out.Rewards, reward)
-	}
-	return out, nil
-}
-
-func fromPBReward(r *pb.TaskReward) (model.TaskReward, error) {
-	switch r.Type {
-	case pb.TaskRewardType_TASK_REWARD_TYPE_ITEM:
-		return model.TaskReward{Type: model.RewardTypeItem, ID: r.Id, Count: r.Count}, nil
-	case pb.TaskRewardType_TASK_REWARD_TYPE_CURRENCY:
-		return model.TaskReward{Type: model.RewardTypeCurrency, ID: r.Id, Count: r.Count}, nil
-	default:
-		return model.TaskReward{}, service.ErrActivityUnknown
-	}
-}
-
 func toPBActivityInfo(v service.ActivityView) *pb.ActivityInfo {
 	return &pb.ActivityInfo{
-		Definition: toPBActivityDef(v.Def),
+		Definition: v.Def,
 		Progress:   v.Progress,
 		Claimed:    v.Claimed,
 	}
-}
-
-func toPBActivityDef(d service.ActivityDef) *pb.ActivityDefinition {
-	out := &pb.ActivityDefinition{
-		ActivityId:    d.ID,
-		Name:          d.Name,
-		Desc:          d.Desc,
-		State:         pb.ActivityState(d.State),
-		StartAt:       d.StartAt.Unix(),
-		EndAt:         d.EndAt.Unix(),
-		ConditionType: pb.ActivityConditionType_ACTIVITY_CONDITION_LEVEL,
-		Target:        d.Target,
-	}
-	if d.ConditionType == gamedata.ActivityConditionTypeLogin {
-		out.ConditionType = pb.ActivityConditionType_ACTIVITY_CONDITION_LOGIN
-	}
-	for _, r := range d.Rewards {
-		out.Rewards = append(out.Rewards, toPBReward(r))
-	}
-	return out
 }
 
 func toPBReward(r model.TaskReward) *pb.TaskReward {

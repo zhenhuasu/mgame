@@ -4,15 +4,16 @@ import (
 	"sort"
 	"sync/atomic"
 
-	"github.com/zhenhuasu/mgame/pay/data"
+	"github.com/zhenhuasu/mgame/gamedata"
+	datapb "github.com/zhenhuasu/mgame/gamedata/pb"
 	"github.com/zhenhuasu/mgame/pay/model"
 )
 
 // catalogSnapshot 是不可变商品快照。
 // 热更时整体替换指针，读路径无需加锁，也不会与 Mongo/锁竞争。
 type catalogSnapshot struct {
-	byID       map[string]model.Product
-	byPlatform map[string][]model.Product
+	byID       map[int64]*datapb.PaymentProduct
+	byPlatform map[string][]*datapb.PaymentProduct
 }
 
 // Catalog 支付商品目录。
@@ -21,7 +22,7 @@ type Catalog struct {
 }
 
 // NewCatalog 校验并创建商品目录。
-func NewCatalog(products []model.Product) (*Catalog, error) {
+func NewCatalog(products []*datapb.PaymentProduct) (*Catalog, error) {
 	c := &Catalog{}
 	if err := c.Replace(products); err != nil {
 		return nil, err
@@ -31,19 +32,18 @@ func NewCatalog(products []model.Product) (*Catalog, error) {
 
 // Replace 原子替换商品快照。
 // 校验失败时保留旧快照，保证热更失败不影响在线发货和下单。
-func (c *Catalog) Replace(products []model.Product) error {
-	if err := data.Validate(products); err != nil {
+func (c *Catalog) Replace(products []*datapb.PaymentProduct) error {
+	if err := gamedata.ValidatePayments(&datapb.PaymentProductTable{Products: products}); err != nil {
 		return err
 	}
 	snap := &catalogSnapshot{
-		byID:       make(map[string]model.Product, len(products)),
-		byPlatform: make(map[string][]model.Product, 2),
+		byID:       make(map[int64]*datapb.PaymentProduct, len(products)),
+		byPlatform: make(map[string][]*datapb.PaymentProduct, 2),
 	}
-	for _, raw := range products {
-		p := cloneProduct(raw)
-		snap.byID[p.ID] = p
+	for _, p := range products {
+		snap.byID[p.Id] = p
 		for _, platform := range []string{model.PlatformApple, model.PlatformGoogle} {
-			if !p.Enabled || p.StoreProductID(platform) == "" {
+			if !p.Enabled || model.StoreProductID(p, platform) == "" {
 				continue
 			}
 			snap.byPlatform[platform] = append(snap.byPlatform[platform], p)
@@ -51,7 +51,7 @@ func (c *Catalog) Replace(products []model.Product) error {
 	}
 	for platform := range snap.byPlatform {
 		sort.Slice(snap.byPlatform[platform], func(i, j int) bool {
-			return snap.byPlatform[platform][i].ID < snap.byPlatform[platform][j].ID
+			return snap.byPlatform[platform][i].Id < snap.byPlatform[platform][j].Id
 		})
 	}
 	c.current.Store(snap)
@@ -59,8 +59,7 @@ func (c *Catalog) Replace(products []model.Product) error {
 }
 
 // Products 返回指定平台可售商品。
-// 返回新切片，调用方修改结果不会污染内部快照。
-func (c *Catalog) Products(platform string) []model.Product {
+func (c *Catalog) Products(platform string) []*datapb.PaymentProduct {
 	if platform == "" {
 		platform = model.PlatformApple
 	}
@@ -68,28 +67,15 @@ func (c *Catalog) Products(platform string) []model.Product {
 	if snap == nil {
 		return nil
 	}
-	src := snap.byPlatform[platform]
-	out := make([]model.Product, 0, len(src))
-	for _, p := range src {
-		out = append(out, cloneProduct(p))
-	}
-	return out
+	return append([]*datapb.PaymentProduct(nil), snap.byPlatform[platform]...)
 }
 
 // Get 读取商品。
-func (c *Catalog) Get(productID string) (model.Product, bool) {
+func (c *Catalog) Get(productID int64) (*datapb.PaymentProduct, bool) {
 	snap := c.current.Load()
 	if snap == nil {
-		return model.Product{}, false
+		return nil, false
 	}
 	p, ok := snap.byID[productID]
-	if !ok {
-		return model.Product{}, false
-	}
-	return cloneProduct(p), true
-}
-
-func cloneProduct(p model.Product) model.Product {
-	p.Rewards = append([]model.Reward(nil), p.Rewards...)
-	return p
+	return p, ok
 }

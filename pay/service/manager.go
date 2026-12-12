@@ -8,6 +8,8 @@ import (
 
 	"github.com/zhenhuasu/mgame/config"
 	dbmongo "github.com/zhenhuasu/mgame/core/mongo"
+	"github.com/zhenhuasu/mgame/gamedata"
+	datapb "github.com/zhenhuasu/mgame/gamedata/pb"
 	"github.com/zhenhuasu/mgame/pay/model"
 	"github.com/zhenhuasu/mgame/pay/provider"
 	"github.com/zhenhuasu/mgame/pay/repo"
@@ -25,7 +27,7 @@ type SubmitInput struct {
 	RoleID        int64
 	OrderID       int64
 	Platform      string
-	ProductID     string
+	ProductID     int64
 	ClientOrderID string
 	TransactionID string
 	PurchaseToken string
@@ -45,7 +47,7 @@ type Manager struct {
 }
 
 // New 创建支付管理器。
-func New(cfg config.Pay, r repo.OrderRepo, apple *provider.Apple, google *provider.Google, products []model.Product) (*Manager, error) {
+func New(cfg config.Pay, r repo.OrderRepo, apple *provider.Apple, google *provider.Google, products []*datapb.PaymentProduct) (*Manager, error) {
 	catalog, err := NewCatalog(products)
 	if err != nil {
 		return nil, err
@@ -71,22 +73,22 @@ func New(cfg config.Pay, r repo.OrderRepo, apple *provider.Apple, google *provid
 func (m *Manager) SetDeliverer(d Deliverer) { m.delivery.SetDeliverer(d) }
 
 // ReplaceProducts 热更商品表；校验失败保留旧快照。
-func (m *Manager) ReplaceProducts(products []model.Product) error {
+func (m *Manager) ReplaceProducts(products []*datapb.PaymentProduct) error {
 	return m.catalog.Replace(products)
 }
 
 // Products 返回指定平台可售商品。
-func (m *Manager) Products(platform string) []model.Product {
+func (m *Manager) Products(platform string) []*datapb.PaymentProduct {
 	return m.catalog.Products(platform)
 }
 
 // GetProduct 读取商品。
-func (m *Manager) GetProduct(productID string) (model.Product, bool) {
+func (m *Manager) GetProduct(productID int64) (*datapb.PaymentProduct, bool) {
 	return m.catalog.Get(productID)
 }
 
 // CreateOrder 创建待支付订单。
-func (m *Manager) CreateOrder(ctx context.Context, uid, roleID int64, productID, platform, clientOrderID string) (*model.Order, error) {
+func (m *Manager) CreateOrder(ctx context.Context, uid, roleID, productID int64, platform, clientOrderID string) (*model.Order, error) {
 	if uid <= 0 || roleID <= 0 {
 		return nil, fmt.Errorf("%w: uid/role_id required", ErrRequestInvalid)
 	}
@@ -100,9 +102,9 @@ func (m *Manager) CreateOrder(ctx context.Context, uid, roleID int64, productID,
 	if !p.Enabled {
 		return nil, ErrProductDisabled
 	}
-	storeID := p.StoreProductID(platform)
+	storeID := model.StoreProductID(p, platform)
 	if storeID == "" {
-		return nil, fmt.Errorf("%w: product %q has no %s id", ErrProductNotFound, productID, platform)
+		return nil, fmt.Errorf("%w: product %d has no %s id", ErrProductNotFound, productID, platform)
 	}
 	if clientOrderID != "" {
 		if old, ok, err := m.repo.GetByClientOrder(ctx, uid, productID, clientOrderID); err != nil {
@@ -120,13 +122,13 @@ func (m *Manager) CreateOrder(ctx context.Context, uid, roleID int64, productID,
 		OrderID:        orderID,
 		UID:            uid,
 		RoleID:         roleID,
-		ProductID:      p.ID,
+		ProductID:      p.Id,
 		Platform:       platform,
 		StoreProductID: storeID,
-		ProductType:    p.Type,
+		ProductType:    gamedata.PaymentProductType(p.Type),
 		Price:          p.Price,
 		Currency:       p.Currency,
-		Rewards:        append([]model.Reward(nil), p.Rewards...),
+		Rewards:        rewardsFromPB(p.Rewards),
 		Status:         model.StatusPending,
 		ClientOrderID:  clientOrderID,
 		CreatedAt:      now,
@@ -156,7 +158,7 @@ func (m *Manager) SubmitReceipt(ctx context.Context, in SubmitInput) (*model.Ord
 			return nil, err
 		}
 	} else {
-		if in.ProductID == "" || in.Platform == "" {
+		if in.ProductID <= 0 || in.Platform == "" {
 			return nil, fmt.Errorf("%w: order_id or product_id+platform required", ErrRequestInvalid)
 		}
 		o, err = m.CreateOrder(ctx, in.UID, in.RoleID, in.ProductID, in.Platform, in.ClientOrderID)
@@ -177,8 +179,8 @@ func (m *Manager) SubmitReceipt(ctx context.Context, in SubmitInput) (*model.Ord
 	if in.OrderID > 0 && in.Platform != "" && in.Platform != o.Platform {
 		return nil, fmt.Errorf("%w: order platform %s", ErrPlatform, o.Platform)
 	}
-	if in.ProductID != "" && in.ProductID != o.ProductID && in.ProductID != o.StoreProductID {
-		return nil, fmt.Errorf("%w: order product %s", ErrProductNotFound, o.ProductID)
+	if in.ProductID != 0 && in.ProductID != o.ProductID {
+		return nil, fmt.Errorf("%w: order product %d", ErrProductNotFound, o.ProductID)
 	}
 	if o.Platform == model.PlatformApple && in.Receipt == "" {
 		return nil, ErrReceiptMissing
@@ -321,4 +323,12 @@ func (m *Manager) OnDeliverAck(orderID int64, online bool, code int32, reason st
 // RunJobs 启动后台对账。
 func (m *Manager) RunJobs(ctx context.Context) {
 	m.delivery.RunJobs(ctx)
+}
+
+func rewardsFromPB(in []*datapb.Reward) []model.Reward {
+	out := make([]model.Reward, 0, len(in))
+	for _, r := range in {
+		out = append(out, model.Reward{Type: gamedata.RewardType(r.Type), ID: r.Id, Count: r.Count})
+	}
+	return out
 }

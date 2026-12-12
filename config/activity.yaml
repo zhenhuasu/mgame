@@ -41,4 +41,4 @@ registry:
 
 # Excel 生成的 protobuf 活动表
 data:
-  activitiesFile: "data/generated/activities.pb"
+  dir: "data/generated"

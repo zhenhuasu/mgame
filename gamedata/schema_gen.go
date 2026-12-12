@@ -19,9 +19,13 @@ const generatedSchemaJSON = `{
             {
               "args": "",
               "name": "unique"
+            },
+            {
+              "args": "1",
+              "name": "min"
             }
           ],
-          "scalar": "string"
+          "scalar": "int64"
         },
         {
           "kind": "scalar",
@@ -314,9 +318,13 @@ const generatedSchemaJSON = `{
             {
               "args": "",
               "name": "unique"
+            },
+            {
+              "args": "1",
+              "name": "min"
             }
           ],
-          "scalar": "string"
+          "scalar": "int64"
         },
         {
           "kind": "scalar",
@@ -732,9 +740,13 @@ const generatedSchemaJSON = `{
             {
               "args": "",
               "name": "unique"
+            },
+            {
+              "args": "1",
+              "name": "min"
             }
           ],
-          "scalar": "string"
+          "scalar": "int64"
         },
         {
           "kind": "scalar",
@@ -816,7 +828,7 @@ const generatedSchemaJSON = `{
               "name": "cycle"
             }
           ],
-          "scalar": "string"
+          "scalar": "int64"
         },
         {
           "kind": "message",

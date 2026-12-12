@@ -63,7 +63,7 @@ type Order struct {
 	OrderID               int64       `bson:"order_id"`
 	UID                   int64       `bson:"uid"`
 	RoleID                int64       `bson:"role_id"`
-	ProductID             string      `bson:"product_id"`
+	ProductID             int64       `bson:"product_id"`
 	Platform              string      `bson:"platform"`
 	StoreProductID        string      `bson:"store_product_id"`
 	ProductType           ProductType `bson:"product_type"`

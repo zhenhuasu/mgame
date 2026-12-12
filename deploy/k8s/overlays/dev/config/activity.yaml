@@ -24,4 +24,4 @@ registry:
   ttl: 10
 
 data:
-  activitiesFile: "data/generated/activities.pb"
+  dir: "data/generated"

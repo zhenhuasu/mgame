@@ -32,7 +32,6 @@ mgame/
 ├── game/                # 游戏服务：用户/角色、在线管理、业务
 │   ├── main.go          # 入口：配置 + net.Init + Mongo/Redis/仓储/管理器装配
 │   ├── reload.go        # SIGHUP 成对热更 items/tasks，校验通过后替换引擎
-│   ├── data/            # items.pb/tasks.pb 加载、交叉校验、service 定义映射
 │   ├── handler/         # 消息处理：gate 握手、登录/生命周期、角色进入、业务转发
 │   ├── repo/            # 仓储：Mongo 两集合 + Redis 读缓存装饰器 + 唯一索引
 │   ├── service/         # 业务：UserManager（在线/角色/进入游戏）、RoleIDGen（Redis INCR）
@@ -75,16 +74,13 @@ mgame/
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
 ├── activity/            # 活动服：独立进程，protobuf 活动数据/状态机/同步；无 Mongo/Redis
 │   ├── main.go          # 入口：配置 + activities.pb 加载/SIGHUP 热重载 + Manager/Handler 装配
-│   ├── data/            # activities.pb 加载、schedule 校验、model.Definition 构建
 │   ├── handler/         # RegisterActivity 握手、注册即 ActivitySync、状态变化广播
 │   ├── service/         # Manager（状态推导/开始结束调度/替换校验）
-│   ├── model/           # Definition / Reward / ActivityState / View
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
 ├── pay/                 # 支付服：Apple/Google IAP 下单/收据校验/发货/退款通知；Mongo 订单 + Redis 订单号
 │   ├── main.go          # 入口：配置 + net.Init + Mongo/Redis/仓储/Manager/HTTP 装配
 │   ├── app.go           # 装配 Apple/Google provider、发货路由、后台任务、SIGHUP 商品热更
-│   ├── model/           # Product / Order / 平台与状态
-│   ├── data/            # payments.pb 加载与校验
+│   ├── model/           # Order / 奖励 / 平台与状态
 │   ├── repo/            # pay_orders 集合 + Redis 订单号 + 幂等索引
 │   ├── provider/        # Apple verifyReceipt + 通知 JWS、Google Android Publisher 校验/确认
 │   ├── service/         # 下单/收据/查询/退款/发货状态机/重试
@@ -318,8 +314,7 @@ make k8s-render
 | `mail.rolesCollection` | 全服收件人读取的共享角色集合，默认 `roles` |
 | `activityServers` | game 连接的 activity 地址列表，空 = 无活动功能 |
 | `activitySecret` | game↔activity 内网 HMAC 共享密钥，空 = 不校验（仅联调） |
-| `data.itemsFile` / `data.tasksFile` | game 道具/任务 protobuf 路径，默认 `data/generated/items.pb`、`tasks.pb`；SIGHUP 成对重载 |
-| `data.activitiesFile` | activity 活动 protobuf 路径，默认 `data/generated/activities.pb`；SIGHUP 重载 |
+| `data.dir` | game/activity/pay 静态数据目录，默认 `data/generated`；目录内需包含 `items/tasks/activities/payments.pb`，SIGHUP 重载 |
 | `center.admin.*` | center 管理员 JWT secret/TTL 与首次启动 bootstrap 账号（用户名密码须成对） |
 | `center.cache.*` | center 公开配置 Redis 缓存前缀/TTL，默认 `mgame:center:`/60s |
 | `center.http.*` / `center.cors.*` | center HTTP 超时/请求体限制与允许跨域来源 |
@@ -350,16 +345,18 @@ make k8s-render
 | 活动 | `data/excel/activities.xlsx` | `data/generated/activities.pb` | `activity` |
 | 支付商品 | `data/excel/payments.xlsx` | `data/generated/payments.pb` | `pay` |
 
-- schema 不再手写 proto：`data/excel/*.xlsx` 第 3 行 DSL 是唯一 schema 源，`gen.sh` 按表生成 `data/generated/{common,activities,items,payments,tasks}.proto`，再生成 `schema.json`、`gamedata/{schema_gen,load_gen,validate_gen}.go` 与 `gamedata/pb/*.pb.go`；`schema.json` 保持单份供通用校验器使用。
+> game/activity/pay 均通过 `gamedata.LoadAll(dir)` 统一加载四张表，因此运行目录必须同时包含四个 `.pb`；Docker 镜像已一并内置。
+
+- schema 不再手写 proto：`data/excel/*.xlsx` 第 3 行 DSL 是唯一 schema 源，`gen.sh` 按表生成 `data/generated/{common,activities,items,payments,tasks}.proto`，再生成 `schema.json`、`gamedata/{schema_gen,load_gen,validate_gen,dataconfig_gen}.go` 与 `gamedata/pb/*.pb.go`；`schema.json` 保持单份供通用校验器使用。
 - `Schedule` 由 `_common.xlsx` 的 `@file(activities.proto)` 归到 `activities.proto`；普通表按 `output` 自动推导 proto 文件名，也可在 `__meta__` 用 `proto=xxx.proto` 显式指定。
-- 每个工作簿第一行是 `__meta__` 元数据，第二行是列名，第三行是字段 schema：`__meta__ | table=mgame.data.ItemTable | output=items.pb | repeated=items | version=1`。第 4 行起才是数据；列名必须与生成字段同名。可选 `proto=xxx.proto` 指定 proto 文件名、`api=Xxx` 覆盖 `LoadXxx`/`ValidateXxx`。
+- 每个工作簿第一行是 `__meta__` 元数据，第二行是列名，第三行是字段 schema：`__meta__ | table=mgame.data.ItemTable | output=items.pb | repeated=items | version=1`。第 4 行起才是数据；列名必须与生成字段同名。首列固定为 `int64` 主键 `id`（common 表除外）。可选 `proto=xxx.proto` 指定 proto 文件名、`api=Xxx` 覆盖 `LoadXxx`/`ValidateXxx`。
 - 字段 schema 支持标量/`[]`/内联对象/共享 `_common.xlsx` message、字段级枚举、`!`/`?`、`@unique/@min/@max/@len/@regex/@default/@ref/@cycle/@atLeastOne/@when`；字段枚举会生成 `gamedata.<Message><Field>` typed enum（含 `From`/`Valid`/`String`），`@ops(NAME=op)` 决定常量后缀，如 `RewardTypeItem`。
 - 新增普通表：只新增 `data/excel/<table>.xlsx` 并引用 `_common` schema，生成器与 `gamedata.ValidateTable` 自动处理并生成 `Load*`/`Validate*`；业务侧仍需按需接入运行时逻辑。
 - 奖励单元格为二维数组：`[[1,1001,5],[2,1,100]]`，内层 `[type,id,count]`；`1=item`、`2=currency`。
 - 活动 `schedule` 单元格为 JSON，key 使用 snake_case；支持 `fixed`、`weekly_range`、`weekly_daily`、`cycle`。
 - 重新生成：`make data`（等价 `./tools/excelgen/gen.sh`）。依赖 `protoc`、`protoc-gen-gogofaster`、Python `openpyxl`/`protobuf`（`tools/excelgen/requirements.txt`）；DSL/生成器测试：`make data-test`。
 - 生成器会校验重复 ID、奖励、任务前置/环、任务/活动/支付奖励道具存在、活动 schedule；`gamedata` 在服务启动时再次校验。
-- 热更：`game` 收到 `SIGHUP` 后成对重新加载 `items.pb` + `tasks.pb`，全部校验通过才在事件队列内替换引擎；任一文件非法则保留旧数据。`activity` 同理热更 `activities.pb`。多实例需逐进程发送信号。
+- 热更：`game` 收到 `SIGHUP` 后通过 `gamedata.LoadAll` 重新加载并成对校验 items/tasks，全部通过才在事件队列内替换引擎；任一文件非法则保留旧数据。`activity`/`pay` 同理重载。多实例需逐进程发送信号。
 - 在线角色任务懒同步：热更后下次 `TaskList`/升级时补齐、裁剪并落库；移除道具定义不会清理背包，未知道具仍显示 ID 但不可使用。
 - 生成器写 `.pb` 使用临时文件 + rename，避免热更读到半写文件。
 - 数据表 schema 独立于 `proto/`，不参与 `msgid.go` 生成；`data/generated/gamedata.desc` 为中间产物，已 gitignore。
@@ -439,7 +436,7 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 ## 活动服务
 
 1. **拓扑**：game 用 `tcp.Connector` 连 activity（默认 8907），`RegisterActivity` 携带 `server_id/index/server_open_at` 并做 HMAC 握手；activity 校验同 `serverId` 后注册成功即回 `ActivitySync` 全量活动，开始/结束/数据重载也广播 `ActivitySync`。客户端请求仍走 `client → gate → game`，game 本地计算与发奖，不转发 activity。
-2. **数据**：activity 从 `config/activity.yaml` 的 `data.activitiesFile` 加载 `activities.pb`（源数据 `data/excel/activities.xlsx`），支持 `SIGHUP` 热重载；非法数据保留旧值。条件为 `level|login`，登录仅 `EnterGame` 计数。`schedule.type` 支持 `fixed`（固定起止）、`weekly_range`（开服后每周区间，支持跨周）、`weekly_daily`（每周固定日期时段，不支持跨午夜）、`cycle`（开服后按自然日循环）；周/循环活动由 game 上报的 `serverOpenAt` 锚定，每轮使用新 `startAt/endAt`，轮次间保持 `ended`。
+2. **数据**：activity 从 `config/activity.yaml` 的 `data.dir` 加载 `activities.pb`（源数据 `data/excel/activities.xlsx`），支持 `SIGHUP` 热重载；非法数据保留旧值。条件为 `level|login`，登录仅 `EnterGame` 计数。`schedule.type` 支持 `fixed`（固定起止）、`weekly_range`（开服后每周区间，支持跨周）、`weekly_daily`（每周固定日期时段，不支持跨午夜）、`cycle`（开服后按自然日循环）；周/循环活动由 game 上报的 `serverOpenAt` 锚定，每轮使用新 `startAt/endAt`，轮次间保持 `ended`。
 3. **存储**：game 把进度内嵌到 `roles.activities[]`（`activity_id/round_start/progress/claimed/last_login_date`），`UpdateRoleActivities` 只更新该字段；每轮 `startAt` 变化时重置进度/领奖/登录日期；activity 本身无 Mongo/Redis。
 4. **领奖**：校验活动进行中、进度达标、未领取；先持久化 `claimed` 防重复，再 `GrantGoods` 发道具/货币，失败回滚。
 5. **失败语义**：activity 不可用不致命，game 活动列表为空/领奖失败；activity 自身数据非法启动失败，SIGHUP 重载非法时保留旧数据。

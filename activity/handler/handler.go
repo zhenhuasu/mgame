@@ -6,7 +6,6 @@ import (
 	"github.com/davyxu/cellnet"
 	logx "github.com/zhenhuasu/mgame/core/log"
 
-	"github.com/zhenhuasu/mgame/activity/model"
 	"github.com/zhenhuasu/mgame/activity/service"
 	"github.com/zhenhuasu/mgame/core/auth"
 	"github.com/zhenhuasu/mgame/core/net"
@@ -84,14 +83,14 @@ func (h *Handler) onRegister(ev cellnet.Event) {
 	log.Infof("register activity id=%q index=%d session=%d", msg.ClientId, msg.Index, ses.ID())
 }
 
-func (h *Handler) SyncActivities(defs []model.Definition) {
+func (h *Handler) SyncActivities(defs []service.Definition) {
 	activitySyncs.WithLabelValues("broadcast").Inc()
 	for _, ses := range h.sessions {
 		h.sendTo(ses, defs...)
 	}
 }
 
-func (h *Handler) sendTo(ses cellnet.Session, defs ...model.Definition) {
+func (h *Handler) sendTo(ses cellnet.Session, defs ...service.Definition) {
 	if len(defs) == 0 {
 		defs = h.mgr.Definitions()
 	}
@@ -102,21 +101,21 @@ func (h *Handler) sendTo(ses cellnet.Session, defs ...model.Definition) {
 	ses.Send(msg)
 }
 
-func toPB(d *model.Definition) *pb.ActivityDefinition {
+func toPB(d *service.Definition) *pb.ActivityDefinition {
 	out := &pb.ActivityDefinition{
 		ActivityId:    d.ID,
-		Name:          d.Name,
-		Desc:          d.Desc,
-		State:         pb.ActivityState(d.State),
+		Name:          d.Data.Name,
+		Desc:          d.Data.Desc,
+		State:         d.State,
 		StartAt:       d.StartAt.Unix(),
 		EndAt:         d.EndAt.Unix(),
-		ConditionType: conditionType(d.ConditionType),
-		Target:        d.Target,
+		ConditionType: conditionType(gamedata.ActivityConditionType(d.Data.ConditionType)),
+		Target:        d.Data.Target,
 	}
-	for _, r := range d.Rewards {
+	for _, r := range d.Data.Rewards {
 		out.Rewards = append(out.Rewards, &pb.TaskReward{
-			Type:  rewardType(r.Type),
-			Id:    r.ID,
+			Type:  rewardType(gamedata.RewardType(r.Type)),
+			Id:    r.Id,
 			Count: r.Count,
 		})
 	}

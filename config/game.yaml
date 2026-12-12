@@ -90,5 +90,4 @@ role:
 
 # Excel 生成的 protobuf 数据表
 data:
-  itemsFile: "data/generated/items.pb"
-  tasksFile: "data/generated/tasks.pb"
+  dir: "data/generated"

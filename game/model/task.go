@@ -13,7 +13,7 @@ const (
 
 // RoleTask 角色任务进度（内嵌 roles 文档，按 TaskID 唯一）
 type RoleTask struct {
-	TaskID   string     `json:"task_id"`
+	TaskID   int64      `json:"task_id"`
 	Progress int64      `json:"progress"`
 	Status   TaskStatus `json:"status"`
 }

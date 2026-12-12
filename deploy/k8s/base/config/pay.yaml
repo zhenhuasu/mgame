@@ -23,7 +23,7 @@ mongo:
 redis:
   addr: "redis:6379"
 data:
-  productsFile: "data/generated/payments.pb"
+  dir: "data/generated"
 order:
   expireSeconds: 900
   deliverTimeoutMs: 3000

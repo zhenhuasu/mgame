@@ -16,9 +16,13 @@
             {
               "args": "",
               "name": "unique"
+            },
+            {
+              "args": "1",
+              "name": "min"
             }
           ],
-          "scalar": "string"
+          "scalar": "int64"
         },
         {
           "kind": "scalar",
@@ -311,9 +315,13 @@
             {
               "args": "",
               "name": "unique"
+            },
+            {
+              "args": "1",
+              "name": "min"
             }
           ],
-          "scalar": "string"
+          "scalar": "int64"
         },
         {
           "kind": "scalar",
@@ -729,9 +737,13 @@
             {
               "args": "",
               "name": "unique"
+            },
+            {
+              "args": "1",
+              "name": "min"
             }
           ],
-          "scalar": "string"
+          "scalar": "int64"
         },
         {
           "kind": "scalar",
@@ -813,7 +825,7 @@
               "name": "cycle"
             }
           ],
-          "scalar": "string"
+          "scalar": "int64"
         },
         {
           "kind": "message",

@@ -10,7 +10,7 @@ import (
 
 type payOpts struct {
 	op          string
-	product     string
+	product     int64
 	platform    string
 	order       int64
 	clientOrder string
@@ -34,12 +34,12 @@ func runPay(conn cellnet.Session, o payOpts,
 		}
 		log.Infof("pay products count=%d", len(ack.Products))
 		for _, p := range ack.Products {
-			log.Infof("  %s %q type=%d price=%d%s store=%q rewards=[%s]",
+			log.Infof("  %d %q type=%d price=%d%s store=%q rewards=[%s]",
 				p.ProductId, p.Name, p.Type, p.Price, p.Currency, p.StoreProductId, rewardText(p.Rewards))
 		}
 
 	case "create":
-		if o.product == "" {
+		if o.product <= 0 {
 			log.Errorf("-pay create requires -pay-product")
 			exit(1)
 		}
@@ -79,7 +79,7 @@ func runPay(conn cellnet.Session, o payOpts,
 			log.Errorf("pay order query failed code=%d reason=%q", ack.Code, ack.Reason)
 			exit(1)
 		}
-		log.Infof("pay order id=%d product=%q status=%d delivered=%v price=%d%s created=%d paid=%d delivered_at=%d",
+		log.Infof("pay order id=%d product=%d status=%d delivered=%v price=%d%s created=%d paid=%d delivered_at=%d",
 			ack.OrderId, ack.ProductId, ack.Status, ack.Delivered, ack.Price, ack.Currency, ack.CreatedAt, ack.PaidAt, ack.DeliveredAt)
 
 	default:

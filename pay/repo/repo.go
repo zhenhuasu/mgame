@@ -23,7 +23,7 @@ type OrderRepo interface {
 	Get(ctx context.Context, orderID int64) (*model.Order, bool, error)
 	GetByProviderTransaction(ctx context.Context, platform, transactionID string) (*model.Order, bool, error)
 	GetByOriginalTransactionLatest(ctx context.Context, platform, originalID string) (*model.Order, bool, error)
-	GetByClientOrder(ctx context.Context, uid int64, productID, clientOrderID string) (*model.Order, bool, error)
+	GetByClientOrder(ctx context.Context, uid, productID int64, clientOrderID string) (*model.Order, bool, error)
 	MarkPaid(ctx context.Context, orderID int64, txn, original, purchaseToken, environment string, now time.Time) (*model.Order, error)
 	MarkDelivering(ctx context.Context, orderID int64, now, leaseUntil time.Time) (*model.Order, error)
 	MarkDelivered(ctx context.Context, orderID int64, now time.Time) error

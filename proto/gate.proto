@@ -344,7 +344,7 @@ message TaskReward {
 
 // 角色任务（定义 + 当前进度）
 message TaskInfo {
-  string task_id = 1;
+  int64 task_id = 1;
   string name = 2;
   string desc = 3;
   int64 progress = 4;
@@ -361,7 +361,7 @@ message TaskListAck {
 }
 
 message ClaimTaskRewardReq {
-  string task_id = 1;
+  int64 task_id = 1;
 }
 message ClaimTaskRewardAck {
   int32 code = 1;
@@ -571,7 +571,7 @@ enum ActivityConditionType {
 }
 
 message ActivityDefinition {
-  string                activity_id    = 1;
+  int64                 activity_id    = 1;
   string                name           = 2;
   string                desc           = 3;
   ActivityState         state          = 4;
@@ -596,7 +596,7 @@ message ActivityListAck {
 }
 
 message ClaimActivityRewardReq {
-  string activity_id = 1;
+  int64 activity_id = 1;
 }
 message ClaimActivityRewardAck {
   int32              code     = 1;
@@ -625,7 +625,7 @@ enum PayProductType {
 }
 
 message PayProductInfo {
-  string         product_id       = 1;
+  int64          product_id       = 1;
   string         name             = 2;
   string         desc             = 3;
   PayProductType type             = 4;
@@ -645,7 +645,7 @@ message PayProductListAck {
 }
 
 message PayCreateOrderReq {
-  string      product_id      = 1;
+  int64       product_id      = 1;
   PayPlatform platform        = 2;
   string      client_order_id = 3; // 可选，客户端幂等号
 }
@@ -664,7 +664,7 @@ message PayCreateOrderAck {
 message PaySubmitReceiptReq {
   int64       order_id       = 1;
   PayPlatform platform       = 2;
-  string      product_id     = 3;
+  int64       product_id     = 3; // 目录商品 ID；商店 SKU 由订单记录携带
   string      transaction_id = 4; // Apple transactionId / Google orderId
   string      purchase_token = 5; // Google purchaseToken
   string      receipt        = 6; // Apple receipt-data（base64）
@@ -685,7 +685,7 @@ message PayOrderQueryAck {
   string reason        = 2;
   int64  order_id      = 3;
   int32  status        = 4;
-  string product_id    = 5;
+  int64  product_id    = 5;
   int64  price         = 6;
   string currency      = 7;
   bool   delivered     = 8;

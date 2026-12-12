@@ -8,6 +8,7 @@ import (
 	"github.com/zhenhuasu/mgame/core/svcproc"
 	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/service"
+	datapb "github.com/zhenhuasu/mgame/gamedata/pb"
 
 	pb "github.com/zhenhuasu/mgame/proto"
 )
@@ -45,7 +46,7 @@ func (h *Handler) onClaimTaskReward(ev cellnet.Event, rc svcproc.TransmitContext
 	view, rewards, err := h.mgr.ClaimTaskReward(ctx, rc.UID, req.TaskId)
 	if err != nil {
 		gameTaskClaims.WithLabelValues("failed").Inc()
-		log.Warnf("claim task uid=%d task=%s: %v", rc.UID, req.TaskId, err)
+		log.Warnf("claim task uid=%d task=%d: %v", rc.UID, req.TaskId, err)
 		h.replyForwardS2C(ev.Session(), rc.UID, &pb.ClaimTaskRewardAck{Code: 1, Reason: clientReason(err)})
 		return
 	}
@@ -54,7 +55,7 @@ func (h *Handler) onClaimTaskReward(ev cellnet.Event, rc svcproc.TransmitContext
 	if view != nil {
 		ack.Task = toTaskInfo(view.Def, view.Task)
 	}
-	log.Infof("claim task uid=%d task=%s rewards=%d", rc.UID, req.TaskId, len(rewards))
+	log.Infof("claim task uid=%d task=%d rewards=%d", rc.UID, req.TaskId, len(rewards))
 	h.replyForwardS2C(ev.Session(), rc.UID, ack)
 }
 
@@ -70,15 +71,15 @@ func (h *Handler) TaskChanged(uid int64, ev service.TaskChangeEvent) {
 	})
 }
 
-func toTaskInfo(def service.TaskDef, t model.RoleTask) *pb.TaskInfo {
+func toTaskInfo(def *datapb.Task, t model.RoleTask) *pb.TaskInfo {
 	return &pb.TaskInfo{
-		TaskId:   def.ID,
+		TaskId:   def.Id,
 		Name:     def.Name,
 		Desc:     def.Desc,
 		Progress: t.Progress,
 		Target:   def.Target,
 		Status:   pb.TaskStatus(t.Status),
-		Rewards:  toRewards(def.Rewards),
+		Rewards:  toRewards(service.TaskRewards(def)),
 	}
 }
 

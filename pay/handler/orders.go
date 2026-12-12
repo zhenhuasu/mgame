@@ -6,6 +6,8 @@ import (
 	"github.com/davyxu/cellnet"
 
 	"github.com/zhenhuasu/mgame/core/svcproc"
+	"github.com/zhenhuasu/mgame/gamedata"
+	datapb "github.com/zhenhuasu/mgame/gamedata/pb"
 	"github.com/zhenhuasu/mgame/pay/model"
 	"github.com/zhenhuasu/mgame/pay/service"
 
@@ -22,14 +24,14 @@ func (h *Handler) onProductList(ev cellnet.Event, rc svcproc.TransmitContext) {
 	out := make([]*pb.PayProductInfo, 0, len(products))
 	for _, p := range products {
 		out = append(out, &pb.PayProductInfo{
-			ProductId:      p.ID,
+			ProductId:      p.Id,
 			Name:           p.Name,
 			Desc:           p.Desc,
-			Type:           productType(p.Type),
-			StoreProductId: p.StoreProductID(platform),
+			Type:           productType(gamedata.PaymentProductType(p.Type)),
+			StoreProductId: model.StoreProductID(p, platform),
 			Price:          p.Price,
 			Currency:       p.Currency,
-			Rewards:        rewards(p.Rewards),
+			Rewards:        productRewards(p.Rewards),
 		})
 	}
 	payRequests.WithLabelValues("products", "ok").Inc()
@@ -143,6 +145,14 @@ func productType(t model.ProductType) pb.PayProductType {
 	default:
 		return pb.PayProductType_PAY_PRODUCT_TYPE_UNSPECIFIED
 	}
+}
+
+func productRewards(in []*datapb.Reward) []*pb.TaskReward {
+	out := make([]*pb.TaskReward, 0, len(in))
+	for _, r := range in {
+		out = append(out, &pb.TaskReward{Type: pb.TaskRewardType(r.Type), Id: r.Id, Count: r.Count})
+	}
+	return out
 }
 
 func rewards(in []model.Reward) []*pb.TaskReward {

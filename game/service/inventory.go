@@ -8,6 +8,8 @@ import (
 
 	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/repo"
+	"github.com/zhenhuasu/mgame/gamedata"
+	datapb "github.com/zhenhuasu/mgame/gamedata/pb"
 )
 
 type InventoryService struct {
@@ -27,7 +29,7 @@ func (s *InventoryService) List(role *model.Role) ([]ItemView, []CurrencyView) {
 		if it.Count <= 0 {
 			continue
 		}
-		def := ItemDef{ID: it.ItemID}
+		def := &datapb.Item{Id: it.ItemID}
 		if s.engine != nil {
 			if d, ok := s.engine.Def(it.ItemID); ok {
 				def = d
@@ -35,7 +37,7 @@ func (s *InventoryService) List(role *model.Role) ([]ItemView, []CurrencyView) {
 		}
 		items = append(items, ItemView{Def: def, Count: it.Count})
 	}
-	sort.Slice(items, func(i, j int) bool { return items[i].Def.ID < items[j].Def.ID })
+	sort.Slice(items, func(i, j int) bool { return items[i].Def.Id < items[j].Def.Id })
 
 	currencies := make([]CurrencyView, 0, len(role.Currencies))
 	for _, c := range role.Currencies {
@@ -90,7 +92,7 @@ func (s *InventoryService) Use(ctx context.Context, uid int64, role *model.Role,
 	if !def.Usable {
 		return ItemUseResult{}, ErrItemNotUsable
 	}
-	effect, ok := s.engine.Effect(def.EffectType)
+	effect, ok := s.engine.Effect(gamedata.ItemEffectType(def.EffectType))
 	if !ok {
 		return ItemUseResult{}, fmt.Errorf("item %d effect %q unavailable", itemID, def.EffectType)
 	}

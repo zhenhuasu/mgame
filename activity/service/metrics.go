@@ -1,8 +1,8 @@
 package service
 
 import (
-	"github.com/zhenhuasu/mgame/activity/model"
 	"github.com/zhenhuasu/mgame/core/metrics"
+	pb "github.com/zhenhuasu/mgame/proto"
 )
 
 var (
@@ -17,13 +17,13 @@ var (
 	)
 )
 
-func activityStateLabel(s model.State) string {
+func activityStateLabel(s pb.ActivityState) string {
 	switch s {
-	case model.StateRunning:
+	case pb.ActivityState_ACTIVITY_STATE_RUNNING:
 		return "running"
-	case model.StateEnded:
+	case pb.ActivityState_ACTIVITY_STATE_ENDED:
 		return "ended"
-	case model.StateNotStarted:
+	case pb.ActivityState_ACTIVITY_STATE_NOT_STARTED:
 		return "not_started"
 	default:
 		return "unknown"

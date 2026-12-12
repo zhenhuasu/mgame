@@ -19,9 +19,9 @@ type Activity struct {
 	Data           ActivityData `yaml:"data"`
 }
 
-// ActivityData Excel 生成的活动数据表路径。
+// ActivityData Excel 生成的数据表目录。
 type ActivityData struct {
-	ActivitiesFile string `yaml:"activitiesFile"`
+	Dir string `yaml:"dir"`
 }
 
 // LoadActivity 加载活动服务配置
@@ -50,8 +50,8 @@ func LoadActivity(path string) (*Activity, error) {
 		return nil, err
 	}
 	cfg.Registry.ApplyDefaults()
-	if cfg.Data.ActivitiesFile == "" {
-		cfg.Data.ActivitiesFile = "data/generated/activities.pb"
+	if cfg.Data.Dir == "" {
+		cfg.Data.Dir = "data/generated"
 	}
 	if cfg.ServerID == "" {
 		return nil, errf("serverId required")

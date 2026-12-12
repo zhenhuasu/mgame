@@ -10,7 +10,7 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-func runTask(conn cellnet.Session, op, taskID string,
+func runTask(conn cellnet.Session, op string, taskID int64,
 	waitFor func(string, time.Duration) (interface{}, bool), exit func(int)) {
 	switch op {
 	case "list":
@@ -27,12 +27,12 @@ func runTask(conn cellnet.Session, op, taskID string,
 		}
 		log.Infof("task list count=%d", len(ack.Tasks))
 		for _, t := range ack.Tasks {
-			log.Infof("  %s %q progress=%d/%d status=%s rewards=[%s] desc=%q",
+			log.Infof("  %d %q progress=%d/%d status=%s rewards=[%s] desc=%q",
 				t.TaskId, t.Name, t.Progress, t.Target, taskStatusName(t.Status), rewardText(t.Rewards), t.Desc)
 		}
 
 	case "claim":
-		if taskID == "" {
+		if taskID <= 0 {
 			log.Errorf("-task claim requires -task-id")
 			exit(1)
 		}
@@ -47,7 +47,7 @@ func runTask(conn cellnet.Session, op, taskID string,
 			log.Errorf("claim task failed code=%d reason=%q", ack.Code, ack.Reason)
 			exit(1)
 		}
-		log.Infof("claim task ok task=%s rewards=[%s]", taskID, rewardText(ack.Rewards))
+		log.Infof("claim task ok task=%d rewards=[%s]", taskID, rewardText(ack.Rewards))
 
 	default:
 		log.Errorf("unknown -task %q (list|claim)", op)

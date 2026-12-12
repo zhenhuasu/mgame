@@ -8,7 +8,7 @@ import (
 
 	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/repo"
-	"github.com/zhenhuasu/mgame/gamedata"
+	pb "github.com/zhenhuasu/mgame/proto"
 )
 
 var (
@@ -26,77 +26,80 @@ const (
 )
 
 type ActivityView struct {
-	Def      ActivityDef
+	Def      *pb.ActivityDefinition
 	Progress int64
 	Claimed  bool
 }
 
 type ActivityEngine struct {
-	defs []ActivityDef
-	byID map[string]ActivityDef
+	defs []*pb.ActivityDefinition
+	byID map[int64]*pb.ActivityDefinition
 }
 
 func NewActivityEngine() *ActivityEngine {
-	return &ActivityEngine{byID: make(map[string]ActivityDef)}
+	return &ActivityEngine{byID: make(map[int64]*pb.ActivityDefinition)}
 }
 
-func (e *ActivityEngine) Replace(defs []ActivityDef) error {
-	byID := make(map[string]ActivityDef, len(defs))
+func (e *ActivityEngine) Replace(defs []*pb.ActivityDefinition) error {
+	byID := make(map[int64]*pb.ActivityDefinition, len(defs))
 	for _, def := range defs {
-		if def.ID == "" {
+		if def.ActivityId <= 0 {
 			return fmt.Errorf("activity id required")
 		}
-		if _, dup := byID[def.ID]; dup {
-			return fmt.Errorf("duplicate activity id %q", def.ID)
+		if _, dup := byID[def.ActivityId]; dup {
+			return fmt.Errorf("duplicate activity id %d", def.ActivityId)
 		}
-		if !def.StartAt.Before(def.EndAt) {
-			return fmt.Errorf("activity %q startAt must be before endAt", def.ID)
+		if def.StartAt >= def.EndAt {
+			return fmt.Errorf("activity %d startAt must be before endAt", def.ActivityId)
 		}
 		switch def.ConditionType {
-		case gamedata.ActivityConditionTypeLevel, gamedata.ActivityConditionTypeLogin:
+		case pb.ActivityConditionType_ACTIVITY_CONDITION_LEVEL, pb.ActivityConditionType_ACTIVITY_CONDITION_LOGIN:
 		default:
-			return fmt.Errorf("activity %q unsupported condition type %q", def.ID, def.ConditionType)
+			return fmt.Errorf("activity %d unsupported condition type %v", def.ActivityId, def.ConditionType)
 		}
 		if def.Target <= 0 {
-			return fmt.Errorf("activity %q target must be > 0", def.ID)
+			return fmt.Errorf("activity %d target must be > 0", def.ActivityId)
 		}
 		if len(def.Rewards) == 0 {
-			return fmt.Errorf("activity %q rewards required", def.ID)
+			return fmt.Errorf("activity %d rewards required", def.ActivityId)
 		}
 		for _, r := range def.Rewards {
-			if !r.Type.Valid() {
-				return fmt.Errorf("activity %q reward type required", def.ID)
+			switch r.Type {
+			case pb.TaskRewardType_TASK_REWARD_TYPE_ITEM, pb.TaskRewardType_TASK_REWARD_TYPE_CURRENCY:
+			default:
+				return fmt.Errorf("activity %d reward type required", def.ActivityId)
 			}
-			if r.ID < 0 {
-				return fmt.Errorf("activity %q reward id must be >= 0", def.ID)
+			if r.Id < 0 {
+				return fmt.Errorf("activity %d reward id must be >= 0", def.ActivityId)
 			}
 			if r.Count <= 0 {
-				return fmt.Errorf("activity %q reward count must be > 0", def.ID)
+				return fmt.Errorf("activity %d reward count must be > 0", def.ActivityId)
 			}
 		}
-		byID[def.ID] = def
+		byID[def.ActivityId] = def
 	}
-	e.defs = append([]ActivityDef(nil), defs...)
+	e.defs = cloneActivityDefs(defs)
 	e.byID = byID
 	return nil
 }
 
-func (e *ActivityEngine) Defs() []ActivityDef {
-	out := make([]ActivityDef, len(e.defs))
-	for i := range e.defs {
-		out[i] = cloneActivityDef(e.defs[i])
+func (e *ActivityEngine) Defs() []*pb.ActivityDefinition {
+	out := cloneActivityDefs(e.defs)
+	now := time.Now()
+	for _, def := range out {
+		def.State = pb.ActivityState(activityState(def, now))
 	}
 	return out
 }
 
-func (e *ActivityEngine) Def(id string) (ActivityDef, bool) {
+func (e *ActivityEngine) Def(id int64) (*pb.ActivityDefinition, bool) {
 	def, ok := e.byID[id]
 	if !ok {
-		return ActivityDef{}, false
+		return nil, false
 	}
-	def = cloneActivityDef(def)
-	def.State = activityState(def, time.Now())
-	return def, true
+	out := cloneActivityDef(def)
+	out.State = pb.ActivityState(activityState(def, time.Now()))
+	return out, true
 }
 
 func (e *ActivityEngine) Sync(role *model.Role, now time.Time, countLogin bool) bool {
@@ -110,16 +113,16 @@ func (e *ActivityEngine) Sync(role *model.Role, now time.Time, countLogin bool) 
 		if activityState(def, now) != ActivityStateRunning {
 			continue
 		}
-		i, ok := index[def.ID]
+		i, ok := index[def.ActivityId]
 		if !ok {
-			role.Activities = append(role.Activities, model.RoleActivity{ActivityID: def.ID, RoundStart: def.StartAt.Unix()})
+			role.Activities = append(role.Activities, model.RoleActivity{ActivityID: def.ActivityId, RoundStart: def.StartAt})
 			i = len(role.Activities) - 1
-			index[def.ID] = i
+			index[def.ActivityId] = i
 			changed = true
 		}
 		a := &role.Activities[i]
-		if a.RoundStart != def.StartAt.Unix() {
-			a.RoundStart = def.StartAt.Unix()
+		if a.RoundStart != def.StartAt {
+			a.RoundStart = def.StartAt
 			a.Progress = 0
 			a.Claimed = false
 			a.LastLoginDate = ""
@@ -127,12 +130,12 @@ func (e *ActivityEngine) Sync(role *model.Role, now time.Time, countLogin bool) 
 		}
 		progress := a.Progress
 		switch def.ConditionType {
-		case gamedata.ActivityConditionTypeLevel:
+		case pb.ActivityConditionType_ACTIVITY_CONDITION_LEVEL:
 			if int64(role.Level) > progress {
 				progress = int64(role.Level)
 				changed = true
 			}
-		case gamedata.ActivityConditionTypeLogin:
+		case pb.ActivityConditionType_ACTIVITY_CONDITION_LOGIN:
 			if countLogin && a.LastLoginDate != today {
 				progress++
 				a.LastLoginDate = today
@@ -154,10 +157,10 @@ func (e *ActivityEngine) Views(role *model.Role, now time.Time) []ActivityView {
 	index := activityIndex(role)
 	out := make([]ActivityView, 0, len(e.defs))
 	for _, def := range e.defs {
-		def = cloneActivityDef(def)
-		def.State = activityState(def, now)
-		view := ActivityView{Def: def}
-		if i, ok := index[def.ID]; ok {
+		viewDef := cloneActivityDef(def)
+		viewDef.State = pb.ActivityState(activityState(def, now))
+		view := ActivityView{Def: viewDef}
+		if i, ok := index[def.ActivityId]; ok {
 			view.Progress = role.Activities[i].Progress
 			view.Claimed = role.Activities[i].Claimed
 		}
@@ -166,18 +169,19 @@ func (e *ActivityEngine) Views(role *model.Role, now time.Time) []ActivityView {
 	return out
 }
 
-func activityState(def ActivityDef, now time.Time) int32 {
-	if now.Before(def.StartAt) {
+func activityState(def *pb.ActivityDefinition, now time.Time) int32 {
+	nowUnix := now.Unix()
+	if nowUnix < def.StartAt {
 		return ActivityStateNotStarted
 	}
-	if !now.Before(def.EndAt) {
+	if nowUnix >= def.EndAt {
 		return ActivityStateEnded
 	}
 	return ActivityStateRunning
 }
 
-func activityIndex(role *model.Role) map[string]int {
-	out := make(map[string]int, len(role.Activities))
+func activityIndex(role *model.Role) map[int64]int {
+	out := make(map[int64]int, len(role.Activities))
 	for i := range role.Activities {
 		if _, ok := out[role.Activities[i].ActivityID]; !ok {
 			out[role.Activities[i].ActivityID] = i
@@ -186,9 +190,18 @@ func activityIndex(role *model.Role) map[string]int {
 	return out
 }
 
-func cloneActivityDef(def ActivityDef) ActivityDef {
-	def.Rewards = append([]model.TaskReward(nil), def.Rewards...)
-	return def
+func cloneActivityDef(def *pb.ActivityDefinition) *pb.ActivityDefinition {
+	out := *def
+	out.Rewards = append([]*pb.TaskReward(nil), def.Rewards...)
+	return &out
+}
+
+func cloneActivityDefs(defs []*pb.ActivityDefinition) []*pb.ActivityDefinition {
+	out := make([]*pb.ActivityDefinition, len(defs))
+	for i, def := range defs {
+		out[i] = cloneActivityDef(def)
+	}
+	return out
 }
 
 func cloneActivities(activities []model.RoleActivity) []model.RoleActivity {
@@ -202,14 +215,14 @@ func cloneActivities(activities []model.RoleActivity) []model.RoleActivity {
 
 func (m *UserManager) SetActivityEngine(e *ActivityEngine) { m.activityEngine = e }
 
-func (m *UserManager) ReplaceActivities(defs []ActivityDef) error {
+func (m *UserManager) ReplaceActivities(defs []*pb.ActivityDefinition) error {
 	if m.activityEngine == nil {
 		return ErrActivityDisabled
 	}
 	return m.activityEngine.Replace(defs)
 }
 
-func (m *UserManager) ActivityDefinitions() []ActivityDef {
+func (m *UserManager) ActivityDefinitions() []*pb.ActivityDefinition {
 	if m.activityEngine == nil {
 		return nil
 	}
@@ -246,7 +259,7 @@ func (m *UserManager) ListActivities(ctx context.Context, uid int64) ([]Activity
 	return m.activityEngine.Views(role, time.Now()), nil
 }
 
-func (m *UserManager) ClaimActivityReward(ctx context.Context, uid int64, activityID string) (*ActivityView, []model.TaskReward, error) {
+func (m *UserManager) ClaimActivityReward(ctx context.Context, uid int64, activityID int64) (*ActivityView, []model.TaskReward, error) {
 	ou, ok := m.online.Get(uid)
 	if !ok || ou.User.OnlineRole == nil {
 		return nil, nil, repo.ErrNotOnline
@@ -262,7 +275,7 @@ func (m *UserManager) ClaimActivityReward(ctx context.Context, uid int64, activi
 	if !ok {
 		return nil, nil, ErrActivityUnknown
 	}
-	if def.State != ActivityStateRunning {
+	if def.State != pb.ActivityState_ACTIVITY_STATE_RUNNING {
 		return nil, nil, ErrActivityNotRunning
 	}
 	index := activityIndex(role)
@@ -280,23 +293,37 @@ func (m *UserManager) ClaimActivityReward(ctx context.Context, uid int64, activi
 		role.Activities = prev
 		return nil, nil, err
 	}
-	if err := m.GrantGoods(ctx, uid, def.Rewards); err != nil {
+	rewards := ActivityRewards(def)
+	if err := m.GrantGoods(ctx, uid, rewards); err != nil {
 		role.Activities = prev
 		if rerr := m.repos.Activities.UpdateRoleActivities(ctx, role); rerr != nil {
-			log.Errorf("rollback activity reward uid=%d activity=%s: %v", uid, activityID, rerr)
+			log.Errorf("rollback activity reward uid=%d activity=%d: %v", uid, activityID, rerr)
 		}
 		return nil, nil, err
 	}
 	view := m.activityView(role, activityID)
-	return view, def.Rewards, nil
+	return view, rewards, nil
 }
 
-func (m *UserManager) activityView(role *model.Role, activityID string) *ActivityView {
+func (m *UserManager) activityView(role *model.Role, activityID int64) *ActivityView {
 	views := m.activityEngine.Views(role, time.Now())
 	for i := range views {
-		if views[i].Def.ID == activityID {
+		if views[i].Def.ActivityId == activityID {
 			return &views[i]
 		}
 	}
 	return nil
+}
+
+func ActivityRewards(def *pb.ActivityDefinition) []model.TaskReward {
+	out := make([]model.TaskReward, 0, len(def.Rewards))
+	for _, r := range def.Rewards {
+		switch r.Type {
+		case pb.TaskRewardType_TASK_REWARD_TYPE_ITEM:
+			out = append(out, model.TaskReward{Type: model.RewardTypeItem, ID: r.Id, Count: r.Count})
+		case pb.TaskRewardType_TASK_REWARD_TYPE_CURRENCY:
+			out = append(out, model.TaskReward{Type: model.RewardTypeCurrency, ID: r.Id, Count: r.Count})
+		}
+	}
+	return out
 }

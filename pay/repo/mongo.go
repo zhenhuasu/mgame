@@ -109,7 +109,7 @@ func (r *Repo) BackfillDeliveryLeases(ctx context.Context, now time.Time) (int64
 }
 
 // GetByClientOrder 按客户端幂等号读取。
-func (r *Repo) GetByClientOrder(ctx context.Context, uid int64, productID, clientOrderID string) (*model.Order, bool, error) {
+func (r *Repo) GetByClientOrder(ctx context.Context, uid, productID int64, clientOrderID string) (*model.Order, bool, error) {
 	if clientOrderID == "" {
 		return nil, false, nil
 	}

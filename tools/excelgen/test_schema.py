@@ -3,6 +3,7 @@ import unittest
 from schema import (
     TableMeta,
     compile_schema,
+    generate_go_dataconfig,
     generate_go_loaders,
     generate_go_schema,
     generate_go_validators,
@@ -83,6 +84,12 @@ class SchemaTest(unittest.TestCase):
         schema = compile_schema("mgame.data", [], [(meta, ["id"], ["string!"])])
         self.assertIn("func LoadCustomRow(path string)", generate_go_loaders(schema))
         self.assertIn("func ValidateCustomRow(", generate_go_validators(schema))
+
+    def test_dataconfig_generates_load_all(self):
+        generated = generate_go_dataconfig(self.build_schema())
+        self.assertIn("type DataConfig struct", generated)
+        self.assertIn("func LoadAll(dir string) (*DataConfig, error)", generated)
+        self.assertIn("newReadOnlyTable", generated)
 
     def test_loaders_and_validators_follow_output_stem(self):
         schema = self.build_schema()

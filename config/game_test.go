@@ -8,8 +8,8 @@ func TestLoadGameDataFiles(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", path, err)
 		}
-		if cfg.Data.ItemsFile == "" || cfg.Data.TasksFile == "" {
-			t.Fatalf("%s: data files not filled: %+v", path, cfg.Data)
+		if cfg.Data.Dir == "" {
+			t.Fatalf("%s: data dir not filled: %+v", path, cfg.Data)
 		}
 	}
 }

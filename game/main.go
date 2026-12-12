@@ -11,11 +11,11 @@ import (
 	"github.com/zhenhuasu/mgame/core/mongo"
 	"github.com/zhenhuasu/mgame/core/net"
 	"github.com/zhenhuasu/mgame/core/redis"
-	gamedata "github.com/zhenhuasu/mgame/game/data"
 	"github.com/zhenhuasu/mgame/game/handler"
 	"github.com/zhenhuasu/mgame/game/network"
 	"github.com/zhenhuasu/mgame/game/repo"
 	"github.com/zhenhuasu/mgame/game/service"
+	"github.com/zhenhuasu/mgame/gamedata"
 )
 
 var log = logx.New("game")
@@ -29,7 +29,7 @@ func main() {
 		log.Fatalf("load config: %v", err)
 	}
 
-	loaded, err := gamedata.Load(cfg.Data.ItemsFile, cfg.Data.TasksFile)
+	loaded, err := gamedata.LoadAll(cfg.Data.Dir)
 	if err != nil {
 		log.Fatalf("load data: %v", err)
 	}
@@ -110,7 +110,7 @@ func main() {
 	})
 	mgr.SetProgressNotifier(h)
 	mgr.SetTaskNotifier(h)
-	go watchDataReload(ctx, cfg.Data.ItemsFile, cfg.Data.TasksFile, mgr)
+	go watchDataReload(ctx, cfg.Data.Dir, mgr)
 	h.SetForwarder()
 	h.Start(ctx)
 

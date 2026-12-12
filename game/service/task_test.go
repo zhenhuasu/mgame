@@ -6,19 +6,20 @@ import (
 
 	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/gamedata"
+	datapb "github.com/zhenhuasu/mgame/gamedata/pb"
 )
 
-func testRewards() []model.TaskReward {
-	return []model.TaskReward{
-		{Type: model.RewardTypeItem, ID: 1001, Count: 5},
-		{Type: model.RewardTypeCurrency, ID: 1, Count: 100},
+func testRewards() []*datapb.Reward {
+	return []*datapb.Reward{
+		{Type: int32(gamedata.RewardTypeItem), Id: 1001, Count: 5},
+		{Type: int32(gamedata.RewardTypeCurrency), Id: 1, Count: 100},
 	}
 }
 
-func testTaskDefs() []TaskDef {
-	return []TaskDef{
-		{ID: "level_1", Name: "踏上旅途", ConditionType: gamedata.TaskConditionTypeLevel, Target: 1, Rewards: testRewards()},
-		{ID: "level_5", Name: "初出茅庐", ConditionType: gamedata.TaskConditionTypeLevel, Target: 5, Rewards: testRewards(), PrevTaskID: "level_1"},
+func testTaskDefs() []*datapb.Task {
+	return []*datapb.Task{
+		{Id: 1, Name: "踏上旅途", ConditionType: string(gamedata.TaskConditionTypeLevel), Target: 1, Rewards: testRewards()},
+		{Id: 5, Name: "初出茅庐", ConditionType: string(gamedata.TaskConditionTypeLevel), Target: 5, Rewards: testRewards(), PrevTaskId: 1},
 	}
 }
 
@@ -33,15 +34,15 @@ func TestTaskEngineSyncAndApply(t *testing.T) {
 	if len(events) != 2 {
 		t.Fatalf("sync events=%d want 2: %+v", len(events), events)
 	}
-	if role.Tasks[0].TaskID != "level_1" || role.Tasks[0].Status != model.TaskCompleted {
+	if role.Tasks[0].TaskID != 1 || role.Tasks[0].Status != model.TaskCompleted {
 		t.Fatalf("level_1 state=%+v", role.Tasks[0])
 	}
-	if role.Tasks[1].TaskID != "level_5" || role.Tasks[1].Status != model.TaskInProgress || role.Tasks[1].Progress != 1 {
+	if role.Tasks[1].TaskID != 5 || role.Tasks[1].Status != model.TaskInProgress || role.Tasks[1].Progress != 1 {
 		t.Fatalf("level_5 state=%+v", role.Tasks[1])
 	}
 
 	events = e.Apply(role, TaskEvent{Kind: TaskEventLevel, Value: 5})
-	if len(events) != 1 || events[0].Change != TaskChangeCompleted || events[0].Def.ID != "level_5" {
+	if len(events) != 1 || events[0].Change != TaskChangeCompleted || events[0].Def.Id != 5 {
 		t.Fatalf("apply events=%+v", events)
 	}
 	if role.Tasks[1].Status != model.TaskCompleted || role.Tasks[1].Progress != 5 {
@@ -49,7 +50,7 @@ func TestTaskEngineSyncAndApply(t *testing.T) {
 	}
 
 	views := e.Views(role)
-	if len(views) != 2 || views[0].Def.ID != "level_1" || views[1].Def.ID != "level_5" {
+	if len(views) != 2 || views[0].Def.Id != 1 || views[1].Def.Id != 5 {
 		t.Fatalf("views=%+v", views)
 	}
 }
@@ -60,7 +61,7 @@ func TestListTasksPersistsRemovedDefinitions(t *testing.T) {
 		Account: "a",
 		Name:    "r",
 		Level:   1,
-		Tasks:   []model.RoleTask{{TaskID: "removed", Status: model.TaskCompleted}},
+		Tasks:   []model.RoleTask{{TaskID: 99, Status: model.TaskCompleted}},
 	}
 	r := &fakeUserRepo{role: role}
 	m := NewUserManager(NewRepos(r), nil, false, RoleRules{ExpBase: 100, PowerPerLevel: 100, MaxLevel: 100})
@@ -84,20 +85,20 @@ func TestListTasksPersistsRemovedDefinitions(t *testing.T) {
 }
 
 func TestTaskEngineRejectsBadConfig(t *testing.T) {
-	if _, err := NewTaskEngine([]TaskDef{
-		{ID: "x", ConditionType: gamedata.TaskConditionType("unknown"), Target: 1, Rewards: testRewards()},
+	if _, err := NewTaskEngine([]*datapb.Task{
+		{Id: 1, ConditionType: "unknown", Target: 1, Rewards: testRewards()},
 	}); err == nil {
 		t.Fatal("want unsupported condition error")
 	}
-	if _, err := NewTaskEngine([]TaskDef{
-		{ID: "a", ConditionType: gamedata.TaskConditionTypeLevel, Target: 1, Rewards: testRewards()},
-		{ID: "b", ConditionType: gamedata.TaskConditionTypeLevel, Target: 2, Rewards: testRewards(), PrevTaskID: "a"},
-		{ID: "a", ConditionType: gamedata.TaskConditionTypeLevel, Target: 3, Rewards: testRewards()},
+	if _, err := NewTaskEngine([]*datapb.Task{
+		{Id: 1, ConditionType: string(gamedata.TaskConditionTypeLevel), Target: 1, Rewards: testRewards()},
+		{Id: 2, ConditionType: string(gamedata.TaskConditionTypeLevel), Target: 2, Rewards: testRewards(), PrevTaskId: 1},
+		{Id: 1, ConditionType: string(gamedata.TaskConditionTypeLevel), Target: 3, Rewards: testRewards()},
 	}); err == nil {
 		t.Fatal("want duplicate id error")
 	}
-	if _, err := NewTaskEngine([]TaskDef{
-		{ID: "x", ConditionType: gamedata.TaskConditionTypeLevel, Target: 1, Rewards: []model.TaskReward{{Type: model.RewardTypeItem, ID: 1, Count: 0}}},
+	if _, err := NewTaskEngine([]*datapb.Task{
+		{Id: 1, ConditionType: string(gamedata.TaskConditionTypeLevel), Target: 1, Rewards: []*datapb.Reward{{Type: int32(gamedata.RewardTypeItem), Id: 1, Count: 0}}},
 	}); err == nil {
 		t.Fatal("want invalid reward count error")
 	}
@@ -112,25 +113,25 @@ func (f *fakeTaskNotifier) TaskChanged(_ int64, ev TaskChangeEvent) {
 }
 
 type fakeTaskHook struct {
-	completed []string
+	completed []int64
 }
 
 func (f *fakeTaskHook) TaskCompleted(_ int64, _ *model.Role, ev TaskChangeEvent) {
-	f.completed = append(f.completed, ev.Def.ID)
+	f.completed = append(f.completed, ev.Def.Id)
 }
 
 type fakeRewardGranter struct {
 	calls   int
 	uid     int64
-	taskID  string
+	taskID  int64
 	rewards []model.TaskReward
 }
 
 func (f *fakeRewardGranter) GrantTaskReward(_ context.Context, uid int64, _ *model.Role,
-	def TaskDef, rewards []model.TaskReward) error {
+	def *datapb.Task, rewards []model.TaskReward) error {
 	f.calls++
 	f.uid = uid
-	f.taskID = def.ID
+	f.taskID = def.Id
 	f.rewards = rewards
 	return nil
 }
@@ -163,7 +164,7 @@ func TestClaimTaskRewardCallsGranter(t *testing.T) {
 		t.Fatalf("enter tasks=%+v", got.Tasks)
 	}
 
-	view, rewards, err := m.ClaimTaskReward(ctx, 1, "level_1")
+	view, rewards, err := m.ClaimTaskReward(ctx, 1, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,18 +180,18 @@ func TestClaimTaskRewardCallsGranter(t *testing.T) {
 	if got.Tasks[1].Status != model.TaskInProgress {
 		t.Fatalf("level_5 should stay locked without exp, got %+v", got.Tasks[1])
 	}
-	if len(hook.completed) != 1 || hook.completed[0] != "level_1" {
+	if len(hook.completed) != 1 || hook.completed[0] != 1 {
 		t.Fatalf("hook completed=%+v", hook.completed)
 	}
-	if granter.calls != 1 || granter.uid != 1 || granter.taskID != "level_1" || len(granter.rewards) != 2 {
-		t.Fatalf("granter calls=%d uid=%d task=%s rewards=%+v",
+	if granter.calls != 1 || granter.uid != 1 || granter.taskID != 1 || len(granter.rewards) != 2 {
+		t.Fatalf("granter calls=%d uid=%d task=%d rewards=%+v",
 			granter.calls, granter.uid, granter.taskID, granter.rewards)
 	}
 	if len(n.events) == 0 {
 		t.Fatal("want task change notifications")
 	}
 
-	if _, _, err := m.ClaimTaskReward(ctx, 1, "level_1"); err == nil {
+	if _, _, err := m.ClaimTaskReward(ctx, 1, 1); err == nil {
 		t.Fatal("want duplicate claim error")
 	}
 }

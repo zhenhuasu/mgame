@@ -13,7 +13,7 @@ import (
 	"github.com/zhenhuasu/mgame/core/mongo"
 	"github.com/zhenhuasu/mgame/core/net"
 	"github.com/zhenhuasu/mgame/core/redis"
-	paydata "github.com/zhenhuasu/mgame/pay/data"
+	"github.com/zhenhuasu/mgame/gamedata"
 	payhandler "github.com/zhenhuasu/mgame/pay/handler"
 	payhttp "github.com/zhenhuasu/mgame/pay/http"
 	"github.com/zhenhuasu/mgame/pay/network"
@@ -23,13 +23,11 @@ import (
 )
 
 func run(ctx context.Context, cfg *config.Pay) error {
-	products, err := paydata.Load(cfg.Data.ProductsFile)
+	loaded, err := gamedata.LoadAll(cfg.Data.Dir)
 	if err != nil {
 		return err
 	}
-	if err := paydata.Validate(products); err != nil {
-		return err
-	}
+	products := loaded.Payments.All()
 	db, err := mongo.Open(ctx, cfg.Mongo)
 	if err != nil {
 		return err
@@ -93,11 +91,12 @@ func watchReload(ctx context.Context, cfg *config.Pay, mgr *service.Manager) {
 		case <-ctx.Done():
 			return
 		case <-ch:
-			products, err := paydata.Load(cfg.Data.ProductsFile)
+			loaded, err := gamedata.LoadAll(cfg.Data.Dir)
 			if err != nil {
 				log.Warnf("reload payments failed: %v", err)
 				continue
 			}
+			products := loaded.Payments.All()
 			net.Post(func() {
 				if err := mgr.ReplaceProducts(products); err != nil {
 					log.Warnf("replace payment products failed: %v", err)

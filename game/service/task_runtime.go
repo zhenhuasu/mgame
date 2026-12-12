@@ -74,7 +74,7 @@ func (m *UserManager) dispatchTaskEvents(uid int64, role *model.Role, events []T
 		if ev.Change != TaskChangeCompleted {
 			continue
 		}
-		log.Infof("task completed uid=%d role=%d task=%s", uid, role.ID, ev.Def.ID)
+		log.Infof("task completed uid=%d role=%d task=%d", uid, role.ID, ev.Def.Id)
 		for _, h := range m.taskHooks {
 			h.TaskCompleted(uid, role, ev)
 		}
@@ -99,7 +99,7 @@ func (m *UserManager) ListTasks(ctx context.Context, uid int64) ([]TaskView, err
 
 // ClaimTaskReward 领取任务奖励（仅已完成可领）。
 // 先落“已领取”防重复，再发奖；发奖失败回滚已领取状态并返回错误。
-func (m *UserManager) ClaimTaskReward(ctx context.Context, uid int64, taskID string) (*TaskView, []model.TaskReward, error) {
+func (m *UserManager) ClaimTaskReward(ctx context.Context, uid int64, taskID int64) (*TaskView, []model.TaskReward, error) {
 	ou, ok := m.online.Get(uid)
 	if !ok || ou.User.OnlineRole == nil {
 		return nil, nil, repo.ErrNotOnline
@@ -118,13 +118,13 @@ func (m *UserManager) ClaimTaskReward(ctx context.Context, uid int64, taskID str
 		return nil, nil, err
 	}
 
-	rewards := ev.Def.Rewards
+	rewards := TaskRewards(ev.Def)
 	if m.rewardGranter == nil {
-		log.Infof("task reward reserved uid=%d task=%s rewards=%d", uid, taskID, len(rewards))
+		log.Infof("task reward reserved uid=%d task=%d rewards=%d", uid, taskID, len(rewards))
 	} else if gerr := m.rewardGranter.GrantTaskReward(ctx, uid, role, ev.Def, rewards); gerr != nil {
 		role.Tasks = prev
 		if rerr := m.repos.Tasks.UpdateRoleTasks(ctx, role); rerr != nil {
-			log.Errorf("rollback task reward uid=%d task=%s: %v", uid, taskID, rerr)
+			log.Errorf("rollback task reward uid=%d task=%d: %v", uid, taskID, rerr)
 		}
 		return nil, nil, gerr
 	}
@@ -134,7 +134,7 @@ func (m *UserManager) ClaimTaskReward(ctx context.Context, uid int64, taskID str
 	return view, rewards, nil
 }
 
-func (m *UserManager) taskView(role *model.Role, taskID string) *TaskView {
+func (m *UserManager) taskView(role *model.Role, taskID int64) *TaskView {
 	def, ok := m.taskEngine.Def(taskID)
 	if !ok {
 		return nil

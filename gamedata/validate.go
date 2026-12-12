@@ -432,6 +432,9 @@ func validateRefs(doc *schemaDoc, spec schemaTable, rowSpec schemaMessage, rows 
 					if isMissingValue(item) {
 						continue
 					}
+					if !field.Required && isZeroNumber(item) {
+						continue
+					}
 					if field.Kind == "message" {
 						nested := derefValue(item)
 						if condition != "" && !ruleWhenMatches(nested, doc.Messages[field.Message], condition) {
@@ -708,6 +711,17 @@ func isMissingValue(v reflect.Value) bool {
 		return v.Len() == 0
 	}
 	return false
+}
+
+func isZeroNumber(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return v.Int() == 0
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return v.Uint() == 0
+	default:
+		return false
+	}
 }
 
 func valueLen(v reflect.Value) int {

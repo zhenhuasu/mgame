@@ -10,6 +10,7 @@ import (
 	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/repo"
 	"github.com/zhenhuasu/mgame/gamedata"
+	datapb "github.com/zhenhuasu/mgame/gamedata/pb"
 )
 
 // 道具/货币业务错误
@@ -63,15 +64,15 @@ func (e *expItemEffect) Apply(ctx context.Context, uid int64, value, count int64
 
 // ItemEngine 道具规则引擎（纯计算，不碰 IO）
 type ItemEngine struct {
-	defs    map[int64]ItemDef
+	defs    map[int64]*datapb.Item
 	order   []int64
 	effects map[gamedata.ItemEffectType]ItemEffect
 }
 
 // NewItemEngine 校验道具表并注册使用效果；数据非法时返回 error
-func NewItemEngine(defs []ItemDef, effects ...ItemEffect) (*ItemEngine, error) {
+func NewItemEngine(defs []*datapb.Item, effects ...ItemEffect) (*ItemEngine, error) {
 	e := &ItemEngine{
-		defs:    make(map[int64]ItemDef, len(defs)),
+		defs:    make(map[int64]*datapb.Item, len(defs)),
 		order:   make([]int64, 0, len(defs)),
 		effects: make(map[gamedata.ItemEffectType]ItemEffect, len(effects)),
 	}
@@ -85,31 +86,32 @@ func NewItemEngine(defs []ItemDef, effects ...ItemEffect) (*ItemEngine, error) {
 		e.effects[eff.Type()] = eff
 	}
 	for _, def := range defs {
-		if def.ID <= 0 {
+		if def.Id <= 0 {
 			return nil, fmt.Errorf("item id must be > 0")
 		}
-		if _, dup := e.defs[def.ID]; dup {
-			return nil, fmt.Errorf("duplicate item id %d", def.ID)
+		if _, dup := e.defs[def.Id]; dup {
+			return nil, fmt.Errorf("duplicate item id %d", def.Id)
 		}
 		if def.Usable {
-			if def.EffectType == "" {
-				return nil, fmt.Errorf("item %d effect type required", def.ID)
+			effectType := gamedata.ItemEffectType(def.EffectType)
+			if effectType == "" {
+				return nil, fmt.Errorf("item %d effect type required", def.Id)
 			}
-			if _, ok := e.effects[def.EffectType]; !ok {
-				return nil, fmt.Errorf("item %d unsupported effect type %q", def.ID, def.EffectType)
+			if _, ok := e.effects[effectType]; !ok {
+				return nil, fmt.Errorf("item %d unsupported effect type %q", def.Id, def.EffectType)
 			}
 			if def.EffectValue <= 0 {
-				return nil, fmt.Errorf("item %d effect value must be > 0", def.ID)
+				return nil, fmt.Errorf("item %d effect value must be > 0", def.Id)
 			}
 		}
-		e.defs[def.ID] = def
-		e.order = append(e.order, def.ID)
+		e.defs[def.Id] = def
+		e.order = append(e.order, def.Id)
 	}
 	return e, nil
 }
 
 // Def 按 ID 取道具定义
-func (e *ItemEngine) Def(id int64) (ItemDef, bool) {
+func (e *ItemEngine) Def(id int64) (*datapb.Item, bool) {
 	def, ok := e.defs[id]
 	return def, ok
 }
@@ -121,8 +123,8 @@ func (e *ItemEngine) Has(id int64) bool {
 }
 
 // Defs 按配置顺序返回全部道具定义
-func (e *ItemEngine) Defs() []ItemDef {
-	out := make([]ItemDef, 0, len(e.order))
+func (e *ItemEngine) Defs() []*datapb.Item {
+	out := make([]*datapb.Item, 0, len(e.order))
 	for _, id := range e.order {
 		out = append(out, e.defs[id])
 	}
@@ -137,7 +139,7 @@ func (e *ItemEngine) Effect(t gamedata.ItemEffectType) (ItemEffect, bool) {
 
 // ItemView 道具定义 + 持有数量（回包用）
 type ItemView struct {
-	Def   ItemDef
+	Def   *datapb.Item
 	Count int64
 }
 
@@ -202,7 +204,7 @@ func (m *UserManager) GrantGoods(ctx context.Context, uid int64, rewards []model
 }
 
 func (m *UserManager) GrantTaskReward(ctx context.Context, uid int64, role *model.Role,
-	_ TaskDef, rewards []model.TaskReward) error {
+	_ *datapb.Task, rewards []model.TaskReward) error {
 	return m.inventory.Grant(ctx, role, rewards)
 }
 

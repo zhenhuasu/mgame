@@ -119,7 +119,7 @@ CMD ["-config", "/app/config/gate.yaml"]
 FROM runtime-base AS game
 COPY --from=go-builder --chown=10001:10001 /out/game /app/server
 COPY --chown=10001:10001 deploy/docker/config/game.yaml deploy/docker/config/game2.yaml /app/config/
-COPY --chown=10001:10001 data/generated/items.pb data/generated/tasks.pb /app/data/generated/
+COPY --chown=10001:10001 data/generated/items.pb data/generated/tasks.pb data/generated/activities.pb data/generated/payments.pb /app/data/generated/
 EXPOSE 8901 9102 8902 9103
 HEALTHCHECK --interval=15s --timeout=3s --start-period=15s --retries=5 \
     CMD wget -q -O - http://127.0.0.1:9102/metrics >/dev/null || exit 1
@@ -176,7 +176,7 @@ CMD ["-config", "/app/config/mail.yaml"]
 FROM runtime-base AS activity
 COPY --from=go-builder --chown=10001:10001 /out/activity /app/server
 COPY --chown=10001:10001 deploy/docker/config/activity.yaml /app/config/
-COPY --chown=10001:10001 data/generated/activities.pb /app/data/generated/
+COPY --chown=10001:10001 data/generated/items.pb data/generated/tasks.pb data/generated/activities.pb data/generated/payments.pb /app/data/generated/
 EXPOSE 8907 9108
 HEALTHCHECK --interval=15s --timeout=3s --start-period=15s --retries=5 \
     CMD wget -q -O - http://127.0.0.1:9108/metrics >/dev/null || exit 1
@@ -189,7 +189,7 @@ CMD ["-config", "/app/config/activity.yaml"]
 FROM runtime-base AS pay
 COPY --from=go-builder --chown=10001:10001 /out/pay /app/server
 COPY --chown=10001:10001 deploy/docker/config/pay.yaml /app/config/
-COPY --chown=10001:10001 data/generated/payments.pb /app/data/generated/
+COPY --chown=10001:10001 data/generated/items.pb data/generated/tasks.pb data/generated/activities.pb data/generated/payments.pb /app/data/generated/
 EXPOSE 8908 8809 9110
 HEALTHCHECK --interval=15s --timeout=3s --start-period=15s --retries=5 \
     CMD wget -q -O - http://127.0.0.1:9110/metrics >/dev/null || exit 1
