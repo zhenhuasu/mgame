@@ -82,6 +82,10 @@ activitySecret: "dev-activity-secret"
 payServers: ["127.0.0.1:8908"]
 paySecret: "dev-pay-secret"
 
+# world 服务（大地图）；未启用注册中心时静态连接
+worldServers: ["127.0.0.1:8910"]
+worldSecret: "dev-world-secret"
+
 # 角色成长：升到下一级需 expBase*当前等级经验，每次升级战力 +powerPerLevel
 role:
   expBase: 100

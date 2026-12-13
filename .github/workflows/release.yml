@@ -15,7 +15,7 @@
 # 必需的 GitHub 配置：
 #   - Secrets：KUBE_CONFIG_DEV、KUBE_CONFIG_PROD（内容为 base64 编码的 kubeconfig）。
 #   - Environments：development（无保护）、production（建议配置 Required reviewers）。
-#   - 生产命名空间需预先存在 Secret：mgame-config（9 份完整 YAML）与 mgame-tls。
+#   - 生产命名空间需预先存在 Secret：mgame-config（10 份完整 YAML）与 mgame-tls。
 #
 # 说明：
 #   - 只使用 GITHUB_TOKEN 推 GHCR，不依赖额外 PAT；若组织限制了 token 权限，请改用 PAT。
@@ -156,7 +156,7 @@ jobs:
             echo "- 别名 tag：\`${{ needs.prepare.outputs.alias_tag || '（无）' }}\`"
             echo "- 目标环境：\`${{ needs.prepare.outputs.deploy_env || '（仅出镜像）' }}\`"
             echo ""
-            echo "服务：gate / game / guild / rank / chat / mail / activity / pay / center"
+            echo "服务：gate / game / guild / rank / chat / mail / activity / pay / world / center"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
@@ -207,7 +207,7 @@ jobs:
           TAG: ${{ needs.prepare.outputs.image_tag }}
         run: |
           set -euo pipefail
-          for svc in gate game guild rank chat mail activity pay center; do
+          for svc in gate game guild rank chat mail activity pay world center; do
             kustomize edit set image "${REGISTRY}/${svc}:${TAG}"
           done
 
@@ -217,7 +217,7 @@ jobs:
       - name: 等待开发环境就绪
         run: |
           set -euo pipefail
-          for svc in gate game guild rank chat mail activity pay center; do
+          for svc in gate game guild rank chat mail activity pay world center; do
             kubectl -n mgame rollout status "deploy/${svc}" --timeout=180s
           done
 
@@ -280,7 +280,7 @@ jobs:
           TAG: ${{ needs.prepare.outputs.image_tag }}
         run: |
           set -euo pipefail
-          for svc in gate game guild rank chat mail activity pay center; do
+          for svc in gate game guild rank chat mail activity pay world center; do
             kustomize edit set image "${REGISTRY}/${svc}:${TAG}"
           done
 
@@ -290,7 +290,7 @@ jobs:
       - name: 等待生产环境就绪
         run: |
           set -euo pipefail
-          for svc in gate game guild rank chat mail activity pay center; do
+          for svc in gate game guild rank chat mail activity pay world center; do
             kubectl -n mgame rollout status "deploy/${svc}" --timeout=300s
           done
 

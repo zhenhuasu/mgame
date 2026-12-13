@@ -180,3 +180,23 @@ spec:
     - name: metrics
       port: 9110
       targetPort: metrics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: world
+  namespace: mgame
+  labels:
+    app.kubernetes.io/name: world
+    app.kubernetes.io/part-of: mgame
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: world
+  ports:
+    - name: tcp
+      port: 8910
+      targetPort: svc
+    - name: metrics
+      port: 9112
+      targetPort: metrics

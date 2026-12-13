@@ -260,7 +260,7 @@ jobs:
       - name: 安装 Buildx
         uses: docker/setup-buildx-action@v3
 
-      # 构建全部 9 个 target；不推送、不 load，仅验证 Dockerfile 与内置数据/前端是否正常。
+      # 构建全部 10 个 target；不推送、不 load，仅验证 Dockerfile 与内置数据/前端是否正常。
       # 使用 GitHub Actions 缓存，减少重复构建时间。
       - name: Bake 冒烟构建
         uses: docker/bake-action@v6

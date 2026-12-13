@@ -26,6 +26,8 @@ images:
     newTag: latest
   - name: ghcr.io/zhenhuasu/mgame/pay
     newTag: latest
+  - name: ghcr.io/zhenhuasu/mgame/world
+    newTag: latest
   - name: ghcr.io/zhenhuasu/mgame/center
     newTag: latest
 

@@ -9,6 +9,10 @@ import (
 	mailclient "github.com/zhenhuasu/mgame/game/client/mail"
 	payclient "github.com/zhenhuasu/mgame/game/client/pay"
 	"github.com/zhenhuasu/mgame/game/client/rank"
+	worldclient "github.com/zhenhuasu/mgame/game/client/world"
+	"github.com/zhenhuasu/mgame/game/model"
+
+	pb "github.com/zhenhuasu/mgame/proto"
 )
 
 // GuildBackend game→guild 连接池生命周期与发送接口。
@@ -53,6 +57,15 @@ type PayBackend interface {
 	SetForwarder(payclient.Forwarder)
 }
 
+// WorldBackend game→world 连接池生命周期与发送接口。
+type WorldBackend interface {
+	Send(*pb.Transmit) bool
+	SyncRole(int64, *model.Role) bool
+	Start(context.Context)
+	SetForwarder(worldclient.Forwarder)
+	SetResync(func())
+}
+
 // SetForwarder 注入全部后端连接池的下行回调，须在 Start 之前调用。
 func (h *Handler) SetForwarder() {
 	if h.guild != nil {
@@ -73,6 +86,10 @@ func (h *Handler) SetForwarder() {
 	}
 	if h.pay != nil {
 		h.pay.SetForwarder(h)
+	}
+	if h.world != nil {
+		h.world.SetForwarder(h)
+		h.world.SetResync(h.ResyncWorldCities)
 	}
 }
 
@@ -95,5 +112,8 @@ func (h *Handler) Start(ctx context.Context) {
 	}
 	if h.pay != nil {
 		h.pay.Start(ctx)
+	}
+	if h.world != nil {
+		h.world.Start(ctx)
 	}
 }

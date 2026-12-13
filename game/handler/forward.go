@@ -22,6 +22,7 @@ func registerForwardHandlers(h *Handler) {
 	registerMailHandlers(h)
 	registerActivityHandlers(h)
 	registerPayHandlers(h)
+	registerWorldHandlers(h)
 }
 
 // onHello 演示消息
@@ -67,5 +68,8 @@ func (h *Handler) onEnterGame(ev cellnet.Event, rc svcproc.TransmitContext) {
 	h.replyForwardS2C(ev.Session(), rc.UID, &pb.EnterGameAck{Code: 0, Role: toRoleInfo1(role)})
 	if h.chat != nil && !h.chat.SyncGuild(role.ID, 0, role.GuildID) {
 		log.Warnf("chat guild sync on enter role=%d guild=%d: chat unavailable", role.ID, role.GuildID)
+	}
+	if h.world != nil && !h.world.SyncRole(rc.UID, role) {
+		log.Warnf("world sync on enter role=%d: world unavailable", role.ID)
 	}
 }

@@ -1,0 +1,153 @@
+package service
+
+import (
+	"context"
+	"testing"
+
+	"github.com/zhenhuasu/mgame/world/mapgen"
+	"github.com/zhenhuasu/mgame/world/model"
+	"github.com/zhenhuasu/mgame/world/repo"
+
+	worldpb "github.com/zhenhuasu/mgame/worlddata/pb"
+)
+
+type fakeRepo struct {
+	tiles  map[int64]model.Tile
+	cities map[int64]model.City
+}
+
+func newFakeRepo() *fakeRepo {
+	return &fakeRepo{tiles: map[int64]model.Tile{}, cities: map[int64]model.City{}}
+}
+
+func (r *fakeRepo) EnsureIndexes(context.Context) error { return nil }
+func (r *fakeRepo) LoadTiles(context.Context, int64) ([]model.Tile, error) {
+	out := make([]model.Tile, 0, len(r.tiles))
+	for _, t := range r.tiles {
+		out = append(out, t)
+	}
+	return out, nil
+}
+func (r *fakeRepo) LoadCities(context.Context, int64) ([]model.City, error) {
+	out := make([]model.City, 0, len(r.cities))
+	for _, c := range r.cities {
+		out = append(out, c)
+	}
+	return out, nil
+}
+func (r *fakeRepo) GetCityByRole(_ context.Context, _, roleID int64) (*model.City, bool, error) {
+	c, ok := r.cities[roleID]
+	if !ok {
+		return nil, false, nil
+	}
+	return &c, true, nil
+}
+func (r *fakeRepo) GetTile(_ context.Context, _, tileID int64) (*model.Tile, bool, error) {
+	t, ok := r.tiles[tileID]
+	if !ok {
+		return nil, false, nil
+	}
+	return &t, true, nil
+}
+func (r *fakeRepo) InsertCity(_ context.Context, c *model.City) error {
+	if _, ok := r.cities[c.RoleID]; ok {
+		return repo.ErrCityExists
+	}
+	for _, existing := range r.cities {
+		if existing.TileID == c.TileID {
+			return repo.ErrCityExists
+		}
+	}
+	r.cities[c.RoleID] = *c
+	return nil
+}
+func (r *fakeRepo) DeleteCity(_ context.Context, _, roleID int64) error {
+	delete(r.cities, roleID)
+	return nil
+}
+func (r *fakeRepo) SaveTile(_ context.Context, t *model.Tile) error {
+	r.tiles[t.TileID] = *t
+	return nil
+}
+func (r *fakeRepo) CacheTile(context.Context, *model.Tile) error { return nil }
+
+func newTestManager(t *testing.T) *Manager {
+	t.Helper()
+	cfg := &worldpb.World{
+		Id: 1, Width: 64, Height: 64, Seed: 20260101,
+		WaterThreshold: 20, ForestThreshold: 60, MountainThreshold: 85,
+		Octaves: 4, NoiseScale: 48, SpawnRadius: 8,
+	}
+	gen, err := mapgen.New(cfg, 1, 1, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newFakeRepo()
+	m := New(cfg, gen, r, Options{WorldID: 1, MapVersion: 1, MaxViewportRadius: 3})
+	if err := m.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestSyncCreatesIdempotentCity(t *testing.T) {
+	m := newTestManager(t)
+	ctx := context.Background()
+
+	info, city, err := m.Sync(ctx, 1001, "role-1001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.GetWorldId() != 1 || info.GetWidth() != 64 || info.GetTerrainHash() == "" {
+		t.Fatalf("bad world info: %+v", info)
+	}
+	if city == nil || city.GetRoleId() != 1001 || city.GetTileId() == 0 {
+		t.Fatalf("bad city: %+v", city)
+	}
+	x, z := model.TileCoords(city.GetTileId())
+	if !m.gen.Passable(x, z) {
+		t.Fatalf("city spawned on impassable tile %d,%d", x, z)
+	}
+
+	_, again, err := m.Sync(ctx, 1001, "role-1001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.GetTileId() != city.GetTileId() {
+		t.Fatalf("sync not idempotent: %d != %d", again.GetTileId(), city.GetTileId())
+	}
+}
+
+func TestViewportAndTileDetail(t *testing.T) {
+	m := newTestManager(t)
+	ctx := context.Background()
+	_, city, err := m.Sync(ctx, 1002, "role-1002")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, chunks, err := m.Viewport(ctx, 1002, 0, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chunks) == 0 {
+		t.Fatal("empty viewport")
+	}
+	found := false
+	for _, chunk := range chunks {
+		if chunk.GetChunkId() == model.TileChunkID(city.GetX(), city.GetZ(), 16) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("city chunk missing from viewport")
+	}
+
+	tile, gotCity, err := m.TileDetail(ctx, city.GetTileId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tile.GetOwnerRoleId() != 1002 || gotCity.GetRoleId() != 1002 {
+		t.Fatalf("bad tile detail: tile=%+v city=%+v", tile, gotCity)
+	}
+}

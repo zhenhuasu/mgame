@@ -11,6 +11,7 @@ import (
 	mailclient "github.com/zhenhuasu/mgame/game/client/mail"
 	payclient "github.com/zhenhuasu/mgame/game/client/pay"
 	"github.com/zhenhuasu/mgame/game/client/rank"
+	worldclient "github.com/zhenhuasu/mgame/game/client/world"
 	"github.com/zhenhuasu/mgame/game/handler"
 )
 
@@ -36,6 +37,8 @@ func newBackendDeps(cfg *config.Game) handler.BackendDeps {
 		newDiscovery(reg, registry.ServiceActivity, cfg.ServerID, cfg.ActivityServers))
 	ppool := payclient.New(cfg.GameID, cfg.ServerID, cfg.PaySecret,
 		newDiscovery(reg, registry.ServicePay, cfg.ServerID, cfg.PayServers))
+	wpool := worldclient.New(cfg.GameID, cfg.ServerID, cfg.WorldSecret,
+		newDiscovery(reg, registry.ServiceWorld, cfg.ServerID, cfg.WorldServers))
 
 	return handler.BackendDeps{
 		Guild:    gpool,
@@ -44,5 +47,6 @@ func newBackendDeps(cfg *config.Game) handler.BackendDeps {
 		Mail:     mpool,
 		Activity: apool,
 		Pay:      ppool,
+		World:    wpool,
 	}
 }

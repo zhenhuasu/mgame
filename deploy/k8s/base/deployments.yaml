@@ -820,3 +820,94 @@ spec:
             secretName: mgame-config
         - name: tmp
           emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: world
+  namespace: mgame
+  labels:
+    app.kubernetes.io/name: world
+    app.kubernetes.io/part-of: mgame
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: world
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: world
+        app.kubernetes.io/part-of: mgame
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: world
+          image: ghcr.io/zhenhuasu/mgame/world:dev
+          imagePullPolicy: IfNotPresent
+          args: ["-config", "/app/config/world.yaml"]
+          ports:
+            - name: svc
+              containerPort: 8910
+            - name: metrics
+              containerPort: 9112
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: config
+              mountPath: /app/config/world.yaml
+              subPath: world.yaml
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            tcpSocket:
+              port: svc
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: svc
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+      volumes:
+        - name: config
+          secret:
+            secretName: mgame-config
+        - name: tmp
+          emptyDir: {}

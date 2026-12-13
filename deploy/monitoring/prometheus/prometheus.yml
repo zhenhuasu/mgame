@@ -56,3 +56,8 @@ scrape_configs:
           service: pay
           server_id: "1"
           instance_id: pay-1
+      - targets: ["host.docker.internal:9112"]
+        labels:
+          service: world
+          server_id: "1"
+          instance_id: world-1

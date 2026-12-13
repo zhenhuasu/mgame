@@ -58,6 +58,7 @@ META_KEYS = {
     "package",
     "proto",
     "api",
+    "group",
 }
 
 
@@ -238,6 +239,7 @@ def parse_meta(row: Tuple[Any, ...], path: Path) -> TableMeta:
         package=meta.get("package", "mgame.data"),
         proto=meta.get("proto", ""),
         api=meta.get("api", ""),
+        group=meta.get("group", "gamedata") or "gamedata",
     )
 
 
@@ -321,8 +323,12 @@ def validate_table_ids(workbooks: List[WorkbookData]) -> None:
             raise DataError(f"{book.path}: id schema must be int64")
 
 
-def load_schema(excel_dir: Path) -> Tuple[Schema, List[WorkbookData]]:
+def load_schema(excel_dir: Path, group: Optional[str] = None) -> Tuple[Schema, List[WorkbookData]]:
     workbooks = [read_workbook(path) for path in collect_workbooks(excel_dir)]
+    if group is not None:
+        workbooks = [book for book in workbooks if book.meta.group == group]
+        if not workbooks:
+            raise DataError(f"{excel_dir}: no workbooks in group {group!r}")
     validate_table_ids(workbooks)
     common: List[Tuple[str, str]] = []
     tables: List[Tuple[TableMeta, List[str], List[str]]] = []
@@ -337,6 +343,8 @@ def load_schema(excel_dir: Path) -> Tuple[Schema, List[WorkbookData]]:
                     raise DataError(f"{book.path}: common {header!r} schema required")
                 common.append((header, cell))
         else:
+            if not common and not tables:
+                package = book.meta.package or package
             tables.append((book.meta, book.headers, book.schemas))
     schema = compile_schema(package, common, tables)
     return schema, workbooks
@@ -968,9 +976,12 @@ def write_schema(
     loaders_path: Optional[Path],
     validators_path: Optional[Path],
     dataconfig_path: Optional[Path],
+    go_package: str = "github.com/zhenhuasu/mgame/gamedata/pb;pb",
+    go_data_package: str = "gamedata",
+    go_pb_import: str = "github.com/zhenhuasu/mgame/gamedata/pb",
 ) -> None:
     proto_dir.mkdir(parents=True, exist_ok=True)
-    for name, content in generate_proto_files(schema).items():
+    for name, content in generate_proto_files(schema, go_package).items():
         path = proto_dir / name
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
@@ -984,13 +995,13 @@ def write_schema(
         tmp.replace(json_path)
         print(f"wrote {json_path}")
     if go_path is not None:
-        write_text(go_path, generate_go_schema(schema))
+        write_text(go_path, generate_go_schema(schema, go_data_package))
     if loaders_path is not None:
-        write_text(loaders_path, generate_go_loaders(schema))
+        write_text(loaders_path, generate_go_loaders(schema, go_data_package, go_pb_import))
     if validators_path is not None:
-        write_text(validators_path, generate_go_validators(schema))
+        write_text(validators_path, generate_go_validators(schema, go_data_package, go_pb_import))
     if dataconfig_path is not None:
-        write_text(dataconfig_path, generate_go_dataconfig(schema))
+        write_text(dataconfig_path, generate_go_dataconfig(schema, go_data_package, go_pb_import))
 
 
 def run_emit_proto(
@@ -1001,8 +1012,12 @@ def run_emit_proto(
     loaders_path: Optional[Path],
     validators_path: Optional[Path],
     dataconfig_path: Optional[Path],
+    group: Optional[str] = None,
+    go_package: str = "github.com/zhenhuasu/mgame/gamedata/pb;pb",
+    go_data_package: str = "gamedata",
+    go_pb_import: str = "github.com/zhenhuasu/mgame/gamedata/pb",
 ) -> None:
-    schema, _ = load_schema(excel_dir)
+    schema, _ = load_schema(excel_dir, group)
     write_schema(
         schema,
         proto_dir,
@@ -1011,6 +1026,9 @@ def run_emit_proto(
         loaders_path,
         validators_path,
         dataconfig_path,
+        go_package,
+        go_data_package,
+        go_pb_import,
     )
 
 
@@ -1018,9 +1036,10 @@ def run_generate(
     excel_dir: Path,
     descriptor: Path,
     out_dir: Path,
+    group: Optional[str] = None,
 ) -> None:
     global _SCHEMA
-    schema, workbooks = load_schema(excel_dir)
+    schema, workbooks = load_schema(excel_dir, group)
     _SCHEMA = schema
     _MESSAGE_SPECS.clear()
     _MESSAGE_SPECS.update(schema.messages)
@@ -1070,6 +1089,10 @@ def main() -> int:
     parser.add_argument("--go-data", type=Path, help="输出 DataConfig 与 LoadAll")
     parser.add_argument("--descriptor", type=Path, help="按 descriptor 生成数据 pb")
     parser.add_argument("--out-dir", type=Path, default=Path("data/generated"))
+    parser.add_argument("--group", help="只处理 __meta__ group=... 的表；默认全部")
+    parser.add_argument("--go-package", default="github.com/zhenhuasu/mgame/gamedata/pb;pb", help="proto go_package")
+    parser.add_argument("--go-data-package", default="gamedata", help="生成的 Go 数据包名")
+    parser.add_argument("--go-pb-import", default="github.com/zhenhuasu/mgame/gamedata/pb", help="生成的 Go 数据包引用的 pb 路径")
     args = parser.parse_args()
 
     try:
@@ -1082,9 +1105,13 @@ def main() -> int:
                 args.go_loaders,
                 args.go_validators,
                 args.go_data,
+                args.group,
+                args.go_package,
+                args.go_data_package,
+                args.go_pb_import,
             )
         if args.descriptor is not None:
-            run_generate(Path(args.excel_dir), args.descriptor, args.out_dir)
+            run_generate(Path(args.excel_dir), args.descriptor, args.out_dir, args.group)
         if args.emit_proto_dir is None and args.descriptor is None:
             parser.error("one of --emit-proto-dir or --descriptor is required")
     except (DataError, SchemaError) as exc:

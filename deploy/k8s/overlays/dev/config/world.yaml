@@ -1,0 +1,47 @@
+# 大地图服务配置
+listen: "0.0.0.0:8910"
+logLevel: info
+
+log:
+  format: json
+  file:
+    enabled: false
+  loki:
+    enabled: false
+    url: ""
+    batchSize: 200
+    flushIntervalMs: 1000
+    timeoutMs: 3000
+    maxRetries: 3
+    labels: {}
+
+metrics:
+  enabled: true
+  listen: "0.0.0.0:9112"
+  path: "/metrics"
+
+serverId: "1"
+worldId: 1
+mapVersion: 1
+chunkSize: 64
+maxViewportRadius: 3
+worldSecret: "dev-world-secret"
+worldIdTag: ""
+advertise: "world:8910"
+
+registry:
+  endpoints: ["etcd:2379"]
+  prefix: ""
+  ttl: 10
+
+mongo:
+  uri: "mongodb://mongo:27017"
+  database: "mgame"
+
+redis:
+  addr: "redis:6379"
+  password: ""
+  db: 0
+
+data:
+  dir: "data/generated"

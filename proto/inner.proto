@@ -338,3 +338,33 @@ message PayDeliverAck {
   string reason   = 3;
   bool   online   = 4;
 }
+
+// ---------- game↔world 内网协议（tcp.ltv） ----------
+
+// 握手：game 连上 world 后先发
+// hmac = base64(HMAC-SHA256(worldSecret, game_id|ts|nonce))，worldSecret 为空时留空
+message RegisterWorld {
+  string game_id   = 1;
+  int64  ts        = 2;
+  string nonce     = 3;
+  string hmac      = 4;
+  string server_id = 5;
+}
+
+message RegisterWorldAck {
+  int32 code = 1;
+}
+
+// 世界地图回包（world → game → ForwardS2C → gate → client）
+message WorldS2C {
+  int64  uid     = 1;
+  uint32 msg_id  = 2;
+  bytes  payload = 3;
+}
+
+// 世界地图推送（world → 所有已握手 game）
+message WorldPush {
+  repeated int64 role_ids = 1;
+  uint32         msg_id   = 2;
+  bytes          payload  = 3;
+}

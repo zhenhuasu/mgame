@@ -25,6 +25,7 @@
 
 # Excel 生成中间产物
 /data/generated/gamedata.desc
+/data/world_generated/worlddata.desc
 __pycache__/
 *.pyc
 

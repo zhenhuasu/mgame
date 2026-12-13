@@ -249,6 +249,36 @@ services:
     logging: *default-logging
     networks: [mgame]
 
+  world:
+    build:
+      context: ../..
+      target: world
+      args: *default-build-args
+    image: ${REGISTRY:-ghcr.io/zhenhuasu/mgame}/world:${TAG:-dev}
+    ports:
+      - "127.0.0.1:8910:8910"
+      - "127.0.0.1:9112:9112"
+    volumes:
+      - ./config/world.yaml:/app/config/world.yaml:ro
+      - ../../data/generated:/app/data/generated:ro
+    depends_on:
+      etcd:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9112/metrics >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging: *default-logging
+    networks: [mgame]
+
   game:
     build:
       context: ../..
@@ -279,6 +309,8 @@ services:
       activity:
         condition: service_started
       pay:
+        condition: service_started
+      world:
         condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9102/metrics >/dev/null"]

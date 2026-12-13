@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package mgame.world;
+
+option go_package = "github.com/zhenhuasu/mgame/worlddata/pb;pb";
+
+message World {
+  int64 id = 1;
+  string name = 2;
+  int32 width = 3;
+  int32 height = 4;
+  int64 seed = 5;
+  int32 water_threshold = 6;
+  int32 forest_threshold = 7;
+  int32 mountain_threshold = 8;
+  int32 octaves = 9;
+  int32 noise_scale = 10;
+  int32 spawn_radius = 11;
+}
+
+message WorldTable {
+  int32 version = 1;
+  repeated World worlds = 2;
+}

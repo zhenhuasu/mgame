@@ -1,7 +1,7 @@
 # docker-bake.hcl
 #
 # 用途：
-#   - 用 Docker Buildx Bake 一次性构建/推送 mgame 的 9 个服务镜像。
+#   - 用 Docker Buildx Bake 一次性构建/推送 mgame 的 10 个服务镜像。
 #   - 与根目录 Dockerfile 的多 target 设计配合，避免在脚本里重复写 9 条 build 命令。
 #   - 支持多架构（linux/amd64 + linux/arm64），供 CI 发布与本地构建复用。
 #
@@ -94,10 +94,10 @@ target "common" {
 }
 
 # ---------------------------------------------------------------------------
-# 9 个服务目标
+# 10 个服务目标
 # ---------------------------------------------------------------------------
 # 每个 target 的 `target` 字段必须与 Dockerfile 中的 stage 名一致：
-#   gate / game / guild / rank / chat / mail / activity / pay / center。
+#   gate / game / guild / rank / chat / mail / activity / pay / world / center。
 #
 # tags 规则：
 #   - 始终推主 tag：       ${REGISTRY}/<service>:${TAG}
@@ -176,6 +176,15 @@ target "pay" {
   ])
 }
 
+target "world" {
+  inherits = ["common"]
+  target   = "world"
+  tags = compact([
+    "${REGISTRY}/world:${TAG}",
+    ALIAS_TAG != "" ? "${REGISTRY}/world:${ALIAS_TAG}" : "",
+  ])
+}
+
 target "center" {
   inherits = ["common"]
   target   = "center"
@@ -186,7 +195,7 @@ target "center" {
 }
 
 # ---------------------------------------------------------------------------
-# 默认分组：`docker buildx bake` 不带目标名时构建全部 9 个服务
+# 默认分组：`docker buildx bake` 不带目标名时构建全部 10 个服务
 # ---------------------------------------------------------------------------
 group "default" {
   targets = [
@@ -198,6 +207,7 @@ group "default" {
     "mail",
     "activity",
     "pay",
+    "world",
     "center",
   ]
 }

@@ -51,6 +51,8 @@ activityServers: ["activity:8907"]
 activitySecret: "CHANGE_ME_ACTIVITY_SECRET"
 payServers: ["pay:8908"]
 paySecret: "CHANGE_ME_PAY_SECRET"
+worldServers: ["world:8910"]
+worldSecret: "CHANGE_ME_WORLD_SECRET"
 
 role:
   expBase: 100

@@ -35,7 +35,7 @@ ghcr.io/zhenhuasu/mgame/<service>:<tag>
 - **部署始终使用不可变 tag**：开发用 `sha-*`，生产用 `vX.Y.Z`。
 - `dev` / `latest` 只是便于人工查看和手动部署的浮动别名，不作为自动部署依据。
 - 预发布版本（tag 中含 `-`）不会打 `latest`，也不会自动部署生产。
-- 9 个服务共用同一个 tag，保证一次发布内版本一致。
+- 10 个服务共用同一个 tag，保证一次发布内版本一致。
 
 ---
 
@@ -82,7 +82,7 @@ base64 -w0 ~/.kube/config-dev
 
 ### 2.4 GHCR 包可见性
 
-首次推送后，9 个镜像包默认可能是 **private**。若集群不配置拉取凭据，需要把它们改为 public：
+首次推送后，10 个镜像包默认可能是 **private**。若集群不配置拉取凭据，需要把它们改为 public：
 
 1. 打开仓库首页右侧 `Packages`，或访问 `https://github.com/users/<owner>/packages?repo_name=<repo>`。
 2. 进入每个 `<service>` 包 → `Package settings` → `Change visibility` → `Public`。
@@ -111,7 +111,7 @@ imagePullSecrets:
 # 1. 命名空间
 kubectl create namespace mgame --dry-run=client -o yaml | kubectl apply -f -
 
-# 2. 9 份完整配置（内容参考 deploy/k8s/base/config/，替换外部地址与密钥）
+# 2. 10 份完整配置（内容参考 deploy/k8s/base/config/，替换外部地址与密钥）
 kubectl -n mgame create secret generic mgame-config \
   --from-file=gate.yaml=/path/to/gate.yaml \
   --from-file=game.yaml=/path/to/game.yaml \
@@ -121,6 +121,7 @@ kubectl -n mgame create secret generic mgame-config \
   --from-file=mail.yaml=/path/to/mail.yaml \
   --from-file=activity.yaml=/path/to/activity.yaml \
   --from-file=pay.yaml=/path/to/pay.yaml \
+  --from-file=world.yaml=/path/to/world.yaml \
   --from-file=center.yaml=/path/to/center.yaml
 
 # 3. Ingress TLS
@@ -152,7 +153,7 @@ kubectl -n mgame get secret mgame-config
 | `go` | `go mod tidy` 校验；`gofmt -l .`；`go build ./...`；`go vet ./...`；`go test -race ./...`。 |
 | `web` | Node 24；`npm ci`、`npm run typecheck`、`npm run build`，并校验 `center/webui/dist/index.html`。 |
 | `manifests` | `kubectl kustomize` 渲染 dev/prod overlay。 |
-| `docker` | 仅 PR：QEMU + Buildx，构建全部 9 个 target（amd64、不推送）做冒烟验证。 |
+| `docker` | 仅 PR：QEMU + Buildx，构建全部 10 个 target（amd64、不推送）做冒烟验证。 |
 
 > `data` / `proto` 的漂移检查意味着：改了 Excel 或 `.proto` 后，必须在本地重新生成并提交生成物，否则 CI 失败。
 
@@ -165,7 +166,7 @@ ci -> prepare -> build -> deploy-dev / deploy-prod
 - `ci`：直接复用 `ci.yml`，发布前强制全绿。
 - `prepare`：根据 `main` / 稳定 tag / 预发布 tag 计算 `registry`、`image_tag`、`alias_tag`、`deploy_env`。
 - `build`：GHCR 登录 + QEMU + Buildx，`docker/bake-action` 多架构构建并推送。
-- `deploy-dev`：用 `sha-*` 覆盖 dev overlay 镜像 tag，`kubectl apply -k`，等待 9 个 Deployment 就绪。
+- `deploy-dev`：用 `sha-*` 覆盖 dev overlay 镜像 tag，`kubectl apply -k`，等待 10 个 Deployment 就绪。
 - `deploy-prod`：`production` Environment 审批；校验 `mgame-config`；用版本 tag 覆盖 prod overlay；apply 并等待就绪。
 
 ---
@@ -234,7 +235,7 @@ kubectl -n mgame rollout status deploy/gate
 
 ```bash
 cd deploy/k8s/overlays/prod
-for svc in gate game guild rank chat mail activity pay center; do
+for svc in gate game guild rank chat mail activity pay world center; do
   kustomize edit set image "ghcr.io/zhenhuasu/mgame/${svc}:v1.2.2"
 done
 kubectl apply -k .

@@ -3,9 +3,9 @@
 # mgame 多服务镜像构建文件。
 #
 # 设计说明：
-# - 一个 Dockerfile 提供 9 个最终 target：gate/game/guild/rank/chat/mail/activity/pay/center。
-#   构建时用 `docker build --target <service> ...` 只产出对应服务，避免维护 9 份重复 Dockerfile。
-# - 8 个非 center 的 Go 服务在 go-builder 阶段统一交叉编译；center 额外依赖 Web-GM 前端产物，
+# - 一个 Dockerfile 提供 10 个最终 target：gate/game/guild/rank/chat/mail/activity/pay/world/center。
+#   构建时用 `docker build --target <service> ...` 只产出对应服务，避免维护 10 份重复 Dockerfile。
+# - 9 个非 center 的 Go 服务在 go-builder 阶段统一交叉编译；center 额外依赖 Web-GM 前端产物，
 #   因此单独使用 center-builder 阶段：先由 web-builder 生成 dist，再复制进源码供 go:embed 使用。
 # - builder 阶段使用 `--platform=$BUILDPLATFORM`，在宿主机架构上运行 Go/Node 工具链；
 #   最终运行时才使用 TARGETOS/TARGETARCH 编译出的二进制。多架构 buildx 构建无需模拟慢速工具链。
@@ -33,8 +33,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
-# go-builder：统一编译 8 个非 center Go 服务：
-# gate、game、guild、rank、chat、mail、activity、pay。
+# go-builder：统一编译 9 个非 center Go 服务：
+# gate、game、guild、rank、chat、mail、activity、pay、world。
 # - TARGETOS/TARGETARCH 由 buildx 自动注入，用于交叉编译。
 # - CGO_ENABLED=0 生成静态二进制，可直接运行在 Alpine。
 # - -trimpath 去掉构建机路径；-s -w 去掉调试信息，减小镜像体积。
@@ -59,7 +59,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/activity ./activity && \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-    go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/pay ./pay
+    go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/pay ./pay && \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+    go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/world ./world
 
 # web-builder：构建 Web-GM 前端（Vue3 + Vite + Element Plus）。
 # 先复制 package 文件安装依赖，再复制 web 源码构建，尽量复用 npm 与 Docker 层缓存。
@@ -195,6 +197,19 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=15s --retries=5 \
     CMD wget -q -O - http://127.0.0.1:9110/metrics >/dev/null || exit 1
 ENTRYPOINT ["/app/server"]
 CMD ["-config", "/app/config/pay.yaml"]
+
+# world：大地图服务。
+# - 端口 8910、metrics 9112；静态地形进程内确定性生成，动态地块/主城存 Mongo，Redis 做 chunk 热缓存。
+# - world.pb 内置进镜像；运行中地图版本变化需重启并递增 mapVersion。
+FROM runtime-base AS world
+COPY --from=go-builder --chown=10001:10001 /out/world /app/server
+COPY --chown=10001:10001 deploy/docker/config/world.yaml /app/config/
+COPY --chown=10001:10001 data/generated/world.pb /app/data/generated/
+EXPOSE 8910 9112
+HEALTHCHECK --interval=15s --timeout=3s --start-period=15s --retries=5 \
+    CMD wget -q -O - http://127.0.0.1:9112/metrics >/dev/null || exit 1
+ENTRYPOINT ["/app/server"]
+CMD ["-config", "/app/config/world.yaml"]
 
 # center：中心服 + Web-GM。
 # - 端口 8808、metrics 9109；前端 dist 已由 web-builder 生成并 go:embed 进二进制。

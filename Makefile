@@ -8,7 +8,7 @@ PLATFORMS ?= linux/amd64,linux/arm64
 GOPROXY ?= https://proxy.golang.org,direct
 COMPOSE ?= docker compose -f deploy/docker/docker-compose.yml
 DOCKER_BUILD_ARGS ?= --build-arg GOPROXY=$(GOPROXY)
-SERVICES := gate game guild rank chat mail activity pay center
+SERVICES := gate game guild rank chat mail activity pay world center
 
 .PHONY: data data-test check docker-build docker-bake docker-buildx docker-push compose-up compose-down compose-logs k8s-dev k8s-prod k8s-render
 

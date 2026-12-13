@@ -21,6 +21,7 @@ const (
 	ServiceMail     = "mail"
 	ServiceActivity = "activity"
 	ServicePay      = "pay"
+	ServiceWorld    = "world"
 	ServiceCenter   = "center"
 )
 

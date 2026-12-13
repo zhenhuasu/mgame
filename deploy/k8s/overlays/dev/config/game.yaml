@@ -51,6 +51,8 @@ activityServers: ["activity:8907"]
 activitySecret: "dev-activity-secret"
 payServers: ["pay:8908"]
 paySecret: "dev-pay-secret"
+worldServers: ["world:8910"]
+worldSecret: "dev-world-secret"
 
 role:
   expBase: 100

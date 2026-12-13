@@ -6,60 +6,65 @@ import (
 )
 
 type cliOptions struct {
-	addr        string
-	account     string
-	uid         int64
-	token       string
-	jwtSecret   string
-	version     string
-	broadcast   bool
-	uids        string
-	content     string
-	logout      bool
-	hello       bool
-	roleID      int64
-	flow        string
-	roleName    string
-	wait        time.Duration
-	guildOp     string
-	guildName   string
-	guildID     int64
-	targetRole  int64
-	targetName  string
-	notice      string
-	joinMode    string
-	position    string
-	accept      bool
-	rankOp      string
-	rankBoard   string
-	rankOffset  int
-	rankLimit   int
-	taskOp      string
-	taskID      int64
-	itemOp      string
-	itemID      int64
-	itemCount   int64
-	chatOp      string
-	chatContent string
-	chatTo      int64
-	chatChannel string
-	chatAfter   int64
-	chatLimit   int
-	chatSeq     int64
-	mailOp      string
-	mailID      int64
-	mailOffset  int
-	mailLimit   int
-	mailUnread  bool
-	activityOp  string
-	activityID  int64
-	payOp       string
-	payProduct  int64
-	payPlatform string
-	payOrder    int64
-	payClientID string
-	logLevel    string
-	logFormat   string
+	addr         string
+	account      string
+	uid          int64
+	token        string
+	jwtSecret    string
+	version      string
+	broadcast    bool
+	uids         string
+	content      string
+	logout       bool
+	hello        bool
+	roleID       int64
+	flow         string
+	roleName     string
+	wait         time.Duration
+	guildOp      string
+	guildName    string
+	guildID      int64
+	targetRole   int64
+	targetName   string
+	notice       string
+	joinMode     string
+	position     string
+	accept       bool
+	rankOp       string
+	rankBoard    string
+	rankOffset   int
+	rankLimit    int
+	taskOp       string
+	taskID       int64
+	itemOp       string
+	itemID       int64
+	itemCount    int64
+	chatOp       string
+	chatContent  string
+	chatTo       int64
+	chatChannel  string
+	chatAfter    int64
+	chatLimit    int
+	chatSeq      int64
+	mailOp       string
+	mailID       int64
+	mailOffset   int
+	mailLimit    int
+	mailUnread   bool
+	activityOp   string
+	activityID   int64
+	payOp        string
+	payProduct   int64
+	payPlatform  string
+	payOrder     int64
+	payClientID  string
+	worldOp      string
+	worldCenterX int
+	worldCenterZ int
+	worldRadius  int
+	worldTile    int64
+	logLevel     string
+	logFormat    string
 }
 
 func parseFlags() *cliOptions {
@@ -116,6 +121,11 @@ func parseFlags() *cliOptions {
 	flag.StringVar(&o.payPlatform, "pay-platform", "apple", "支付平台: apple|google")
 	flag.Int64Var(&o.payOrder, "pay-order", 0, "支付订单号（query 用）")
 	flag.StringVar(&o.payClientID, "pay-client-order", "", "客户端幂等订单号（create 用）")
+	flag.StringVar(&o.worldOp, "world", "", "大地图操作: sync|viewport|tile")
+	flag.IntVar(&o.worldCenterX, "world-x", 0, "视口中心 x（x/z 均为 0 时以主城为中心）")
+	flag.IntVar(&o.worldCenterZ, "world-z", 0, "视口中心 z")
+	flag.IntVar(&o.worldRadius, "world-radius", 1, "视口 chunk 半径")
+	flag.Int64Var(&o.worldTile, "world-tile", 0, "地块 id（tile 用）")
 	flag.StringVar(&o.logLevel, "log-level", "debug", "日志级别: debug|info|warn|error")
 	flag.StringVar(&o.logFormat, "log-format", "console", "日志格式: json|console")
 	flag.Parse()

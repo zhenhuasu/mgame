@@ -26,6 +26,8 @@ images:
     newTag: dev
   - name: ghcr.io/zhenhuasu/mgame/pay
     newTag: dev
+  - name: ghcr.io/zhenhuasu/mgame/world
+    newTag: dev
   - name: ghcr.io/zhenhuasu/mgame/center
     newTag: dev
 
@@ -42,6 +44,7 @@ secretGenerator:
       - config/mail.yaml
       - config/activity.yaml
       - config/pay.yaml
+      - config/world.yaml
       - config/center.yaml
 generatorOptions:
   disableNameSuffixHash: true

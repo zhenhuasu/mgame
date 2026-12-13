@@ -58,6 +58,10 @@ type Game struct {
 	PayServers []string `yaml:"payServers"`
 	// game↔pay 共享密钥（RegisterPay HMAC；空 = 不校验，仅联调）
 	PaySecret string `yaml:"paySecret"`
+	// world 服务地址列表（未启用注册中心时静态连接；空 = 无大地图服务）
+	WorldServers []string `yaml:"worldServers"`
+	// game↔world 共享密钥（RegisterWorld HMAC；空 = 不校验，仅联调）
+	WorldSecret string `yaml:"worldSecret"`
 	// game↔activity 共享密钥（RegisterActivity HMAC；空 = 不校验，仅联调）
 	ActivitySecret string `yaml:"activitySecret"`
 	// 角色成长参数

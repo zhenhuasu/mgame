@@ -193,6 +193,12 @@ func run(o *cliOptions) {
 	if o.activityOp != "" {
 		runActivity(conn, activityOpts{op: o.activityOp, id: o.activityID}, waitFor, exit)
 	}
+	if o.worldOp != "" {
+		runWorld(conn, worldOpts{
+			op: o.worldOp, centerX: int32(o.worldCenterX), centerZ: int32(o.worldCenterZ),
+			radius: int32(o.worldRadius), tileID: o.worldTile,
+		}, waitFor, exit)
+	}
 	if o.guildOp != "" {
 		runGuild(conn, guildOpts{
 			op: o.guildOp, name: o.guildName, id: o.guildID,

@@ -1,9 +1,9 @@
 # mgame
 
-Go 分布式游戏服务器骨架：**gate（网关）+ game（游戏服）+ guild（公会服）+ rank（排行榜服）+ chat（聊天服）+ mail（邮件服）+ activity（活动服）+ pay（支付服）+ center（中心服）九服务**，支持 etcd 服务注册发现、JWT 客户端鉴权、gate↔game / game↔guild / gate·game↔rank / game↔chat·mail·activity·pay HMAC 内网握手；center 提供 Gin HTTP 后台配置、客户端版本/热更/服务器列表接口，并托管 Web-GM 管理后台（登录、礼包、活动、版本、热更、服务器只读列表、操作日志）。
+Go 分布式游戏服务器骨架：**gate（网关）+ game（游戏服）+ guild（公会服）+ rank（排行榜服）+ chat（聊天服）+ mail（邮件服）+ activity（活动服）+ pay（支付服）+ world（大地图服）+ center（中心服）十服务**，支持 etcd 服务注册发现、JWT 客户端鉴权、gate↔game / game↔guild / gate·game↔rank / game↔chat·mail·activity·pay·world HMAC 内网握手；center 提供 Gin HTTP 后台配置、客户端版本/热更/服务器列表接口，并托管 Web-GM 管理后台（登录、礼包、活动、版本、热更、服务器只读列表、操作日志）。
 
 - 模块路径：`github.com/zhenhuasu/mgame`
-- 单 Go 模块，`go build ./...` 即可运行；**用户/角色持久化在 MongoDB（users/roles 两集合），公会持久化在同一库的 guilds/guild_members/guild_invites 三集合，聊天消息/已读在 chat_messages/chat_reads，邮件在 mailboxes/mail_jobs，支付订单在 pay_orders；排行榜用 Redis ZSET（不落 Mongo）；center 配置在 center_admins/center_client_versions/center_hot_updates/center_activities/center_gifts，操作日志在 center_operation_logs（TTL 90 天；服务器列表来自 etcd 发现的 gate，不落库），公开配置缓存与登录失败计数用 Redis；Redis 另做读缓存与全局 roleId/guildId/chatSeq/mailId/payOrderId 自增**，game/guild/chat/mail/center/pay 依赖 Mongo+Redis，rank 只依赖 Redis，activity 无 Mongo/Redis
+- 单 Go 模块，`go build ./...` 即可运行；**用户/角色持久化在 MongoDB（users/roles 两集合），公会持久化在同一库的 guilds/guild_members/guild_invites 三集合，聊天消息/已读在 chat_messages/chat_reads，邮件在 mailboxes/mail_jobs，支付订单在 pay_orders；世界动态地块/主城在 world_tiles/world_cities；排行榜用 Redis ZSET（不落 Mongo）；center 配置在 center_admins/center_client_versions/center_hot_updates/center_activities/center_gifts，操作日志在 center_operation_logs（TTL 90 天；服务器列表来自 etcd 发现的 gate，不落库），公开配置缓存与登录失败计数用 Redis；Redis 另做读缓存与全局 roleId/guildId/chatSeq/mailId/payOrderId 自增**，game/guild/chat/mail/world/center/pay 依赖 Mongo+Redis，rank 只依赖 Redis，activity 无 Mongo/Redis
 
 ## 目录结构
 
@@ -13,7 +13,7 @@ mgame/
 │   ├── net/             # cellnet 装配、事件队列、统一消息分发、注册中心托管
 │   ├── svcproc/         # 后端通信自定义 proc（LTV 帧 + Transmit 解包）
 │   ├── auth/            # 内网 HMAC-SHA256 签名/校验（SignPeer/VerifyPeer）
-│   ├── discover/        # 通用实例发现（静态 / etcd watch，gate→game、game→guild、gate/game→rank、game→chat/mail/activity/pay）
+│   ├── discover/        # 通用实例发现（静态 / etcd watch，gate→game、game→guild、gate/game→rank、game→chat/mail/activity/pay/world）
 │   ├── registry/        # 服务注册与发现（etcd / 内存静态实现）
 │   ├── redis/           # Redis 连接与 get/set/del/incr（fail-fast）
 │   ├── redislock/       # 基于 Redis 的分布式锁（SET NX PX + token 校验释放/续期）
@@ -42,7 +42,8 @@ mgame/
 │   │   ├── chat/        # game→chat 握手、ChatS2C/Push 下行投递
 │   │   ├── mail/        # game→mail 握手、MailS2C/Push 下行投递、领取 RPC
 │   │   ├── activity/    # game→activity 握手、ActivitySync 下行同步
-│   │   └── pay/         # game→pay 握手、支付协议转发、发货回执/离线邮件
+│   │   ├── pay/         # game→pay 握手、支付协议转发、发货回执/离线邮件
+│   │   └── world/       # game→world 握手、主城同步、视口/地块转发
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
 ├── guild/               # 公会服：独立进程，game 连入，Mongo 唯一持久层
 │   ├── main.go          # 入口：配置 + net.Init + Mongo/Redis/仓储/管理器装配
@@ -87,6 +88,14 @@ mgame/
 │   ├── handler/         # RegisterPay 握手、Pay 业务协议、PayDeliver 广播
 │   ├── http/            # Apple 通知回调 + healthz/readyz
 │   └── network/         # cellnet Listen + 自注册
+├── world/               # 大地图服：独立进程，确定性静态地形 + chunk 视口 + 主城；Mongo 动态地块 + Redis chunk 缓存
+│   ├── main.go          # 入口：world.pb 加载 + 地图生成 + Mongo/Redis/仓储/管理器装配
+│   ├── mapgen/          # 确定性 value noise/fBm、RLE、地形哈希
+│   ├── handler/         # RegisterWorld 握手、WorldSync/Viewport/TileDetail、WorldPush
+│   ├── repo/            # world_tiles / world_cities + Redis chunk 热缓存
+│   ├── service/         # Manager（主城落点/内存索引/视口组包）
+│   ├── model/           # 坐标压缩 / Tile / City
+│   └── network/         # 传输装配（cellnet Listen + 自注册）
 ├── center/              # 中心服：独立 Gin HTTP，无 cellnet；Mongo 配置 + Redis 公开缓存 + etcd 发现 gate
 │   ├── main.go          # 入口：配置 + logx/metrics + signal.NotifyContext
 │   ├── app.go           # Mongo/Redis/Registry/GateDirectory/Repo/Manager/Auth/Auditor/Handler/Router/Network 装配 + 自注册
@@ -101,25 +110,27 @@ mgame/
 │   └── network/         # HTTP server（优雅关闭）
 ├── web/                 # Web-GM 前端：Vue3 + TypeScript + Vite + Element Plus + Pinia + Vue Router
 ├── data/                # Excel 数据源 + 生成的 protobuf 二进制
-│   ├── excel/           # _common.xlsx + items/tasks/activities/payments.xlsx（第 3 行 schema）
-│   └── generated/       # common/activities/items/payments/tasks.proto + schema.json + *.pb
+│   ├── excel/           # _common.xlsx + items/tasks/activities/payments/world.xlsx（第 3 行 schema）
+│   ├── generated/       # common/activities/items/payments/tasks.proto + schema.json + *.pb（含 world.pb）
+│   └── world_generated/ # world.proto + world schema.json（独立 mgame.world 包）
 ├── gamedata/            # 数据表 Go 层：typed enum + 生成 Load*/Validate* + pb 结构
+├── worlddata/           # 大地图数据 Go 层：world.pb 加载/校验 + 地图规则校验
 ├── tools/excelgen/      # Excel → protobuf 生成器（Python）
-├── client/              # 测试客户端（Ping / 登录 / 广播 / Hello / 公会 / 排行榜 / 任务 / 道具 / 聊天 / 邮件 / 活动）
+├── client/              # 测试客户端（Ping / 登录 / 广播 / Hello / 公会 / 排行榜 / 任务 / 道具 / 聊天 / 邮件 / 活动 / 支付 / 大地图）
 ├── proto/               # protobuf（gate.proto 客户端协议 + inner.proto 内网协议）
 ├── config/              # 配置加载与各服务 yaml
 ├── deploy/
 │   ├── docker/          # 容器专用配置 + Compose
 │   ├── k8s/             # Kustomize base / overlays / dev-deps
 │   └── monitoring/      # Prometheus + Grafana（Compose / 抓取配置 / 预置面板）
-├── Dockerfile           # 9 服务多目标镜像
+├── Dockerfile           # 10 服务多目标镜像
 ├── Makefile             # Docker / Compose / K8s 快捷命令
 └── AGENTS.md            # 项目约定与实现细节
 ```
 
 ## 快速开始
 
-需要 Go 1.26+、本机 etcd（2379）、MongoDB（27017）与 Redis（6379）；NATS（4222）为阶段 0 基础设施，当前服务尚未接入；game/guild/chat/mail/center/pay 依赖 MongoDB 与 Redis，rank 只依赖 Redis，activity 不依赖 Mongo/Redis；各服务默认启用 etcd 注册发现，缺失 etcd 时 center 启动失败、gate 无法被发现。
+需要 Go 1.26+、本机 etcd（2379）、MongoDB（27017）与 Redis（6379）；NATS（4222）为阶段 0 基础设施，当前服务尚未接入；game/guild/chat/mail/world/center/pay 依赖 MongoDB 与 Redis，rank 只依赖 Redis，activity 不依赖 Mongo/Redis；各服务默认启用 etcd 注册发现，缺失 etcd 时 center 启动失败、gate 无法被发现。
 
 ```bash
 go build ./...
@@ -151,7 +162,13 @@ go run ./pay -config config/pay.yaml
 # 商品表 payments.pb 支持 SIGHUP 热更（多实例需逐进程发送）
 kill -HUP <pay-pid>
 
-# 1.5 起中心服（默认 127.0.0.1:8808，metrics 9109；需 Mongo + Redis + etcd，gate 也需启用 registry）
+# 1.5 起大地图服（默认 127.0.0.1:8910、metrics 9112；需 Mongo + Redis）
+go run ./world -config config/world.yaml
+go run ./client -account a -uid 1001 -token t -world sync
+go run ./client -account a -uid 1001 -token t -world viewport -world-radius 1
+mongosh mgame --quiet --eval 'db.world_cities.find().toArray()'
+
+# 1.6 起中心服（默认 127.0.0.1:8808，metrics 9109；需 Mongo + Redis + etcd，gate 也需启用 registry）
 cd web && npm ci && npm run build && cd ..   # 构建 Web-GM 到 center/webui/dist（再 go build 才会嵌入）
 go run ./center -config config/center.yaml
 # 前端开发模式（热更新，/api 代理到 8808）：cd web && npm run dev
@@ -241,10 +258,10 @@ redis-cli get mgame:pay:order:id                                       # 全局�
 
 ## Docker / Compose / Kubernetes
 
-- **镜像**：`Dockerfile` 提供 `gate/game/guild/rank/chat/mail/activity/pay/center` 九个 target，默认镜像仓库 `ghcr.io/zhenhuasu/mgame`、tag `dev`；`game2` 复用 game 镜像，`gate-wss` 复用 gate 镜像；同目录 `docker-bake.hcl` 统一 9 服务多架构构建。
+- **镜像**：`Dockerfile` 提供 `gate/game/guild/rank/chat/mail/activity/pay/world/center` 十个 target，默认镜像仓库 `ghcr.io/zhenhuasu/mgame`、tag `dev`；`game2` 复用 game 镜像，`gate-wss` 复用 gate 镜像；同目录 `docker-bake.hcl` 统一 10 服务多架构构建。
 - **容器配置**：`deploy/docker/config/*.yaml` 是容器专用配置，本地 `config/*.yaml` 保持不变。容器配置把监听地址改为 `0.0.0.0`、etcd/Mongo/Redis 改为 Compose 服务名、关闭文件日志并开启 metrics。
 - **多架构**：默认 `linux/amd64,linux/arm64`，通过 `docker buildx` 构建；Go/Node builder 使用 `BUILDPLATFORM`，最终镜像才切目标架构。
-- **Compose**：包含 etcd/Mongo/Redis/NATS + 9 服务，gate `8801`、center `8808`、pay HTTP `8809` 默认只绑定 `127.0.0.1`；metrics `9101-9110` 绑定本机供现有 `deploy/monitoring` 抓取。
+- **Compose**：包含 etcd/Mongo/Redis/NATS + 10 服务，gate `8801`、center `8808`、pay HTTP `8809` 默认只绑定 `127.0.0.1`；metrics `9101-9112` 绑定本机供现有 `deploy/monitoring` 抓取。
 - **K8s**：`deploy/k8s/base` 连接外部 etcd/Mongo/Redis（NATS 可选）并全部单副本，镜像来自 GHCR；`overlays/dev` 引入单副本 `dev-deps`（含 NATS）并生成开发配置 Secret；`overlays/prod` 使用 `latest` 兜底，生产必须预创建 `mgame-config`（base 已不再生成 Secret）。详细部署步骤与每个文件的作用见 [deploy/k8s/README.md](deploy/k8s/README.md)。
 - **CI/CD**：GitHub Actions + GHCR；PR 跑数据/协议/Go/Web/K8s/镜像检查，`main` 推 `sha-*`+`dev` 并部署开发环境，稳定 `vX.Y.Z` tag 在 production Environment 审批后部署生产。见 [.github/workflows/README.md](.github/workflows/README.md)。
 - **单副本限制**：当前 `advertise` 是静态配置，K8s 多副本会让多个 Pod 注册同一地址；需要多 game 副本时再改 StatefulSet/headless 或每 Pod 配置注入。
@@ -257,7 +274,7 @@ GOPROXY=https://goproxy.cn,direct make docker-build TAG=dev
 # 多架构构建并推送（需要先 docker login ghcr.io && docker buildx create --use）
 make docker-push REGISTRY=ghcr.io/zhenhuasu/mgame TAG=dev ALIAS_TAG=dev
 
-# Compose 全栈（默认 gate 8801、center 8808、pay 8908/8809；metrics 9101-9110）
+# Compose 全栈（默认 gate 8801、center 8808、pay 8908/8809；metrics 9101-9112）
 docker compose -f deploy/docker/docker-compose.yml up -d --build
 curl -s http://127.0.0.1:8808/healthz
 curl -s http://127.0.0.1:8808/api/v1/client/servers
@@ -290,7 +307,7 @@ make k8s-render
 | `log.format` | `json`（默认，适合 Loki/Promtail）或 `console` |
 | `log.file.*` | 可选本地文件轮转；`enabled=false` 时仅 stdout，适合容器 |
 | `log.loki.*` | 可选 Loki HTTP 直推；`enabled=true` 且配置 `url` 后批量推送 |
-| `metrics.enabled` / `metrics.listen` | 是否暴露 Prometheus 指标端点及监听地址（默认各服务 `9101`-`9110`） |
+| `metrics.enabled` / `metrics.listen` | 是否暴露 Prometheus 指标端点及监听地址（默认各服务 `9101`-`9112`） |
 | `metrics.path` | 指标路径，默认 `/metrics` |
 | `listen` / `path` / `protocol` | 监听地址与协议（`ws` / `wss`） |
 | `index` | game 实例序号（同 `serverId` 可多实例，活动服仅记录） |
@@ -314,7 +331,10 @@ make k8s-render
 | `mail.rolesCollection` | 全服收件人读取的共享角色集合，默认 `roles` |
 | `activityServers` | game 连接的 activity 地址列表，空 = 无活动功能 |
 | `activitySecret` | game↔activity 内网 HMAC 共享密钥，空 = 不校验（仅联调） |
-| `data.dir` | game/activity/pay 静态数据目录，默认 `data/generated`；目录内需包含 `items/tasks/activities/payments.pb`，SIGHUP 重载 |
+| `worldServers` / `worldSecret` | game 连接的 world 地址列表与内网 HMAC 密钥；空 = 无大地图功能 |
+| `worldId` / `mapVersion` / `chunkSize` | world 服务加载的地图行、地形版本与 chunk 边长，默认 1/1/64 |
+| `maxViewportRadius` | world 视口允许的最大 chunk 半径，默认 3 |
+| `data.dir` | game/activity/pay/world 静态数据目录，默认 `data/generated`；game/activity/pay 需 `items/tasks/activities/payments.pb`，world 需 `world.pb` |
 | `center.admin.*` | center 管理员 JWT secret/TTL 与首次启动 bootstrap 账号（用户名密码须成对） |
 | `center.cache.*` | center 公开配置 Redis 缓存前缀/TTL，默认 `mgame:center:`/60s |
 | `center.http.*` / `center.cors.*` | center HTTP 超时/请求体限制与允许跨域来源 |
@@ -326,9 +346,9 @@ make k8s-render
 | `registry.prefix` | etcd 键前缀，空 = `/mgame` |
 | `registry.ttl` | 租约秒数，默认 10s |
 | `mq.*` | 阶段 0 NATS JetStream 配置（enabled/addrs/prefix/超时/重连/streamReplicas/认证/consumer），当前服务尚未接入 |
-| `mongo.uri` | MongoDB 连接串，**空 = game/guild 启动失败** |
+| `mongo.uri` | MongoDB 连接串，**空 = game/guild/chat/mail/world/pay/center 启动失败** |
 | `mongo.database` | 数据库名，空 = `mgame` |
-| `redis.addr` | 各服务共用的 Redis 地址，**空 = game/guild 启动失败** |
+| `redis.addr` | 各服务共用的 Redis 地址，**空 = game/guild/chat/mail/world/pay/center 启动失败** |
 | `redis.password` / `redis.db` | Redis 密码与库序号 |
 | `user.prefix` | game 用户读缓存键前缀，空 = `mgame:user:` |
 | `user.ttl` | 读缓存过期秒数，0 = 不过期 |
@@ -336,7 +356,7 @@ make k8s-render
 
 ## 数据表（Excel → protobuf）
 
-道具、任务、活动、支付四类静态数据以 Excel 维护，生成原始 protobuf 二进制；生成物纳入版本库，运行时不需要 Excel 或 Python。
+道具、任务、活动、支付、大地图规则五类静态数据以 Excel 维护，生成原始 protobuf 二进制；生成物纳入版本库，运行时不需要 Excel 或 Python。
 
 | 数据 | Excel | 生成文件 | 加载方 |
 |---|---|---|---|
@@ -344,10 +364,11 @@ make k8s-render
 | 任务 | `data/excel/tasks.xlsx` | `data/generated/tasks.pb` | `game` |
 | 活动 | `data/excel/activities.xlsx` | `data/generated/activities.pb` | `activity` |
 | 支付商品 | `data/excel/payments.xlsx` | `data/generated/payments.pb` | `pay` |
+| 大地图规则 | `data/excel/world.xlsx` | `data/generated/world.pb` | `world`（独立 `worlddata.LoadAll`） |
 
-> game/activity/pay 均通过 `gamedata.LoadAll(dir)` 统一加载四张表，因此运行目录必须同时包含四个 `.pb`；Docker 镜像已一并内置。
+> game/activity/pay 通过 `gamedata.LoadAll(dir)` 统一加载四张表；world 使用独立 `worlddata.LoadAll(dir)` 只加载 `world.pb`。Docker 镜像已按服务内置对应数据。
 
-- schema 不再手写 proto：`data/excel/*.xlsx` 第 3 行 DSL 是唯一 schema 源，`gen.sh` 按表生成 `data/generated/{common,activities,items,payments,tasks}.proto`，再生成 `schema.json`、`gamedata/{schema_gen,load_gen,validate_gen,dataconfig_gen}.go` 与 `gamedata/pb/*.pb.go`；`schema.json` 保持单份供通用校验器使用。
+- schema 不再手写 proto：`data/excel/*.xlsx` 第 3 行 DSL 是唯一 schema 源，`gen.sh` 按表生成 `data/generated/{common,activities,items,payments,tasks}.proto`，再生成 `schema.json`、`gamedata/{schema_gen,load_gen,validate_gen,dataconfig_gen}.go` 与 `gamedata/pb/*.pb.go`；world 表按 `group=world` 单独生成 `data/world_generated/world.proto`、`world_generated/schema.json` 与 `worlddata/*`；两份 schema 各自供对应通用校验器使用。
 - `Schedule` 由 `_common.xlsx` 的 `@file(activities.proto)` 归到 `activities.proto`；普通表按 `output` 自动推导 proto 文件名，也可在 `__meta__` 用 `proto=xxx.proto` 显式指定。
 - 每个工作簿第一行是 `__meta__` 元数据，第二行是列名，第三行是字段 schema：`__meta__ | table=mgame.data.ItemTable | output=items.pb | repeated=items | version=1`。第 4 行起才是数据；列名必须与生成字段同名。首列固定为 `int64` 主键 `id`（common 表除外）。可选 `proto=xxx.proto` 指定 proto 文件名、`api=Xxx` 覆盖 `LoadXxx`/`ValidateXxx`。
 - 字段 schema 支持标量/`[]`/内联对象/共享 `_common.xlsx` message、字段级枚举、`!`/`?`、`@unique/@min/@max/@len/@regex/@default/@ref/@cycle/@atLeastOne/@when`；字段枚举会生成 `gamedata.<Message><Field>` typed enum（含 `From`/`Valid`/`String`），`@ops(NAME=op)` 决定常量后缀，如 `RewardTypeItem`。
@@ -355,11 +376,11 @@ make k8s-render
 - 奖励单元格为二维数组：`[[1,1001,5],[2,1,100]]`，内层 `[type,id,count]`；`1=item`、`2=currency`。
 - 活动 `schedule` 单元格为 JSON，key 使用 snake_case；支持 `fixed`、`weekly_range`、`weekly_daily`、`cycle`。
 - 重新生成：`make data`（等价 `./tools/excelgen/gen.sh`）。依赖 `protoc`、`protoc-gen-gogofaster`、Python `openpyxl`/`protobuf`（`tools/excelgen/requirements.txt`）；DSL/生成器测试：`make data-test`。
-- 生成器会校验重复 ID、奖励、任务前置/环、任务/活动/支付奖励道具存在、活动 schedule；`gamedata` 在服务启动时再次校验。
+- 生成器会校验重复 ID、奖励、任务前置/环、任务/活动/支付奖励道具存在、活动 schedule；`gamedata` 在服务启动时再次校验；world 表另由 `worlddata.ValidateWorldRules` 校验地图生成约束。
 - 热更：`game` 收到 `SIGHUP` 后通过 `gamedata.LoadAll` 重新加载并成对校验 items/tasks，全部通过才在事件队列内替换引擎；任一文件非法则保留旧数据。`activity`/`pay` 同理重载。多实例需逐进程发送信号。
 - 在线角色任务懒同步：热更后下次 `TaskList`/升级时补齐、裁剪并落库；移除道具定义不会清理背包，未知道具仍显示 ID 但不可使用。
 - 生成器写 `.pb` 使用临时文件 + rename，避免热更读到半写文件。
-- 数据表 schema 独立于 `proto/`，不参与 `msgid.go` 生成；`data/generated/gamedata.desc` 为中间产物，已 gitignore。
+- 数据表 schema 独立于 `proto/`，不参与 `msgid.go` 生成；`data/generated/gamedata.desc` 与 `data/world_generated/worlddata.desc` 为中间产物，已 gitignore。
 
 wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，需自行用 openssl 生成）。
 
@@ -474,7 +495,7 @@ etcdctl get --prefix /mgame/services/            # 查看注册结果
 详见 [AGENTS.md](./AGENTS.md)。要点：
 
 - 改 `.proto` 后运行 `./proto/gen.sh` 重新生成，勿手改 `*.pb.go` / `msgid.go`
-- 改 Excel 数据后运行 `./tools/excelgen/gen.sh`，同时提交 `data/excel/*.xlsx`、`data/generated/{common,activities,items,payments,tasks}.proto`、`data/generated/schema.json`、`data/generated/*.pb`、`gamedata/{schema_gen,load_gen,validate_gen}.go`、`gamedata/pb/*.go`
+- 改 Excel 数据后运行 `./tools/excelgen/gen.sh`，同时提交 `data/excel/*.xlsx`、`data/generated/{common,activities,items,payments,tasks}.proto`、`data/generated/schema.json`、`data/generated/*.pb`、`data/world_generated/{world.proto,schema.json}`、`gamedata/{schema_gen,load_gen,validate_gen,dataconfig_gen}.go`、`gamedata/pb/*.go`、`worlddata/{schema_gen,load_gen,validate_gen,dataconfig_gen}.go`、`worlddata/pb/*.go`
 - `gate.proto` 与 `inner.proto` 必须同属 proto package `gate`；msgid 只由 `inner.proto` 生成一份 `proto/msgid.go`
 - 数据表 schema 由 Excel 第 3 行生成，不再维护 `data/proto/*.proto`；不加入 `proto/gen.sh`，避免污染 `msgid.go`
 - 提交前：`gofmt -l .`、`go build ./...`、`go vet ./...`、`go test ./...`；改前端后另跑 `cd web && npm run typecheck && npm run build`
@@ -485,7 +506,7 @@ etcdctl get --prefix /mgame/services/            # 查看注册结果
 
 ## Prometheus / Grafana
 
-各服务通过 `core/metrics` 暴露 `/metrics`（gate 9101、game 9102/9103、guild 9104、rank 9105、chat 9106、mail 9107、activity 9108、center 9109、pay 9110）。指标含 Go/process 运行时、统一 dispatch/连接、后端连接池，以及各业务计数（登录、在线、公会、排行榜、聊天、邮件、活动、支付）。
+各服务通过 `core/metrics` 暴露 `/metrics`（gate 9101、game 9102/9103、guild 9104、rank 9105、chat 9106、mail 9107、activity 9108、center 9109、pay 9110、gate-wss 9111、world 9112）。指标含 Go/process 运行时、统一 dispatch/连接、后端连接池，以及各业务计数（登录、在线、公会、排行榜、聊天、邮件、活动、支付、大地图）。
 
 ```bash
 # 先启动各服务（metrics.enabled=true 已写入 config/*.yaml）

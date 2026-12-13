@@ -47,6 +47,7 @@ type BackendDeps struct {
 	Mail     MailBackend
 	Activity ActivityBackend
 	Pay      PayBackend
+	World    WorldBackend
 }
 
 type Deps struct {
@@ -67,6 +68,7 @@ type Handler struct {
 	mail     MailBackend
 	activity ActivityBackend
 	pay      PayBackend
+	world    WorldBackend
 
 	authed map[int64]bool
 }
@@ -83,6 +85,7 @@ func New(deps Deps) *Handler {
 		mail:     deps.Backends.Mail,
 		activity: deps.Backends.Activity,
 		pay:      deps.Backends.Pay,
+		world:    deps.Backends.World,
 		authed:   make(map[int64]bool),
 	}
 }

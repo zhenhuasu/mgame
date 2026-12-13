@@ -145,6 +145,16 @@ func handleEvent(msg interface{}, events chan<- evt, done chan struct{}) {
 		}
 		events <- evt{"activitystatenotify", msg}
 
+	case *pb.WorldSyncAck:
+		events <- evt{"worldsyncack", msg}
+	case *pb.WorldViewportAck:
+		events <- evt{"worldviewportack", msg}
+	case *pb.TileDetailAck:
+		events <- evt{"worldtiledetailack", msg}
+	case *pb.WorldChunkNotify:
+		log.Infof("WorldChunkNotify chunks=%d", len(msg.Chunks))
+		events <- evt{"worldchunknotify", msg}
+
 	case *pb.GuildInviteNtf:
 		log.Infof("GuildInviteNtf guild=%d %q by=%d(%q)", msg.GuildId, msg.GuildName, msg.InvitedBy, msg.InvitedByName)
 		events <- evt{"guildinvitentf", msg}
