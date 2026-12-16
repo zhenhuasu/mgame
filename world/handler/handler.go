@@ -2,6 +2,8 @@
 package handler
 
 import (
+	"sync"
+
 	"github.com/davyxu/cellnet"
 	logx "github.com/zhenhuasu/mgame/core/log"
 
@@ -20,6 +22,7 @@ type Handler struct {
 	secret   string // game↔world 共享密钥，空 = 不校验
 	serverID string
 
+	mu       sync.RWMutex
 	authed   map[int64]bool
 	sessions map[int64]cellnet.Session // 已握手 game 会话（推送广播用）
 }
@@ -43,12 +46,21 @@ func (h *Handler) Register() {
 	h.registerAuthed(&pb.WorldSyncReq{}, h.onSync)
 	h.registerAuthed(&pb.WorldViewportReq{}, h.onViewport)
 	h.registerAuthed(&pb.TileDetailReq{}, h.onTileDetail)
+	h.registerAuthed(&pb.MarchCreateReq{}, h.onMarchCreate)
+	h.registerAuthed(&pb.MarchCancelReq{}, h.onMarchCancel)
+	h.registerAuthed(&pb.MarchListReq{}, h.onMarchList)
+	h.registerAuthed(&pb.BattleCastReq{}, h.onBattleCast)
+	h.registerAuthed(&pb.BattleActionReq{}, h.onBattleAction)
+	net.Register(&pb.WorldEventAck{}, h.onWorldEventAck)
 }
 
 // registerAuthed 注册经 Transmit 解包后的客户端请求：校验 game 握手与角色上下文。
 func (h *Handler) registerAuthed(msg interface{}, fn func(cellnet.Event, svcproc.TransmitContext)) {
 	net.Register(msg, func(ev cellnet.Event) {
-		if !h.authed[ev.Session().ID()] {
+		h.mu.RLock()
+		authed := h.authed[ev.Session().ID()]
+		h.mu.RUnlock()
+		if !authed {
 			log.Warnf("drop %T from unauthenticated session=%d", ev.Message(), ev.Session().ID())
 			return
 		}

@@ -29,4 +29,15 @@ type Tile struct {
 	StateFlags     uint32 `bson:"state_flags" json:"state_flags"`
 	Version        uint32 `bson:"version" json:"version"`
 	UpdatedAtMS    int64  `bson:"updated_at_ms" json:"updated_at_ms"`
+
+	ObjectID           int64       `bson:"object_id,omitempty" json:"object_id,omitempty"`
+	Name               string      `bson:"name,omitempty" json:"name,omitempty"`
+	ResourceCurrencyID int64       `bson:"resource_currency_id,omitempty" json:"resource_currency_id,omitempty"`
+	ResourceStock      int64       `bson:"resource_stock,omitempty" json:"resource_stock,omitempty"`
+	ResourceStockMax   int64       `bson:"resource_stock_max,omitempty" json:"resource_stock_max,omitempty"`
+	ResourceStockAtMS  int64       `bson:"resource_stock_at_ms,omitempty" json:"resource_stock_at_ms,omitempty"`
+	ResourceRegenPerHr int64       `bson:"resource_regen_per_hour,omitempty" json:"resource_regen_per_hour,omitempty"`
+	GarrisonRoleID     int64       `bson:"garrison_role_id,omitempty" json:"garrison_role_id,omitempty"`
+	GarrisonGuildID    int64       `bson:"garrison_guild_id,omitempty" json:"garrison_guild_id,omitempty"`
+	Garrison           []UnitStack `bson:"garrison,omitempty" json:"garrison,omitempty"`
 }

@@ -197,6 +197,9 @@ func run(o *cliOptions) {
 		runWorld(conn, worldOpts{
 			op: o.worldOp, centerX: int32(o.worldCenterX), centerZ: int32(o.worldCenterZ),
 			radius: int32(o.worldRadius), tileID: o.worldTile,
+			units: o.worldUnits, marchID: o.worldMarchID, purpose: o.worldPurpose,
+			battleID: o.worldBattleID, casterID: o.worldCasterID, skillID: o.worldSkillID,
+			targetID: o.worldTargetID, action: o.worldAction, clientSeq: o.worldClientSeq,
 		}, waitFor, exit)
 	}
 	if o.guildOp != "" {

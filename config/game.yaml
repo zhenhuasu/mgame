@@ -91,6 +91,11 @@ role:
   expBase: 100
   powerPerLevel: 100
   maxLevel: 100
+  startingUnits:
+    - unitId: 1001
+      count: 100
+    - unitId: 1002
+      count: 50
 
 # Excel 生成的 protobuf 数据表
 data:

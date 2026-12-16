@@ -151,3 +151,21 @@ func TestViewportAndTileDetail(t *testing.T) {
 		t.Fatalf("bad tile detail: tile=%+v city=%+v", tile, gotCity)
 	}
 }
+
+func (r *fakeRepo) NextID(context.Context, int64, string) (int64, error) { return 1, nil }
+func (r *fakeRepo) LoadActiveMarches(context.Context, int64) ([]model.March, error) {
+	return nil, nil
+}
+func (r *fakeRepo) SaveMarch(context.Context, *model.March) error { return nil }
+func (r *fakeRepo) LoadActiveBattles(context.Context, int64) ([]model.Battle, error) {
+	return nil, nil
+}
+func (r *fakeRepo) SaveBattle(context.Context, *model.Battle) error      { return nil }
+func (r *fakeRepo) SaveOutbox(context.Context, *model.OutboxEvent) error { return nil }
+func (r *fakeRepo) ListOutbox(context.Context, int64, int) ([]model.OutboxEvent, error) {
+	return nil, nil
+}
+func (r *fakeRepo) AckOutbox(context.Context, int64) error { return nil }
+func (r *fakeRepo) MarkOutboxAttempt(context.Context, int64, int32, int64) error {
+	return nil
+}

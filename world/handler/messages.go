@@ -25,7 +25,10 @@ func (h *Handler) onSync(ev cellnet.Event, rc svcproc.TransmitContext) {
 		return
 	}
 	worldSyncs.WithLabelValues("ok").Inc()
-	h.reply(ev.Session(), rc.UID, &pb.WorldSyncAck{Code: 0, World: info, City: city})
+	h.reply(ev.Session(), rc.UID, &pb.WorldSyncAck{
+		Code: 0, World: info, City: city, ServerTimeMs: info.GetServerTimeMs(),
+		Marches: h.mgr.Marches(rc.RoleID), Battles: h.mgr.Battles(rc.RoleID),
+	})
 }
 
 // onViewport 返回以角色主城或指定坐标为中心的 chunk 视口。
@@ -44,7 +47,7 @@ func (h *Handler) onViewport(ev cellnet.Event, rc svcproc.TransmitContext) {
 	}
 	worldViewports.WithLabelValues("ok").Inc()
 	worldChunksServed.Add(float64(len(chunks)))
-	h.reply(ev.Session(), rc.UID, &pb.WorldViewportAck{Code: 0, World: info, Chunks: chunks})
+	h.reply(ev.Session(), rc.UID, &pb.WorldViewportAck{Code: 0, World: info, Chunks: chunks, ServerTimeMs: info.GetServerTimeMs()})
 }
 
 // onTileDetail 返回单个地块的静态地形与动态状态。

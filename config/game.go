@@ -76,9 +76,16 @@ type GameDataConfig struct {
 }
 
 type RoleData struct {
-	ExpBase       int64 `yaml:"expBase"`
-	PowerPerLevel int64 `yaml:"powerPerLevel"`
-	MaxLevel      int32 `yaml:"maxLevel"`
+	ExpBase       int64             `yaml:"expBase"`
+	PowerPerLevel int64             `yaml:"powerPerLevel"`
+	MaxLevel      int32             `yaml:"maxLevel"`
+	StartingUnits []WorldUnitConfig `yaml:"startingUnits"`
+}
+
+// WorldUnitConfig 角色初始世界部队。
+type WorldUnitConfig struct {
+	UnitID int64 `yaml:"unitId"`
+	Count  int64 `yaml:"count"`
 }
 
 func (r *RoleData) ApplyDefaults() {
@@ -90,6 +97,12 @@ func (r *RoleData) ApplyDefaults() {
 	}
 	if r.MaxLevel <= 0 {
 		r.MaxLevel = 100
+	}
+	if len(r.StartingUnits) == 0 {
+		r.StartingUnits = []WorldUnitConfig{
+			{UnitID: 1001, Count: 100},
+			{UnitID: 1002, Count: 50},
+		}
 	}
 }
 

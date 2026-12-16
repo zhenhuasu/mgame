@@ -3,6 +3,18 @@ package worlddata
 
 import "github.com/zhenhuasu/mgame/worlddata/pb"
 
+func ValidateSkills(table *pb.SkillTable) error {
+	return ValidateTable("mgame.world.SkillTable", table)
+}
+
+func ValidateUnits(table *pb.UnitTable) error {
+	return ValidateTable("mgame.world.UnitTable", table)
+}
+
 func ValidateWorld(table *pb.WorldTable) error {
 	return ValidateTable("mgame.world.WorldTable", table)
+}
+
+func ValidateWorldObjects(table *pb.WorldObjectTable) error {
+	return ValidateTable("mgame.world.WorldObjectTable", table)
 }

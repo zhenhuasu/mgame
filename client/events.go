@@ -154,6 +154,29 @@ func handleEvent(msg interface{}, events chan<- evt, done chan struct{}) {
 	case *pb.WorldChunkNotify:
 		log.Infof("WorldChunkNotify chunks=%d", len(msg.Chunks))
 		events <- evt{"worldchunknotify", msg}
+	case *pb.WorldUnitListAck:
+		events <- evt{"worldunitlistack", msg}
+	case *pb.MarchCreateAck:
+		events <- evt{"marchcreateack", msg}
+	case *pb.MarchCancelAck:
+		events <- evt{"marchcancelack", msg}
+	case *pb.MarchListAck:
+		events <- evt{"marchlistack", msg}
+	case *pb.MarchUpdateNotify:
+		log.Infof("MarchUpdateNotify march=%d state=%s", msg.March.GetMarchId(), msg.March.GetState().String())
+		events <- evt{"marchupdatenotify", msg}
+	case *pb.BattleCastAck:
+		events <- evt{"battlecastack", msg}
+	case *pb.BattleActionAck:
+		events <- evt{"battleactionack", msg}
+	case *pb.BattleSnapshotNotify:
+		log.Infof("BattleSnapshotNotify battle=%d tick=%d units=%d events=%d",
+			msg.Battle.GetBattleId(), msg.Battle.GetServerTick(), len(msg.Units), len(msg.Events))
+		events <- evt{"battlesnapshotnotify", msg}
+	case *pb.BattleEndNotify:
+		log.Infof("BattleEndNotify battle=%d winner=%d survivors=%d losses=%d report=%q",
+			msg.BattleId, msg.Winner, len(msg.Survivors), len(msg.Losses), msg.Report)
+		events <- evt{"battleendnotify", msg}
 
 	case *pb.GuildInviteNtf:
 		log.Infof("GuildInviteNtf guild=%d %q by=%d(%q)", msg.GuildId, msg.GuildName, msg.InvitedBy, msg.InvitedByName)

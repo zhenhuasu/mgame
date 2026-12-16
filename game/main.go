@@ -12,6 +12,7 @@ import (
 	"github.com/zhenhuasu/mgame/core/net"
 	"github.com/zhenhuasu/mgame/core/redis"
 	"github.com/zhenhuasu/mgame/game/handler"
+	"github.com/zhenhuasu/mgame/game/model"
 	"github.com/zhenhuasu/mgame/game/network"
 	"github.com/zhenhuasu/mgame/game/repo"
 	"github.com/zhenhuasu/mgame/game/service"
@@ -118,4 +119,14 @@ func main() {
 	if err := network.Listen(ctx, cfg, h); err != nil {
 		log.Fatalf("game: %v", err)
 	}
+}
+
+func startingWorldUnits(in []config.WorldUnitConfig) []model.RoleWorldUnit {
+	out := make([]model.RoleWorldUnit, 0, len(in))
+	for _, u := range in {
+		if u.UnitID > 0 && u.Count > 0 {
+			out = append(out, model.RoleWorldUnit{UnitID: u.UnitID, Count: u.Count})
+		}
+	}
+	return out
 }

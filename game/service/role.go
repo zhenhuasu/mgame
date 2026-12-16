@@ -22,7 +22,7 @@ func (m *UserManager) CreateRole(ctx context.Context, uid int64, name string) (*
 	if err != nil {
 		return nil, fmt.Errorf("role id: %w", err)
 	}
-	r := &model.Role{ID: id, Account: ou.Account, Name: name, Level: 1}
+	r := &model.Role{ID: id, Account: ou.Account, Name: name, Level: 1, WorldUnits: cloneWorldUnits(m.rules.StartingUnits)}
 	if err := m.repos.RoleCreator.CreateRole(ctx, r); err != nil {
 		return nil, err
 	}
@@ -49,6 +49,9 @@ func (m *UserManager) EnterGame(ctx context.Context, uid int64, roleID int64) (*
 			return nil, err
 		}
 		m.online.SetRole(ou, role)
+		if err := m.ensureWorldUnits(ctx, role); err != nil {
+			log.Warnf("ensure world units uid=%d role=%d: %v", uid, role.ID, err)
+		}
 		if err := m.syncTasks(ctx, uid, role, false); err != nil {
 			log.Warnf("sync tasks uid=%d role=%d: %v", uid, role.ID, err)
 		}
@@ -68,6 +71,9 @@ func (m *UserManager) EnterGame(ctx context.Context, uid int64, roleID int64) (*
 		return nil, fmt.Errorf("role %d not found", roleID)
 	}
 	m.online.SetRole(ou, role)
+	if err := m.ensureWorldUnits(ctx, role); err != nil {
+		log.Warnf("ensure world units uid=%d role=%d: %v", uid, role.ID, err)
+	}
 	if err := m.syncTasks(ctx, uid, role, false); err != nil {
 		log.Warnf("sync tasks uid=%d role=%d: %v", uid, role.ID, err)
 	}

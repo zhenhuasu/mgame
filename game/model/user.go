@@ -35,4 +35,10 @@ type Role struct {
 	Activities []RoleActivity `json:"activities,omitempty"`
 	// PayOrders 已发货支付订单号（幂等去重，内嵌 roles 文档）
 	PayOrders []string `json:"pay_orders,omitempty"`
+	// WorldUnits 世界部队（内嵌 roles.world_units）
+	WorldUnits []RoleWorldUnit `json:"world_units,omitempty"`
+	// WorldLocks 出征锁定记录（内嵌 roles.world_locks）
+	WorldLocks []RoleWorldLock `json:"world_locks,omitempty"`
+	// WorldEvents 最近已结算 world 事件 ID（幂等去重，内嵌 roles.world_events）
+	WorldEvents []int64 `json:"world_events,omitempty"`
 }

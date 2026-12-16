@@ -35,8 +35,75 @@ type World struct {
 	Mongo Mongo `yaml:"mongo"`
 	// Redis 连接（chunk 热缓存）；addr 空 = 启动失败
 	Redis Redis `yaml:"redis"`
-	// 世界/兵种/技能数据目录；当前 P1 只加载 world.pb
+	// 世界/兵种/技能数据目录
 	Data WorldDataConfig `yaml:"data"`
+	// 行军/战斗/采集参数
+	March  WorldMarch  `yaml:"march"`
+	Battle WorldBattle `yaml:"battle"`
+	// world → game 可靠事件 outbox 参数
+	Outbox WorldOutbox `yaml:"outbox"`
+}
+
+// WorldMarch 行军与采集参数。
+type WorldMarch struct {
+	MsPerTile       int64 `yaml:"msPerTile"`
+	MaxPerRole      int32 `yaml:"maxPerRole"`
+	MaxPathSteps    int32 `yaml:"maxPathSteps"`
+	MaxUnitsPerSide int32 `yaml:"maxUnitsPerSide"`
+	CollectMaxMs    int64 `yaml:"collectMaxMs"`
+}
+
+// WorldBattle 实时战斗参数。
+type WorldBattle struct {
+	TickMs       int64 `yaml:"tickMs"`
+	MaxDurationS int64 `yaml:"maxDurationSeconds"`
+	Remote       bool  `yaml:"remote"`
+}
+
+// WorldOutbox 可靠事件参数。
+type WorldOutbox struct {
+	RetryMs     int64 `yaml:"retryMs"`
+	Batch       int   `yaml:"batch"`
+	MaxAttempts int32 `yaml:"maxAttempts"`
+}
+
+func (m *WorldMarch) ApplyDefaults() {
+	if m.MsPerTile <= 0 {
+		m.MsPerTile = 1000
+	}
+	if m.MaxPerRole <= 0 {
+		m.MaxPerRole = 4
+	}
+	if m.MaxPathSteps <= 0 {
+		m.MaxPathSteps = 512
+	}
+	if m.MaxUnitsPerSide <= 0 {
+		m.MaxUnitsPerSide = 20
+	}
+	if m.CollectMaxMs <= 0 {
+		m.CollectMaxMs = 6 * 60 * 60 * 1000
+	}
+}
+
+func (b *WorldBattle) ApplyDefaults() {
+	if b.TickMs <= 0 {
+		b.TickMs = 200
+	}
+	if b.MaxDurationS <= 0 {
+		b.MaxDurationS = 30 * 60
+	}
+}
+
+func (o *WorldOutbox) ApplyDefaults() {
+	if o.RetryMs <= 0 {
+		o.RetryMs = 2000
+	}
+	if o.Batch <= 0 {
+		o.Batch = 100
+	}
+	if o.MaxAttempts <= 0 {
+		o.MaxAttempts = 8
+	}
 }
 
 // WorldDataConfig 大地图数据表目录。
@@ -71,6 +138,9 @@ func LoadWorld(path string) (*World, error) {
 	}
 	cfg.Registry.ApplyDefaults()
 	cfg.Mongo.ApplyDefaults()
+	cfg.March.ApplyDefaults()
+	cfg.Battle.ApplyDefaults()
+	cfg.Outbox.ApplyDefaults()
 	if cfg.WorldID <= 0 {
 		cfg.WorldID = 1
 	}

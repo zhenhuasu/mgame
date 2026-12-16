@@ -58,13 +58,14 @@ func (r *testRepo) UpdateRoleInventory(_ context.Context, role *model.Role) erro
 
 func (r *testRepo) UpdateRoleActivities(_ context.Context, role *model.Role) error { return nil }
 
+func (r *testRepo) UpdateRoleWorld(context.Context, *model.Role) error  { return nil }
 func (r *testRepo) UpdateRoleGuild(context.Context, int64, int64) error { return nil }
 
 func (r *testRepo) EnsureIndexes(context.Context) error { return nil }
 
 func TestBroadcastEncodedSharesPacket(t *testing.T) {
 	r := &testRepo{role: &model.Role{ID: 7, Account: "a", Name: "r", Level: 1}}
-	mgr := service.NewUserManager(service.NewRepos(r), nil, false, service.RoleRules{})
+	mgr := service.NewUserManager(service.NewRepos(r), nil, false, service.RoleRules{StartingUnits: []model.RoleWorldUnit{{UnitID: 1001, Count: 10}}})
 	s1 := &captureSession{id: 1}
 	s2 := &captureSession{id: 2}
 	if _, _, err := mgr.Login(context.Background(), s1, 1, "a", "", ""); err != nil {

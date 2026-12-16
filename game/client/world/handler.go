@@ -14,6 +14,7 @@ func registerHandlers(g *Pool) {
 	net.Register(&pb.RegisterWorldAck{}, g.onRegisterAck)
 	net.Register(&pb.WorldS2C{}, g.onWorldS2C)
 	net.Register(&pb.WorldPush{}, g.onWorldPush)
+	net.Register(&pb.WorldEvent{}, g.onWorldEvent)
 }
 
 // onRegisterAck world 确认握手后启用发送，并补同步在线角色主城。
@@ -50,4 +51,14 @@ func (g *Pool) onWorldPush(ev cellnet.Event) {
 		return
 	}
 	fwd.PushWorld(msg.RoleIds, msg.MsgId, msg.Payload)
+}
+
+// onWorldEvent 可靠结算事件 → game 业务结算后回 ACK。
+func (g *Pool) onWorldEvent(ev cellnet.Event) {
+	msg := ev.Message().(*pb.WorldEvent)
+	code := int32(1)
+	if fwd := g.forwarder(); fwd != nil {
+		code = fwd.ApplyWorldEvent(msg)
+	}
+	g.Pool.Send(&pb.WorldEventAck{EventId: msg.EventId, Code: code})
 }

@@ -3,6 +3,494 @@ package worlddata
 
 const generatedSchemaJSON = `{
   "messages": {
+    "Skill": {
+      "fields": [
+        {
+          "kind": "scalar",
+          "name": "id",
+          "number": 1,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "",
+              "name": "unique"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "name",
+          "number": 2,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            }
+          ],
+          "scalar": "string"
+        },
+        {
+          "kind": "scalar",
+          "name": "cooldown_ticks",
+          "number": 3,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        },
+        {
+          "kind": "scalar",
+          "name": "energy_cost",
+          "number": 4,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "range",
+          "number": 5,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        },
+        {
+          "enum": {
+            "string": true,
+            "values": {
+              "ally": "ally",
+              "area_self": "area_self",
+              "area_target": "area_target",
+              "enemy": "enemy",
+              "self": "self"
+            }
+          },
+          "kind": "enum",
+          "name": "target_type",
+          "number": 6,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "string"
+            },
+            {
+              "args": "self=self,ally=ally,enemy=enemy,area_self=area_self,area_target=area_target",
+              "name": "ops"
+            },
+            {
+              "args": "",
+              "name": "required"
+            }
+          ]
+        },
+        {
+          "enum": {
+            "string": true,
+            "values": {
+              "attack_up": "attack_up",
+              "damage": "damage",
+              "defense_down": "defense_down",
+              "heal": "heal",
+              "stun": "stun"
+            }
+          },
+          "kind": "enum",
+          "name": "effect_type",
+          "number": 7,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "string"
+            },
+            {
+              "args": "damage=damage,heal=heal,attack_up=attack_up,defense_down=defense_down,stun=stun",
+              "name": "ops"
+            },
+            {
+              "args": "",
+              "name": "required"
+            }
+          ]
+        },
+        {
+          "kind": "scalar",
+          "name": "effect_value",
+          "number": 8,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "effect_duration_ticks",
+          "number": 9,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        },
+        {
+          "kind": "scalar",
+          "name": "area_radius",
+          "number": 10,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        }
+      ]
+    },
+    "SkillTable": {
+      "fields": [
+        {
+          "kind": "scalar",
+          "name": "version",
+          "number": 1,
+          "repeated": false,
+          "required": false,
+          "rules": [],
+          "scalar": "int32"
+        },
+        {
+          "kind": "message",
+          "message": "Skill",
+          "name": "skills",
+          "number": 2,
+          "repeated": true,
+          "required": false,
+          "rules": []
+        }
+      ]
+    },
+    "Unit": {
+      "fields": [
+        {
+          "kind": "scalar",
+          "name": "id",
+          "number": 1,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "",
+              "name": "unique"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "name",
+          "number": 2,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            }
+          ],
+          "scalar": "string"
+        },
+        {
+          "kind": "scalar",
+          "name": "attack",
+          "number": 3,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "defense",
+          "number": 4,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "hp",
+          "number": 5,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "speed",
+          "number": 6,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        },
+        {
+          "kind": "scalar",
+          "name": "range",
+          "number": 7,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        },
+        {
+          "kind": "scalar",
+          "name": "attack_interval_ticks",
+          "number": 8,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        },
+        {
+          "kind": "scalar",
+          "name": "max_energy",
+          "number": 9,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "energy_per_tick",
+          "number": 10,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "collect_rate",
+          "number": 11,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "carry",
+          "number": 12,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "skill_ids",
+          "number": 13,
+          "repeated": true,
+          "required": false,
+          "rules": [
+            {
+              "args": "skills.id",
+              "name": "ref"
+            }
+          ],
+          "scalar": "int64"
+        }
+      ]
+    },
+    "UnitTable": {
+      "fields": [
+        {
+          "kind": "scalar",
+          "name": "version",
+          "number": 1,
+          "repeated": false,
+          "required": false,
+          "rules": [],
+          "scalar": "int32"
+        },
+        {
+          "kind": "message",
+          "message": "Unit",
+          "name": "units",
+          "number": 2,
+          "repeated": true,
+          "required": false,
+          "rules": []
+        }
+      ]
+    },
     "World": {
       "fields": [
         {
@@ -214,6 +702,344 @@ const generatedSchemaJSON = `{
             }
           ],
           "scalar": "int32"
+        },
+        {
+          "kind": "scalar",
+          "name": "resource_node_count",
+          "number": 12,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        },
+        {
+          "kind": "scalar",
+          "name": "fort_count",
+          "number": 13,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        },
+        {
+          "kind": "scalar",
+          "name": "neutral_city_count",
+          "number": 14,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        },
+        {
+          "kind": "scalar",
+          "name": "object_min_spacing",
+          "number": 15,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        },
+        {
+          "kind": "scalar",
+          "name": "object_spawn_clear_radius",
+          "number": 16,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        }
+      ]
+    },
+    "WorldObject": {
+      "fields": [
+        {
+          "kind": "scalar",
+          "name": "id",
+          "number": 1,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "",
+              "name": "unique"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "enum": {
+            "string": true,
+            "values": {
+              "fort": "fort",
+              "neutral_city": "neutral_city",
+              "resource": "resource"
+            }
+          },
+          "kind": "enum",
+          "name": "kind",
+          "number": 2,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "string"
+            },
+            {
+              "args": "fort=fort,resource=resource,neutral_city=neutral_city",
+              "name": "ops"
+            },
+            {
+              "args": "",
+              "name": "required"
+            }
+          ]
+        },
+        {
+          "kind": "scalar",
+          "name": "level",
+          "number": 3,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        },
+        {
+          "kind": "scalar",
+          "name": "name",
+          "number": 4,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            }
+          ],
+          "scalar": "string"
+        },
+        {
+          "kind": "scalar",
+          "name": "resource_currency_id",
+          "number": 5,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "resource_stock_max",
+          "number": 6,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "resource_regen_per_hour",
+          "number": 7,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "protect_ms",
+          "number": 8,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "message",
+          "message": "WorldObjectNpcUnits",
+          "name": "npc_units",
+          "number": 9,
+          "repeated": true,
+          "required": false,
+          "rules": []
+        },
+        {
+          "kind": "scalar",
+          "name": "spawn_weight",
+          "number": 10,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
+        }
+      ]
+    },
+    "WorldObjectNpcUnits": {
+      "fields": [
+        {
+          "kind": "scalar",
+          "name": "unit_id",
+          "number": 1,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "count",
+          "number": 2,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        }
+      ]
+    },
+    "WorldObjectTable": {
+      "fields": [
+        {
+          "kind": "scalar",
+          "name": "version",
+          "number": 1,
+          "repeated": false,
+          "required": false,
+          "rules": [],
+          "scalar": "int32"
+        },
+        {
+          "kind": "message",
+          "message": "WorldObject",
+          "name": "world_objects",
+          "number": 2,
+          "repeated": true,
+          "required": false,
+          "rules": []
         }
       ]
     },
@@ -243,12 +1069,167 @@ const generatedSchemaJSON = `{
   "package": "mgame.world",
   "tables": [
     {
+      "output": "skills.pb",
+      "repeated": "skills",
+      "row": "Skill",
+      "table": "mgame.world.SkillTable",
+      "table_message": "SkillTable",
+      "version": 1
+    },
+    {
+      "output": "units.pb",
+      "repeated": "units",
+      "row": "Unit",
+      "table": "mgame.world.UnitTable",
+      "table_message": "UnitTable",
+      "version": 1
+    },
+    {
       "output": "world.pb",
       "repeated": "worlds",
       "row": "World",
       "table": "mgame.world.WorldTable",
       "table_message": "WorldTable",
       "version": 1
+    },
+    {
+      "output": "world_objects.pb",
+      "repeated": "world_objects",
+      "row": "WorldObject",
+      "table": "mgame.world.WorldObjectTable",
+      "table_message": "WorldObjectTable",
+      "version": 1
     }
   ]
 }`
+
+type SkillTargetType string
+
+const (
+	SkillTargetTypeSelf       SkillTargetType = "self"
+	SkillTargetTypeAlly       SkillTargetType = "ally"
+	SkillTargetTypeEnemy      SkillTargetType = "enemy"
+	SkillTargetTypeAreaSelf   SkillTargetType = "area_self"
+	SkillTargetTypeAreaTarget SkillTargetType = "area_target"
+)
+
+func SkillTargetTypeFrom(v string) (SkillTargetType, bool) {
+	switch v {
+	case "self":
+		return SkillTargetTypeSelf, true
+	case "ally":
+		return SkillTargetTypeAlly, true
+	case "enemy":
+		return SkillTargetTypeEnemy, true
+	case "area_self":
+		return SkillTargetTypeAreaSelf, true
+	case "area_target":
+		return SkillTargetTypeAreaTarget, true
+	}
+	return "", false
+}
+
+func (v SkillTargetType) Valid() bool {
+	_, ok := SkillTargetTypeFrom(string(v))
+	return ok
+}
+
+func (v SkillTargetType) String() string {
+	switch v {
+	case SkillTargetTypeSelf:
+		return "self"
+	case SkillTargetTypeAlly:
+		return "ally"
+	case SkillTargetTypeEnemy:
+		return "enemy"
+	case SkillTargetTypeAreaSelf:
+		return "area_self"
+	case SkillTargetTypeAreaTarget:
+		return "area_target"
+	}
+	return ""
+}
+
+type SkillEffectType string
+
+const (
+	SkillEffectTypeDamage      SkillEffectType = "damage"
+	SkillEffectTypeHeal        SkillEffectType = "heal"
+	SkillEffectTypeAttackUp    SkillEffectType = "attack_up"
+	SkillEffectTypeDefenseDown SkillEffectType = "defense_down"
+	SkillEffectTypeStun        SkillEffectType = "stun"
+)
+
+func SkillEffectTypeFrom(v string) (SkillEffectType, bool) {
+	switch v {
+	case "damage":
+		return SkillEffectTypeDamage, true
+	case "heal":
+		return SkillEffectTypeHeal, true
+	case "attack_up":
+		return SkillEffectTypeAttackUp, true
+	case "defense_down":
+		return SkillEffectTypeDefenseDown, true
+	case "stun":
+		return SkillEffectTypeStun, true
+	}
+	return "", false
+}
+
+func (v SkillEffectType) Valid() bool {
+	_, ok := SkillEffectTypeFrom(string(v))
+	return ok
+}
+
+func (v SkillEffectType) String() string {
+	switch v {
+	case SkillEffectTypeDamage:
+		return "damage"
+	case SkillEffectTypeHeal:
+		return "heal"
+	case SkillEffectTypeAttackUp:
+		return "attack_up"
+	case SkillEffectTypeDefenseDown:
+		return "defense_down"
+	case SkillEffectTypeStun:
+		return "stun"
+	}
+	return ""
+}
+
+type WorldObjectKind string
+
+const (
+	WorldObjectKindFort        WorldObjectKind = "fort"
+	WorldObjectKindResource    WorldObjectKind = "resource"
+	WorldObjectKindNeutralCity WorldObjectKind = "neutral_city"
+)
+
+func WorldObjectKindFrom(v string) (WorldObjectKind, bool) {
+	switch v {
+	case "fort":
+		return WorldObjectKindFort, true
+	case "resource":
+		return WorldObjectKindResource, true
+	case "neutral_city":
+		return WorldObjectKindNeutralCity, true
+	}
+	return "", false
+}
+
+func (v WorldObjectKind) Valid() bool {
+	_, ok := WorldObjectKindFrom(string(v))
+	return ok
+}
+
+func (v WorldObjectKind) String() string {
+	switch v {
+	case WorldObjectKindFort:
+		return "fort"
+	case WorldObjectKindResource:
+		return "resource"
+	case WorldObjectKindNeutralCity:
+		return "neutral_city"
+	}
+	return ""
+}

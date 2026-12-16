@@ -26,4 +26,14 @@ type Repo interface {
 	DeleteCity(ctx context.Context, worldID, roleID int64) error
 	SaveTile(ctx context.Context, tile *model.Tile) error
 	CacheTile(ctx context.Context, tile *model.Tile) error
+
+	NextID(ctx context.Context, worldID int64, kind string) (int64, error)
+	LoadActiveMarches(ctx context.Context, worldID int64) ([]model.March, error)
+	SaveMarch(ctx context.Context, march *model.March) error
+	LoadActiveBattles(ctx context.Context, worldID int64) ([]model.Battle, error)
+	SaveBattle(ctx context.Context, battle *model.Battle) error
+	SaveOutbox(ctx context.Context, event *model.OutboxEvent) error
+	ListOutbox(ctx context.Context, worldID int64, limit int) ([]model.OutboxEvent, error)
+	AckOutbox(ctx context.Context, eventID int64) error
+	MarkOutboxAttempt(ctx context.Context, eventID int64, attempts int32, nextRetryAtMS int64) error
 }

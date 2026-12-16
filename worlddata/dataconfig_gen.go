@@ -9,12 +9,31 @@ import (
 )
 
 type DataConfig struct {
-	World ReadOnlyTable[*pb.World]
+	Skills       ReadOnlyTable[*pb.Skill]
+	Units        ReadOnlyTable[*pb.Unit]
+	World        ReadOnlyTable[*pb.World]
+	Worldobjects ReadOnlyTable[*pb.WorldObject]
 }
 
 func LoadAll(dir string) (*DataConfig, error) {
 	if dir == "" {
 		dir = "data/generated"
+	}
+
+	skills, err := LoadSkills(filepath.Join(dir, "skills.pb"))
+	if err != nil {
+		return nil, fmt.Errorf("load skills.pb: %w", err)
+	}
+	if err := ValidateSkills(skills); err != nil {
+		return nil, fmt.Errorf("validate skills.pb: %w", err)
+	}
+
+	units, err := LoadUnits(filepath.Join(dir, "units.pb"))
+	if err != nil {
+		return nil, fmt.Errorf("load units.pb: %w", err)
+	}
+	if err := ValidateUnits(units); err != nil {
+		return nil, fmt.Errorf("validate units.pb: %w", err)
 	}
 
 	world, err := LoadWorld(filepath.Join(dir, "world.pb"))
@@ -25,7 +44,18 @@ func LoadAll(dir string) (*DataConfig, error) {
 		return nil, fmt.Errorf("validate world.pb: %w", err)
 	}
 
+	worldobjects, err := LoadWorldObjects(filepath.Join(dir, "world_objects.pb"))
+	if err != nil {
+		return nil, fmt.Errorf("load world_objects.pb: %w", err)
+	}
+	if err := ValidateWorldObjects(worldobjects); err != nil {
+		return nil, fmt.Errorf("validate world_objects.pb: %w", err)
+	}
+
 	return &DataConfig{
-		World: newReadOnlyTable(world.Worlds, func(v *pb.World) int64 { return v.Id }),
+		Skills:       newReadOnlyTable(skills.Skills, func(v *pb.Skill) int64 { return v.Id }),
+		Units:        newReadOnlyTable(units.Units, func(v *pb.Unit) int64 { return v.Id }),
+		World:        newReadOnlyTable(world.Worlds, func(v *pb.World) int64 { return v.Id }),
+		Worldobjects: newReadOnlyTable(worldobjects.WorldObjects, func(v *pb.WorldObject) int64 { return v.Id }),
 	}, nil
 }

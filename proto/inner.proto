@@ -62,6 +62,7 @@ message Transmit {
   int32  role_level = 4;
   uint32 msg_id     = 5; // payload 的最终消息 ID
   bytes  payload    = 6;
+  int64  guild_id   = 7; // 在线角色公会（game 填；world 据点权限使用）
 }
 
 message ForwardS2C {
@@ -364,6 +365,103 @@ message WorldS2C {
 
 // 世界地图推送（world → 所有已握手 game）
 message WorldPush {
+  repeated int64 role_ids = 1;
+  uint32         msg_id   = 2;
+  bytes          payload  = 3;
+}
+
+// game → world：角色离开世界（清视口订阅；保留最近 game 路由以便离线结算事件）。
+message WorldRoleOffline {
+  int64 role_id = 1;
+}
+
+// world → game：角色世界状态变化（行军/战斗/采集）的可靠事件。
+enum WorldEventType {
+  WORLD_EVENT_NONE        = 0;
+  WORLD_EVENT_BATTLE      = 1;
+  WORLD_EVENT_OCCUPY      = 2;
+  WORLD_EVENT_COLLECT     = 3;
+  WORLD_EVENT_RETURN      = 4;
+  WORLD_EVENT_MARCH_FAILED = 5;
+  WORLD_EVENT_REINFORCE   = 6;
+  WORLD_EVENT_WITHDRAW    = 7;
+}
+
+message WorldBattleResult {
+  int32              winner        = 1; // 0=draw, 1=attacker, 2=defender
+  repeated UnitStack survivors     = 2;
+  repeated UnitStack losses        = 3;
+  repeated TaskReward rewards      = 4;
+  int64              attacker_kills = 5;
+  int64              defender_kills = 6;
+  string             report         = 7;
+}
+
+message WorldOccupyResult {
+  int64 tile_id          = 1;
+  int64 owner_role_id    = 2;
+  int64 owner_guild_id   = 3;
+  int64 protect_until_ms = 4;
+}
+
+message WorldCollectResult {
+  int64 tile_id         = 1;
+  int64 currency_id     = 2;
+  int64 amount          = 3;
+  int64 remaining_stock = 4;
+}
+
+message WorldReturnResult {
+  repeated UnitStack survivors = 1;
+  repeated UnitStack losses    = 2;
+  string             reason    = 3;
+}
+
+message WorldEvent {
+  int64             event_id      = 1;
+  int64             world_id      = 2;
+  int64             role_id       = 3;
+  WorldEventType    type          = 4;
+  int64             march_id      = 5;
+  int64             battle_id     = 6;
+  int64             tile_id       = 7;
+  int64             occurred_at_ms = 8;
+  uint32            version       = 9;
+  string            reason        = 10;
+  WorldBattleResult battle        = 11;
+  WorldOccupyResult occupy        = 12;
+  WorldCollectResult collect      = 13;
+  WorldReturnResult return        = 14;
+  repeated UnitStack transferred  = 15;
+  int64             client_seq    = 16;
+}
+
+message WorldEventAck {
+  int64  event_id = 1;
+  int32  code     = 2;
+  string reason   = 3;
+}
+
+// 战斗服拆分骨架：默认 battleMode=local 不启用。
+message RegisterBattle {
+  string battle_id = 1;
+  string ts        = 2;
+  string nonce     = 3;
+  string hmac      = 4;
+  string server_id = 5;
+}
+
+message RegisterBattleAck {
+  int32 code = 1;
+}
+
+message BattleS2C {
+  int64  uid     = 1;
+  uint32 msg_id  = 2;
+  bytes  payload = 3;
+}
+
+message BattlePush {
   repeated int64 role_ids = 1;
   uint32         msg_id   = 2;
   bytes          payload  = 3;

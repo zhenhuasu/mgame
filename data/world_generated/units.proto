@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package mgame.world;
+
+option go_package = "github.com/zhenhuasu/mgame/worlddata/pb;pb";
+
+message Unit {
+  int64 id = 1;
+  string name = 2;
+  int64 attack = 3;
+  int64 defense = 4;
+  int64 hp = 5;
+  int32 speed = 6;
+  int32 range = 7;
+  int32 attack_interval_ticks = 8;
+  int64 max_energy = 9;
+  int64 energy_per_tick = 10;
+  int64 collect_rate = 11;
+  int64 carry = 12;
+  repeated int64 skill_ids = 13;
+}
+
+message UnitTable {
+  int32 version = 1;
+  repeated Unit units = 2;
+}

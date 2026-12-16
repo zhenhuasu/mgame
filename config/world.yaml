@@ -50,3 +50,21 @@ redis:
 
 data:
   dir: "data/generated"
+
+# 行军/战斗/采集（默认值见 config/world.go）
+march:
+  msPerTile: 1000
+  maxPerRole: 4
+  maxPathSteps: 512
+  maxUnitsPerSide: 20
+  collectMaxMs: 21600000
+
+battle:
+  tickMs: 200
+  maxDurationSeconds: 1800
+  remote: false
+
+outbox:
+  retryMs: 2000
+  batch: 100
+  maxAttempts: 8

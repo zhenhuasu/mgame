@@ -16,6 +16,11 @@ message World {
   int32 octaves = 9;
   int32 noise_scale = 10;
   int32 spawn_radius = 11;
+  int32 resource_node_count = 12;
+  int32 fort_count = 13;
+  int32 neutral_city_count = 14;
+  int32 object_min_spacing = 15;
+  int32 object_spawn_clear_radius = 16;
 }
 
 message WorldTable {

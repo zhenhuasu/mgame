@@ -38,11 +38,21 @@ type Generator struct {
 	terrain []Terrain
 	hash    string
 	cache   sync.Map
+
+	objectByTile map[int64]Object
+	objects      []Object
+	objectHash   string
 }
 
 // New 根据 world.pb 配置生成完整静态地图。
 // 同一 worldID + mapVersion + seed 必须得到完全一致的结果。
 func New(world *worldpb.World, worldID int64, mapVersion int32, chunkSize int32) (*Generator, error) {
+	return NewWithObjects(world, nil, worldID, mapVersion, chunkSize)
+}
+
+// NewWithObjects 生成静态地形与据点布局。
+// 不传对象模板时保持旧行为，便于已有测试与部署平滑升级。
+func NewWithObjects(world *worldpb.World, templates []*worldpb.WorldObject, worldID int64, mapVersion int32, chunkSize int32) (*Generator, error) {
 	if world == nil {
 		return nil, fmt.Errorf("world config is nil")
 	}
@@ -69,27 +79,31 @@ func New(world *worldpb.World, worldID int64, mapVersion int32, chunkSize int32)
 	seed ^= uint64(uint32(mapVersion)) << 32
 
 	g := &Generator{
-		worldID:    worldID,
-		mapVersion: mapVersion,
-		width:      world.Width,
-		height:     world.Height,
-		chunkSize:  chunkSize,
-		seed:       seed,
-		water:      float64(world.WaterThreshold) / 100,
-		forest:     float64(world.ForestThreshold) / 100,
-		mountain:   float64(world.MountainThreshold) / 100,
-		octaves:    world.Octaves,
-		noiseScale: float64(world.NoiseScale),
-		spawnRange: world.SpawnRadius,
-		terrain:    make([]Terrain, int(world.Width)*int(world.Height)),
+		worldID:      worldID,
+		mapVersion:   mapVersion,
+		width:        world.Width,
+		height:       world.Height,
+		chunkSize:    chunkSize,
+		seed:         seed,
+		water:        float64(world.WaterThreshold) / 100,
+		forest:       float64(world.ForestThreshold) / 100,
+		mountain:     float64(world.MountainThreshold) / 100,
+		octaves:      world.Octaves,
+		noiseScale:   float64(world.NoiseScale),
+		spawnRange:   world.SpawnRadius,
+		terrain:      make([]Terrain, int(world.Width)*int(world.Height)),
+		objectByTile: make(map[int64]Object),
 	}
 	for z := int32(0); z < world.Height; z++ {
 		for x := int32(0); x < world.Width; x++ {
 			g.terrain[g.index(x, z)] = g.generateAt(x, z)
 		}
 	}
-	sum := sha256.Sum256([]byte(terrainBytes(g.terrain)))
+	sum := sha256.Sum256(terrainBytes(g.terrain))
 	g.hash = hex.EncodeToString(sum[:])
+	if err := g.placeObjects(world, templates); err != nil {
+		return nil, err
+	}
 	return g, nil
 }
 

@@ -7,10 +7,34 @@ import (
 	"github.com/zhenhuasu/mgame/worlddata/pb"
 )
 
+func LoadSkills(path string) (*pb.SkillTable, error) {
+	table := &pb.SkillTable{}
+	if err := load(path, table); err != nil {
+		return nil, fmt.Errorf("load skills %s: %w", path, err)
+	}
+	return table, nil
+}
+
+func LoadUnits(path string) (*pb.UnitTable, error) {
+	table := &pb.UnitTable{}
+	if err := load(path, table); err != nil {
+		return nil, fmt.Errorf("load units %s: %w", path, err)
+	}
+	return table, nil
+}
+
 func LoadWorld(path string) (*pb.WorldTable, error) {
 	table := &pb.WorldTable{}
 	if err := load(path, table); err != nil {
 		return nil, fmt.Errorf("load world %s: %w", path, err)
+	}
+	return table, nil
+}
+
+func LoadWorldObjects(path string) (*pb.WorldObjectTable, error) {
+	table := &pb.WorldObjectTable{}
+	if err := load(path, table); err != nil {
+		return nil, fmt.Errorf("load world_objects %s: %w", path, err)
 	}
 	return table, nil
 }

@@ -13,6 +13,7 @@ type TransmitContext struct {
 	RoleID    int64
 	RoleName  string
 	RoleLevel int32
+	GuildID   int64
 }
 
 // TransmitEvent 解包后的入站事件：Message 为最终业务协议
@@ -59,6 +60,7 @@ func unwrapTransmit(ev cellnet.Event) cellnet.Event {
 			RoleID:    t.RoleId,
 			RoleName:  t.RoleName,
 			RoleLevel: t.RoleLevel,
+			GuildID:   t.GuildId,
 		},
 	}
 }

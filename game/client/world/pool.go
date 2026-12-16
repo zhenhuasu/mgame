@@ -22,6 +22,7 @@ var log = logx.New("game.worldclient")
 type Forwarder interface {
 	ForwardWorldS2C(uid int64, msgID uint32, payload []byte)
 	PushWorld(roleIDs []int64, msgID uint32, payload []byte)
+	ApplyWorldEvent(ev *pb.WorldEvent) int32
 }
 
 // Pool game→world 连接池：公共连接管理来自 client.Pool，

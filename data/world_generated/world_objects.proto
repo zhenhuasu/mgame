@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package mgame.world;
+
+option go_package = "github.com/zhenhuasu/mgame/worlddata/pb;pb";
+
+message WorldObjectNpcUnits {
+  int64 unit_id = 1;
+  int64 count = 2;
+}
+
+message WorldObject {
+  int64 id = 1;
+  string kind = 2;
+  int32 level = 3;
+  string name = 4;
+  int64 resource_currency_id = 5;
+  int64 resource_stock_max = 6;
+  int64 resource_regen_per_hour = 7;
+  int64 protect_ms = 8;
+  repeated WorldObjectNpcUnits npc_units = 9;
+  int32 spawn_weight = 10;
+}
+
+message WorldObjectTable {
+  int32 version = 1;
+  repeated WorldObject world_objects = 2;
+}

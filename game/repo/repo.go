@@ -66,6 +66,12 @@ type ActivityStore interface {
 	UpdateRoleActivities(ctx context.Context, role *model.Role) error
 }
 
+// WorldStore 世界部队与出征锁存储
+type WorldStore interface {
+	// UpdateRoleWorld 仅更新 world_units / world_locks（内嵌 roles）
+	UpdateRoleWorld(ctx context.Context, role *model.Role) error
+}
+
 // GuildStore 角色公会归属存储
 type GuildStore interface {
 	// UpdateRoleGuild 仅更新角色公会 ID（按 role_id，离线角色也可更新）
@@ -79,6 +85,7 @@ type RoleWriter interface {
 	TaskStore
 	InventoryStore
 	ActivityStore
+	WorldStore
 	GuildStore
 }
 

@@ -1,0 +1,313 @@
+package service
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/zhenhuasu/mgame/game/model"
+	"github.com/zhenhuasu/mgame/game/repo"
+
+	pb "github.com/zhenhuasu/mgame/proto"
+)
+
+func cloneWorldUnits(in []model.RoleWorldUnit) []model.RoleWorldUnit {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]model.RoleWorldUnit, 0, len(in))
+	for _, u := range in {
+		if u.UnitID > 0 && u.Count > 0 {
+			out = append(out, model.RoleWorldUnit{UnitID: u.UnitID, Count: u.Count})
+		}
+	}
+	return out
+}
+
+func cloneWorldLocks(in []model.RoleWorldLock) []model.RoleWorldLock {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]model.RoleWorldLock, 0, len(in))
+	for _, l := range in {
+		units := make([]model.RoleWorldUnit, 0, len(l.Units))
+		for _, u := range l.Units {
+			units = append(units, u)
+		}
+		out = append(out, model.RoleWorldLock{ClientSeq: l.ClientSeq, Units: units})
+	}
+	return out
+}
+
+func (m *UserManager) ensureWorldUnits(ctx context.Context, role *model.Role) error {
+	if role == nil || len(role.WorldUnits) > 0 {
+		return nil
+	}
+	role.WorldUnits = cloneWorldUnits(m.rules.StartingUnits)
+	if len(role.WorldUnits) == 0 {
+		return nil
+	}
+	return m.repos.World.UpdateRoleWorld(ctx, role)
+}
+
+// WorldUnits 返回角色世界部队快照。
+func (m *UserManager) WorldUnits(roleID int64) ([]model.RoleWorldUnit, error) {
+	uid, ok := m.online.FindByRole(roleID)
+	if !ok {
+		return nil, repo.ErrNotOnline
+	}
+	role, ok := m.online.OnlineRole(uid)
+	if !ok || role.ID != roleID {
+		return nil, repo.ErrNotOnline
+	}
+	if err := m.ensureWorldUnits(context.Background(), role); err != nil {
+		log.Warnf("ensure world units role=%d: %v", roleID, err)
+	}
+	out := make([]model.RoleWorldUnit, len(role.WorldUnits))
+	copy(out, role.WorldUnits)
+	return out, nil
+}
+
+// LockWorldUnits 校验并锁定出征部队；失败不改动任何状态。
+func (m *UserManager) LockWorldUnits(ctx context.Context, uid, roleID, clientSeq int64, units []*pb.UnitStack) error {
+	role, ok := m.online.OnlineRole(uid)
+	if !ok || role.ID != roleID {
+		return repo.ErrNotOnline
+	}
+	if len(units) == 0 {
+		return fmt.Errorf("units required")
+	}
+	prev := cloneWorldUnits(role.WorldUnits)
+	prevLocks := cloneWorldLocks(role.WorldLocks)
+	if clientSeq != 0 && worldLockIndex(role.WorldLocks, clientSeq) >= 0 {
+		return nil
+	}
+	lock := model.RoleWorldLock{ClientSeq: clientSeq}
+	seen := make(map[int64]bool, len(units))
+	for _, stack := range units {
+		if stack == nil || stack.UnitId <= 0 || stack.Count <= 0 {
+			return fmt.Errorf("invalid unit stack")
+		}
+		if seen[stack.UnitId] {
+			return fmt.Errorf("duplicate unit %d", stack.UnitId)
+		}
+		seen[stack.UnitId] = true
+		idx := worldUnitIndex(role.WorldUnits, stack.UnitId)
+		if idx < 0 {
+			return fmt.Errorf("unit %d not owned", stack.UnitId)
+		}
+		available := role.WorldUnits[idx].Count - role.WorldUnits[idx].Locked
+		if available < stack.Count {
+			return fmt.Errorf("unit %d not enough", stack.UnitId)
+		}
+		role.WorldUnits[idx].Locked += stack.Count
+		lock.Units = append(lock.Units, model.RoleWorldUnit{UnitID: stack.UnitId, Count: stack.Count})
+	}
+	role.WorldLocks = append(role.WorldLocks, lock)
+	if err := m.repos.World.UpdateRoleWorld(ctx, role); err != nil {
+		role.WorldUnits = prev
+		role.WorldLocks = prevLocks
+		return err
+	}
+	return nil
+}
+
+// UnlockWorldUnits 在发送失败时释放指定 clientSeq 的锁。
+func (m *UserManager) UnlockWorldUnits(ctx context.Context, uid, roleID, clientSeq int64) error {
+	role, ok := m.online.OnlineRole(uid)
+	if !ok || role.ID != roleID {
+		return repo.ErrNotOnline
+	}
+	prevUnits := cloneWorldUnits(role.WorldUnits)
+	prevLocks := cloneWorldLocks(role.WorldLocks)
+	if !removeWorldLock(role, clientSeq) {
+		return nil
+	}
+	if err := m.repos.World.UpdateRoleWorld(ctx, role); err != nil {
+		role.WorldUnits = prevUnits
+		role.WorldLocks = prevLocks
+		return err
+	}
+	return nil
+}
+
+// ApplyWorldEvent 结算 world 的可靠事件。当前只处理在线角色；离线事件需后续 outbox 补投。
+func (m *UserManager) ApplyWorldEvent(ctx context.Context, roleID int64, ev *pb.WorldEvent) error {
+	if ev == nil {
+		return fmt.Errorf("event required")
+	}
+	uid, ok := m.online.FindByRole(roleID)
+	if !ok {
+		return fmt.Errorf("role %d offline", roleID)
+	}
+	role, ok := m.online.OnlineRole(uid)
+	if !ok || role.ID != roleID {
+		return fmt.Errorf("role %d offline", roleID)
+	}
+	if containsWorldEvent(role.WorldEvents, ev.EventId) {
+		return nil
+	}
+	prevEvents := append([]int64(nil), role.WorldEvents...)
+	role.WorldEvents = appendWorldEvent(role.WorldEvents, ev.EventId)
+	if err := m.repos.World.UpdateRoleWorld(ctx, role); err != nil {
+		role.WorldEvents = prevEvents
+		return err
+	}
+	err := m.applyWorldEvent(ctx, role, ev)
+	if err != nil {
+		role.WorldEvents = prevEvents
+		if persistErr := m.repos.World.UpdateRoleWorld(ctx, role); persistErr != nil {
+			log.Warnf("rollback world event id=%d: %v", ev.EventId, persistErr)
+		}
+	}
+	return err
+}
+
+func (m *UserManager) applyWorldEvent(ctx context.Context, role *model.Role, ev *pb.WorldEvent) error {
+	switch ev.Type {
+	case pb.WorldEventType_WORLD_EVENT_COLLECT:
+		if c := ev.GetCollect(); c != nil && c.Amount > 0 && c.CurrencyId > 0 {
+			return m.inventory.Grant(ctx, role, []model.TaskReward{{Type: model.RewardTypeCurrency, ID: c.CurrencyId, Count: c.Amount}})
+		}
+		return nil
+	case pb.WorldEventType_WORLD_EVENT_RETURN:
+		survivors := unitsFromPB(ev.GetReturn().GetSurvivors())
+		return m.settleWorldLock(ctx, role, ev.ClientSeq, survivors)
+	case pb.WorldEventType_WORLD_EVENT_REINFORCE:
+		return m.settleWorldLock(ctx, role, ev.ClientSeq, nil)
+	case pb.WorldEventType_WORLD_EVENT_MARCH_FAILED:
+		if err := m.releaseWorldLock(ctx, role, ev.ClientSeq); err != nil {
+			return err
+		}
+		return nil
+	case pb.WorldEventType_WORLD_EVENT_BATTLE, pb.WorldEventType_WORLD_EVENT_OCCUPY,
+		pb.WorldEventType_WORLD_EVENT_WITHDRAW:
+		return nil
+	default:
+		return nil
+	}
+}
+
+func (m *UserManager) releaseWorldLock(ctx context.Context, role *model.Role, clientSeq int64) error {
+	if clientSeq == 0 {
+		return fmt.Errorf("world event missing client_seq")
+	}
+	prevUnits := cloneWorldUnits(role.WorldUnits)
+	prevLocks := cloneWorldLocks(role.WorldLocks)
+	if !removeWorldLock(role, clientSeq) {
+		return fmt.Errorf("world lock %d not found", clientSeq)
+	}
+	if err := m.repos.World.UpdateRoleWorld(ctx, role); err != nil {
+		role.WorldUnits = prevUnits
+		role.WorldLocks = prevLocks
+		return err
+	}
+	return nil
+}
+
+func (m *UserManager) settleWorldLock(ctx context.Context, role *model.Role, clientSeq int64, survivors []model.RoleWorldUnit) error {
+	prevUnits := cloneWorldUnits(role.WorldUnits)
+	prevLocks := cloneWorldLocks(role.WorldLocks)
+	if clientSeq == 0 {
+		return fmt.Errorf("world event missing client_seq")
+	}
+	idx := worldLockIndex(role.WorldLocks, clientSeq)
+	if idx < 0 {
+		return fmt.Errorf("world lock %d not found", clientSeq)
+	}
+	lock := role.WorldLocks[idx]
+	for _, u := range lock.Units {
+		i := worldUnitIndex(role.WorldUnits, u.UnitID)
+		if i < 0 {
+			continue
+		}
+		role.WorldUnits[i].Count -= u.Count
+		role.WorldUnits[i].Locked -= u.Count
+		if role.WorldUnits[i].Locked < 0 {
+			role.WorldUnits[i].Locked = 0
+		}
+		if role.WorldUnits[i].Count <= 0 {
+			role.WorldUnits = append(role.WorldUnits[:i], role.WorldUnits[i+1:]...)
+		}
+	}
+	role.WorldLocks = append(role.WorldLocks[:idx], role.WorldLocks[idx+1:]...)
+	for _, s := range survivors {
+		if s.Count <= 0 {
+			continue
+		}
+		i := worldUnitIndex(role.WorldUnits, s.UnitID)
+		if i < 0 {
+			role.WorldUnits = append(role.WorldUnits, model.RoleWorldUnit{UnitID: s.UnitID, Count: s.Count})
+		} else {
+			role.WorldUnits[i].Count += s.Count
+		}
+	}
+	if err := m.repos.World.UpdateRoleWorld(ctx, role); err != nil {
+		role.WorldUnits = prevUnits
+		role.WorldLocks = prevLocks
+		return err
+	}
+	return nil
+}
+
+func containsWorldEvent(list []int64, eventID int64) bool {
+	for _, id := range list {
+		if id == eventID {
+			return true
+		}
+	}
+	return false
+}
+
+func appendWorldEvent(list []int64, eventID int64) []int64 {
+	list = append(list, eventID)
+	if len(list) > 256 {
+		list = append([]int64(nil), list[len(list)-256:]...)
+	}
+	return list
+}
+
+func unitsFromPB(in []*pb.UnitStack) []model.RoleWorldUnit {
+	out := make([]model.RoleWorldUnit, 0, len(in))
+	for _, u := range in {
+		if u != nil && u.UnitId > 0 && u.Count > 0 {
+			out = append(out, model.RoleWorldUnit{UnitID: u.UnitId, Count: u.Count})
+		}
+	}
+	return out
+}
+
+func worldUnitIndex(list []model.RoleWorldUnit, unitID int64) int {
+	for i := range list {
+		if list[i].UnitID == unitID {
+			return i
+		}
+	}
+	return -1
+}
+
+func worldLockIndex(list []model.RoleWorldLock, seq int64) int {
+	for i := range list {
+		if list[i].ClientSeq == seq {
+			return i
+		}
+	}
+	return -1
+}
+
+func removeWorldLock(role *model.Role, seq int64) bool {
+	idx := worldLockIndex(role.WorldLocks, seq)
+	if idx < 0 {
+		return false
+	}
+	for _, u := range role.WorldLocks[idx].Units {
+		i := worldUnitIndex(role.WorldUnits, u.UnitID)
+		if i >= 0 {
+			role.WorldUnits[i].Locked -= u.Count
+			if role.WorldUnits[i].Locked < 0 {
+				role.WorldUnits[i].Locked = 0
+			}
+		}
+	}
+	role.WorldLocks = append(role.WorldLocks[:idx], role.WorldLocks[idx+1:]...)
+	return true
+}

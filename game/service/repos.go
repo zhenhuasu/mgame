@@ -10,6 +10,7 @@ type Repos struct {
 	Tasks       repo.TaskStore
 	Inventory   repo.InventoryStore
 	Activities  repo.ActivityStore
+	World       repo.WorldStore
 	Guild       repo.GuildStore
 }
 
@@ -22,6 +23,7 @@ func NewRepos(r repo.UserRepo) Repos {
 		Tasks:       r,
 		Inventory:   r,
 		Activities:  r,
+		World:       r,
 		Guild:       r,
 	}
 }

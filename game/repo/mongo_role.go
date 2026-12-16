@@ -37,11 +37,14 @@ func (r *mongoRepo) LoadRole(ctx context.Context, account string, roleID int64) 
 	return &model.Role{
 		ID: doc.RoleID, Account: doc.Account, Name: doc.Name, Level: doc.Level,
 		Avatar: doc.Avatar, Exp: doc.Exp, Power: doc.Power, GuildID: doc.GuildID,
-		Tasks:      toRoleTasks(doc.Tasks),
-		Items:      toRoleItems(doc.Items),
-		Currencies: toRoleCurrencies(doc.Currencies),
-		Activities: toRoleActivities(doc.Activities),
-		PayOrders:  append([]string(nil), doc.PayOrders...),
+		Tasks:       toRoleTasks(doc.Tasks),
+		Items:       toRoleItems(doc.Items),
+		Currencies:  toRoleCurrencies(doc.Currencies),
+		Activities:  toRoleActivities(doc.Activities),
+		PayOrders:   append([]string(nil), doc.PayOrders...),
+		WorldUnits:  toRoleWorldUnits(doc.WorldUnits),
+		WorldLocks:  toRoleWorldLocks(doc.WorldLocks),
+		WorldEvents: append([]int64(nil), doc.WorldEvents...),
 	}, true, nil
 }
 
@@ -60,16 +63,19 @@ func (r *mongoRepo) LoadRoleByName(ctx context.Context, name string) (*model.Rol
 // 唯一索引冲突映射为 ErrRoleNameExists
 func (r *mongoRepo) CreateRole(ctx context.Context, role *model.Role) error {
 	err := dbmongo.Insert(ctx, r.roles, roleDoc{
-		RoleID:    role.ID,
-		Account:   role.Account,
-		Name:      role.Name,
-		Level:     role.Level,
-		Avatar:    role.Avatar,
-		Exp:       role.Exp,
-		Power:     role.Power,
-		GuildID:   role.GuildID,
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
+		RoleID:      role.ID,
+		Account:     role.Account,
+		Name:        role.Name,
+		Level:       role.Level,
+		Avatar:      role.Avatar,
+		Exp:         role.Exp,
+		Power:       role.Power,
+		GuildID:     role.GuildID,
+		WorldUnits:  fromRoleWorldUnits(role.WorldUnits),
+		WorldLocks:  fromRoleWorldLocks(role.WorldLocks),
+		WorldEvents: append([]int64(nil), role.WorldEvents...),
+		CreatedAt:   time.Now(),
+		UpdatedAt:   time.Now(),
 	})
 	if err == nil {
 		return nil
@@ -127,6 +133,26 @@ func (r *mongoRepo) UpdateRole(ctx context.Context, role *model.Role) error {
 }
 
 // UpdateRoleGuild 仅更新 guild_id（按 role_id，不要求角色在线/加载）
+// UpdateRoleWorld 仅更新世界部队与出征锁。
+func (r *mongoRepo) UpdateRoleWorld(ctx context.Context, role *model.Role) error {
+	res, err := dbmongo.UpdateOne(ctx, r.roles,
+		bson.M{"role_id": role.ID, "account": role.Account},
+		bson.M{"$set": bson.M{
+			"world_units":  fromRoleWorldUnits(role.WorldUnits),
+			"world_locks":  fromRoleWorldLocks(role.WorldLocks),
+			"world_events": role.WorldEvents,
+			"updated_at":   time.Now(),
+		}},
+	)
+	if err != nil {
+		return fmt.Errorf("update role world %q#%d: %w", role.Account, role.ID, err)
+	}
+	if res.MatchedCount == 0 {
+		return fmt.Errorf("role %d not found", role.ID)
+	}
+	return nil
+}
+
 func (r *mongoRepo) UpdateRoleGuild(ctx context.Context, roleID, guildID int64) error {
 	res, err := dbmongo.UpdateOne(ctx, r.roles,
 		bson.M{"role_id": roleID},

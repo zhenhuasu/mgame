@@ -54,3 +54,47 @@ func toRoleTasks(docs []roleTaskDoc) []model.RoleTask {
 	}
 	return out
 }
+
+func toRoleWorldUnits(docs []roleWorldUnitDoc) []model.RoleWorldUnit {
+	if docs == nil {
+		return nil
+	}
+	out := make([]model.RoleWorldUnit, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, model.RoleWorldUnit{UnitID: d.UnitID, Count: d.Count, Locked: d.Locked})
+	}
+	return out
+}
+
+func fromRoleWorldUnits(units []model.RoleWorldUnit) []roleWorldUnitDoc {
+	if units == nil {
+		return nil
+	}
+	out := make([]roleWorldUnitDoc, 0, len(units))
+	for _, u := range units {
+		out = append(out, roleWorldUnitDoc{UnitID: u.UnitID, Count: u.Count, Locked: u.Locked})
+	}
+	return out
+}
+
+func toRoleWorldLocks(docs []roleWorldLockDoc) []model.RoleWorldLock {
+	if docs == nil {
+		return nil
+	}
+	out := make([]model.RoleWorldLock, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, model.RoleWorldLock{ClientSeq: d.ClientSeq, Units: toRoleWorldUnits(d.Units)})
+	}
+	return out
+}
+
+func fromRoleWorldLocks(locks []model.RoleWorldLock) []roleWorldLockDoc {
+	if locks == nil {
+		return nil
+	}
+	out := make([]roleWorldLockDoc, 0, len(locks))
+	for _, l := range locks {
+		out = append(out, roleWorldLockDoc{ClientSeq: l.ClientSeq, Units: fromRoleWorldUnits(l.Units)})
+	}
+	return out
+}

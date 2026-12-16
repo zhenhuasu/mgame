@@ -17,6 +17,7 @@ import (
 	"github.com/zhenhuasu/mgame/world/repo"
 	"github.com/zhenhuasu/mgame/world/service"
 	"github.com/zhenhuasu/mgame/worlddata"
+	worlddata_pb "github.com/zhenhuasu/mgame/worlddata/pb"
 )
 
 var log = logx.New("world")
@@ -59,7 +60,14 @@ func main() {
 	if err := worlddata.ValidateWorldRules(worldCfg); err != nil {
 		log.Fatalf("world rules: %v", err)
 	}
-	gen, err := mapgen.New(worldCfg, cfg.WorldID, cfg.MapVersion, cfg.ChunkSize)
+	if err := worlddata.ValidateWorldData(worldCfg,
+		&worlddata_pb.UnitTable{Units: data.Units.All()},
+		&worlddata_pb.SkillTable{Skills: data.Skills.All()},
+		&worlddata_pb.WorldObjectTable{WorldObjects: data.Worldobjects.All()},
+	); err != nil {
+		log.Fatalf("world data: %v", err)
+	}
+	gen, err := mapgen.NewWithObjects(worldCfg, data.Worldobjects.All(), cfg.WorldID, cfg.MapVersion, cfg.ChunkSize)
 	if err != nil {
 		log.Fatalf("build world map: %v", err)
 	}
@@ -92,7 +100,25 @@ func main() {
 		WorldID:           cfg.WorldID,
 		MapVersion:        cfg.MapVersion,
 		MaxViewportRadius: cfg.MaxViewportRadius,
+		March: service.WorldMarchOptions{
+			MsPerTile:       cfg.March.MsPerTile,
+			MaxPerRole:      cfg.March.MaxPerRole,
+			MaxPathSteps:    cfg.March.MaxPathSteps,
+			MaxUnitsPerSide: cfg.March.MaxUnitsPerSide,
+			CollectMaxMs:    cfg.March.CollectMaxMs,
+		},
+		Battle: service.BattleOptions{
+			TickMs:      cfg.Battle.TickMs,
+			MaxDuration: time.Duration(cfg.Battle.MaxDurationS) * time.Second,
+			Remote:      cfg.Battle.Remote,
+		},
+		Outbox: service.OutboxOptions{
+			Retry:       time.Duration(cfg.Outbox.RetryMs) * time.Millisecond,
+			Batch:       cfg.Outbox.Batch,
+			MaxAttempts: cfg.Outbox.MaxAttempts,
+		},
 	})
+	mgr.SetData(data)
 	lctx, lcancel := context.WithTimeout(ctx, 30*time.Second)
 	if err := mgr.Load(lctx); err != nil {
 		lcancel()
@@ -101,6 +127,8 @@ func main() {
 	lcancel()
 
 	h := handler.New(mgr, cfg.WorldSecret, cfg.ServerID)
+	mgr.SetNotifier(h)
+	mgr.StartTicker(ctx)
 	if err := network.Listen(ctx, cfg, h); err != nil {
 		log.Fatalf("world: %v", err)
 	}

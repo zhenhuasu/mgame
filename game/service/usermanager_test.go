@@ -48,6 +48,11 @@ func (f *fakeUserRepo) UpdateRoleActivities(_ context.Context, role *model.Role)
 	f.role = &cp
 	return nil
 }
+func (f *fakeUserRepo) UpdateRoleWorld(_ context.Context, role *model.Role) error {
+	cp := *role
+	f.role = &cp
+	return nil
+}
 func (f *fakeUserRepo) UpdateRoleGuild(_ context.Context, roleID, guildID int64) error {
 	if f.role != nil && f.role.ID == roleID {
 		f.role.GuildID = guildID

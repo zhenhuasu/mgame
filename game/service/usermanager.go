@@ -22,6 +22,7 @@ type RoleRules struct {
 	ExpBase       int64
 	PowerPerLevel int64
 	MaxLevel      int32
+	StartingUnits []model.RoleWorldUnit
 }
 
 type ProgressNotifier interface {

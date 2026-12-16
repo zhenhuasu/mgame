@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"time"
 
 	goredis "github.com/redis/go-redis/v9"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -16,25 +17,34 @@ import (
 )
 
 const (
-	tileCollection = "world_tiles"
-	cityCollection = "world_cities"
+	tileCollection   = "world_tiles"
+	cityCollection   = "world_cities"
+	marchCollection  = "world_marches"
+	battleCollection = "world_battles"
+	outboxCollection = "world_outbox"
 )
 
 // Mongo 是 Repo 的 Mongo + Redis 实现。
 type Mongo struct {
-	db     *mongodrv.Database
-	tiles  *mongodrv.Collection
-	cities *mongodrv.Collection
-	kv     *coreredis.Client
+	db      *mongodrv.Database
+	tiles   *mongodrv.Collection
+	cities  *mongodrv.Collection
+	marches *mongodrv.Collection
+	battles *mongodrv.Collection
+	outbox  *mongodrv.Collection
+	kv      *coreredis.Client
 }
 
 // NewMongo 创建世界地图仓储。
 func NewMongo(db *mongodrv.Database, kv *coreredis.Client) *Mongo {
 	return &Mongo{
-		db:     db,
-		tiles:  db.Collection(tileCollection),
-		cities: db.Collection(cityCollection),
-		kv:     kv,
+		db:      db,
+		tiles:   db.Collection(tileCollection),
+		cities:  db.Collection(cityCollection),
+		marches: db.Collection(marchCollection),
+		battles: db.Collection(battleCollection),
+		outbox:  db.Collection(outboxCollection),
+		kv:      kv,
 	}
 }
 
@@ -60,7 +70,7 @@ func (r *Mongo) EnsureIndexes(ctx context.Context) error {
 	); err != nil {
 		return err
 	}
-	return dbmongo.Ensure(ctx, r.cities,
+	if err := dbmongo.Ensure(ctx, r.cities,
 		mongodrv.IndexModel{
 			Keys:    bson.D{{Key: "world_id", Value: 1}, {Key: "role_id", Value: 1}},
 			Options: options.Index().SetName("world_city_role_uq").SetUnique(true),
@@ -68,6 +78,42 @@ func (r *Mongo) EnsureIndexes(ctx context.Context) error {
 		mongodrv.IndexModel{
 			Keys:    bson.D{{Key: "world_id", Value: 1}, {Key: "tile_id", Value: 1}},
 			Options: options.Index().SetName("world_city_tile_uq").SetUnique(true),
+		},
+	); err != nil {
+		return err
+	}
+	if err := dbmongo.Ensure(ctx, r.marches,
+		mongodrv.IndexModel{
+			Keys:    bson.D{{Key: "march_id", Value: 1}},
+			Options: options.Index().SetName("world_march_uq").SetUnique(true),
+		},
+		mongodrv.IndexModel{
+			Keys:    bson.D{{Key: "world_id", Value: 1}, {Key: "role_id", Value: 1}, {Key: "state", Value: 1}},
+			Options: options.Index().SetName("world_march_role_state"),
+		},
+	); err != nil {
+		return err
+	}
+	if err := dbmongo.Ensure(ctx, r.battles,
+		mongodrv.IndexModel{
+			Keys:    bson.D{{Key: "battle_id", Value: 1}},
+			Options: options.Index().SetName("world_battle_uq").SetUnique(true),
+		},
+		mongodrv.IndexModel{
+			Keys:    bson.D{{Key: "world_id", Value: 1}, {Key: "tile_id", Value: 1}, {Key: "state", Value: 1}},
+			Options: options.Index().SetName("world_battle_tile_state"),
+		},
+	); err != nil {
+		return err
+	}
+	return dbmongo.Ensure(ctx, r.outbox,
+		mongodrv.IndexModel{
+			Keys:    bson.D{{Key: "event_id", Value: 1}},
+			Options: options.Index().SetName("world_outbox_uq").SetUnique(true),
+		},
+		mongodrv.IndexModel{
+			Keys:    bson.D{{Key: "state", Value: 1}, {Key: "next_retry_at_ms", Value: 1}},
+			Options: options.Index().SetName("world_outbox_retry"),
 		},
 	)
 }
@@ -148,4 +194,68 @@ func chunkKey(worldID int64, cx, cy int32) string {
 
 func chunkVersionKey(worldID int64, cx, cy int32) string {
 	return fmt.Sprintf("mgame:world:{%d}:chunkver:%d:%d", worldID, cx, cy)
+}
+
+// NextID 生成世界内单调 ID；Redis 是唯一计数器，重启后继续递增。
+func (r *Mongo) NextID(ctx context.Context, worldID int64, kind string) (int64, error) {
+	return r.kv.Incr(ctx, fmt.Sprintf("mgame:world:{%d}:seq:%s", worldID, kind), 1)
+}
+
+// LoadActiveMarches 加载未结束行军。
+func (r *Mongo) LoadActiveMarches(ctx context.Context, worldID int64) ([]model.March, error) {
+	return dbmongo.Find[model.March](ctx, r.marches, bson.M{
+		"world_id": worldID,
+		"state":    bson.M{"$in": []int{int(model.MarchCreated), int(model.MarchMarching), int(model.MarchArriving), int(model.MarchFighting), int(model.MarchCollecting), int(model.MarchReinforcing), int(model.MarchReturning)}},
+	})
+}
+
+// SaveMarch 按 march_id upsert。
+func (r *Mongo) SaveMarch(ctx context.Context, march *model.March) error {
+	_, err := dbmongo.Upsert(ctx, r.marches, bson.M{"march_id": march.MarchID}, bson.M{"$set": march})
+	return err
+}
+
+// LoadActiveBattles 加载运行中战斗。
+func (r *Mongo) LoadActiveBattles(ctx context.Context, worldID int64) ([]model.Battle, error) {
+	return dbmongo.Find[model.Battle](ctx, r.battles, bson.M{"world_id": worldID, "state": int(model.BattleRunning)})
+}
+
+// SaveBattle 按 battle_id upsert。
+func (r *Mongo) SaveBattle(ctx context.Context, battle *model.Battle) error {
+	_, err := dbmongo.Upsert(ctx, r.battles, bson.M{"battle_id": battle.BattleID}, bson.M{"$set": battle})
+	return err
+}
+
+// SaveOutbox upsert 可靠事件。
+func (r *Mongo) SaveOutbox(ctx context.Context, event *model.OutboxEvent) error {
+	_, err := dbmongo.Upsert(ctx, r.outbox, bson.M{"event_id": event.EventID}, bson.M{"$set": event})
+	return err
+}
+
+// ListOutbox 读取待投递事件。
+func (r *Mongo) ListOutbox(ctx context.Context, worldID int64, limit int) ([]model.OutboxEvent, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	return dbmongo.Find[model.OutboxEvent](ctx, r.outbox, bson.M{
+		"world_id":         worldID,
+		"state":            int(model.OutboxPending),
+		"next_retry_at_ms": bson.M{"$lte": time.Now().UnixMilli()},
+	}, options.Find().SetSort(bson.D{{Key: "event_id", Value: 1}}).SetLimit(int64(limit)))
+}
+
+// AckOutbox 标记事件已确认。
+func (r *Mongo) AckOutbox(ctx context.Context, eventID int64) error {
+	_, err := dbmongo.UpdateOne(ctx, r.outbox, bson.M{"event_id": eventID}, bson.M{"$set": bson.M{
+		"state": int(model.OutboxAcked), "updated_at_ms": time.Now().UnixMilli(),
+	}})
+	return err
+}
+
+// MarkOutboxAttempt 记录投递尝试与下次重试时间。
+func (r *Mongo) MarkOutboxAttempt(ctx context.Context, eventID int64, attempts int32, nextRetryAtMS int64) error {
+	_, err := dbmongo.UpdateOne(ctx, r.outbox, bson.M{"event_id": eventID}, bson.M{"$set": bson.M{
+		"attempts": attempts, "next_retry_at_ms": nextRetryAtMS, "updated_at_ms": time.Now().UnixMilli(),
+	}})
+	return err
 }

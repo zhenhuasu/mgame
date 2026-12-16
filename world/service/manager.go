@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	logx "github.com/zhenhuasu/mgame/core/log"
 	"github.com/zhenhuasu/mgame/world/mapgen"
 	"github.com/zhenhuasu/mgame/world/model"
 	"github.com/zhenhuasu/mgame/world/repo"
+	"github.com/zhenhuasu/mgame/worlddata"
 
 	pb "github.com/zhenhuasu/mgame/proto"
 	worldpb "github.com/zhenhuasu/mgame/worlddata/pb"
@@ -34,6 +36,65 @@ type Options struct {
 	WorldID           int64
 	MapVersion        int32
 	MaxViewportRadius int32
+	March             WorldMarchOptions
+	Battle            BattleOptions
+	Outbox            OutboxOptions
+}
+
+// WorldMarchOptions 是行军/采集参数。
+type WorldMarchOptions struct {
+	MsPerTile       int64
+	MaxPerRole      int32
+	MaxPathSteps    int32
+	MaxUnitsPerSide int32
+	CollectMaxMs    int64
+}
+
+// BattleOptions 是实时战斗参数。
+type BattleOptions struct {
+	TickMs      int64
+	MaxDuration time.Duration
+	Remote      bool
+}
+
+// OutboxOptions 是可靠事件参数。
+type OutboxOptions struct {
+	Retry       time.Duration
+	Batch       int
+	MaxAttempts int32
+}
+
+func (o *Options) applyDefaults() {
+	if o.March.MsPerTile <= 0 {
+		o.March.MsPerTile = 1000
+	}
+	if o.March.MaxPerRole <= 0 {
+		o.March.MaxPerRole = 4
+	}
+	if o.March.MaxPathSteps <= 0 {
+		o.March.MaxPathSteps = 512
+	}
+	if o.March.MaxUnitsPerSide <= 0 {
+		o.March.MaxUnitsPerSide = 20
+	}
+	if o.March.CollectMaxMs <= 0 {
+		o.March.CollectMaxMs = 6 * 60 * 60 * 1000
+	}
+	if o.Battle.TickMs <= 0 {
+		o.Battle.TickMs = 200
+	}
+	if o.Battle.MaxDuration <= 0 {
+		o.Battle.MaxDuration = 30 * time.Minute
+	}
+	if o.Outbox.Retry <= 0 {
+		o.Outbox.Retry = 2 * time.Second
+	}
+	if o.Outbox.Batch <= 0 {
+		o.Outbox.Batch = 100
+	}
+	if o.Outbox.MaxAttempts <= 0 {
+		o.Outbox.MaxAttempts = 8
+	}
 }
 
 // Manager 持有静态地图、内存动态状态与仓储。
@@ -43,12 +104,60 @@ type Manager struct {
 	gen   *mapgen.Generator
 	repo  repo.Repo
 	store *store
+
+	data   *worlddata.DataConfig
+	units  map[int64]*worldpb.Unit
+	skills map[int64]*worldpb.Skill
+
+	mu            sync.Mutex
+	marches       map[int64]*model.March
+	marchesByRole map[int64]map[int64]struct{}
+	marchByClient map[string]int64
+	battles       map[int64]*model.Battle
+	battleByTile  map[int64]int64
+	casts         map[int64][]pendingCast
+	notifier      Notifier
+	views         map[int64]*viewSub
+	outboxSeq     int64
 }
 
 // New 创建世界管理器。静态地形在构造时一次性生成。
 func New(world *worldpb.World, gen *mapgen.Generator, r repo.Repo, opts Options) *Manager {
-	return &Manager{opts: opts, world: world, gen: gen, repo: r, store: newStore()}
+	opts.applyDefaults()
+	return &Manager{
+		opts:          opts,
+		world:         world,
+		gen:           gen,
+		repo:          r,
+		store:         newStore(),
+		units:         make(map[int64]*worldpb.Unit),
+		skills:        make(map[int64]*worldpb.Skill),
+		marches:       make(map[int64]*model.March),
+		marchesByRole: make(map[int64]map[int64]struct{}),
+		marchByClient: make(map[string]int64),
+		battles:       make(map[int64]*model.Battle),
+		battleByTile:  make(map[int64]int64),
+		casts:         make(map[int64][]pendingCast),
+		views:         make(map[int64]*viewSub),
+	}
 }
+
+// SetData 注入兵种/技能数据；必须在 Load 前调用。
+func (m *Manager) SetData(data *worlddata.DataConfig) {
+	m.data = data
+	if data == nil {
+		return
+	}
+	for _, u := range data.Units.All() {
+		m.units[u.Id] = u
+	}
+	for _, s := range data.Skills.All() {
+		m.skills[s.Id] = s
+	}
+}
+
+// SetNotifier 注入世界事件/推送回调。
+func (m *Manager) SetNotifier(n Notifier) { m.notifier = n }
 
 // Load 从 Mongo 加载全部动态地块与主城，重建 P1 单进程内存地图。
 func (m *Manager) Load(ctx context.Context) error {
@@ -61,20 +170,81 @@ func (m *Manager) Load(ctx context.Context) error {
 		return fmt.Errorf("load world cities: %w", err)
 	}
 	m.store.load(tiles, cities)
-	log.Infof("world loaded id=%d map_version=%d tiles=%d cities=%d terrain_hash=%s",
-		m.opts.WorldID, m.opts.MapVersion, len(tiles), len(cities), m.gen.Hash())
+	m.seedObjects(time.Now().UnixMilli())
+
+	marches, err := m.repo.LoadActiveMarches(ctx, m.opts.WorldID)
+	if err != nil {
+		return fmt.Errorf("load world marches: %w", err)
+	}
+	battles, err := m.repo.LoadActiveBattles(ctx, m.opts.WorldID)
+	if err != nil {
+		return fmt.Errorf("load world battles: %w", err)
+	}
+	m.mu.Lock()
+	for i := range marches {
+		m.putMarchLocked(&marches[i])
+	}
+	for i := range battles {
+		m.putBattleLocked(&battles[i])
+	}
+	m.mu.Unlock()
+	log.Infof("world loaded id=%d map_version=%d tiles=%d cities=%d objects=%d marches=%d battles=%d terrain_hash=%s",
+		m.opts.WorldID, m.opts.MapVersion, len(tiles), len(cities), len(m.gen.Objects()), len(marches), len(battles), m.gen.Hash())
 	return nil
+}
+
+// seedObjects 把静态据点投影为默认动态地块，后续占领/守军更新仍落库。
+func (m *Manager) seedObjects(now int64) {
+	for _, obj := range m.gen.Objects() {
+		if m.store.Tile(obj.TileID) != nil {
+			continue
+		}
+		structure := uint8(model.StructureResource)
+		switch obj.Kind {
+		case "fort":
+			structure = uint8(model.StructureFort)
+		case "neutral_city":
+			structure = uint8(model.StructureNeutralCity)
+		}
+		tile := &model.Tile{
+			WorldID:            m.opts.WorldID,
+			TileID:             obj.TileID,
+			X:                  obj.X,
+			Z:                  obj.Z,
+			ChunkID:            obj.ChunkID,
+			Structure:          structure,
+			Level:              uint8(obj.Level),
+			ObjectID:           obj.TemplateID,
+			Name:               obj.Name,
+			ResourceCurrencyID: obj.ResourceCurrencyID,
+			ResourceStockMax:   obj.ResourceStockMax,
+			ResourceStock:      obj.ResourceStockMax,
+			ResourceStockAtMS:  now,
+			ResourceRegenPerHr: obj.ResourceRegenPerHr,
+			Version:            1,
+			UpdatedAtMS:        now,
+		}
+		for _, u := range obj.NPCUnits {
+			tile.Garrison = append(tile.Garrison, model.UnitStack{UnitID: u.UnitID, Count: u.Count})
+		}
+		if len(tile.Garrison) > 0 {
+			tile.StateFlags |= 1
+		}
+		m.store.PutTile(tile)
+	}
 }
 
 // Info 返回客户端缓存世界所需的元信息。
 func (m *Manager) Info() *pb.WorldInfo {
 	return &pb.WorldInfo{
-		WorldId:     m.opts.WorldID,
-		MapVersion:  m.opts.MapVersion,
-		Width:       m.gen.Width(),
-		Height:      m.gen.Height(),
-		ChunkSize:   m.gen.ChunkSize(),
-		TerrainHash: m.gen.Hash(),
+		WorldId:      m.opts.WorldID,
+		MapVersion:   m.opts.MapVersion,
+		Width:        m.gen.Width(),
+		Height:       m.gen.Height(),
+		ChunkSize:    m.gen.ChunkSize(),
+		TerrainHash:  m.gen.Hash(),
+		ServerTimeMs: time.Now().UnixMilli(),
+		ObjectHash:   m.gen.ObjectHash(),
 	}
 }
 
@@ -254,7 +424,7 @@ func (m *Manager) pickSpawn(roleID int64) (int32, int32, bool) {
 			continue
 		}
 		tileID := model.TileID(x, z)
-		if !m.gen.Passable(x, z) || m.store.CityRoleAt(tileID) != 0 {
+		if !m.gen.Passable(x, z) || m.store.CityRoleAt(tileID) != 0 || m.store.Tile(tileID) != nil {
 			continue
 		}
 		return x, z, true
@@ -274,21 +444,34 @@ func (m *Manager) tilePB(tile *model.Tile) *pb.WorldTile {
 	if t, ok := m.gen.TerrainAt(tile.X, tile.Z); ok {
 		terrain = pb.WorldTerrain(t)
 	}
+	garrison := make([]*pb.UnitStack, 0, len(tile.Garrison))
+	for _, u := range tile.Garrison {
+		garrison = append(garrison, &pb.UnitStack{UnitId: u.UnitID, Count: u.Count, Hp: u.HP, Morale: u.Morale})
+	}
 	return &pb.WorldTile{
-		TileId:         tile.TileID,
-		X:              tile.X,
-		Z:              tile.Z,
-		Terrain:        terrain,
-		OwnerRoleId:    tile.OwnerRoleID,
-		OwnerGuildId:   tile.OwnerGuildID,
-		Structure:      pb.WorldStructure(tile.Structure),
-		Level:          int32(tile.Level),
-		OccupyRoleId:   tile.OccupyRoleID,
-		ProtectUntilMs: tile.ProtectUntilMS,
-		BattleId:       tile.BattleID,
-		StateFlags:     tile.StateFlags,
-		Version:        tile.Version,
-		UpdatedAtMs:    tile.UpdatedAtMS,
+		TileId:             tile.TileID,
+		X:                  tile.X,
+		Z:                  tile.Z,
+		Terrain:            terrain,
+		OwnerRoleId:        tile.OwnerRoleID,
+		OwnerGuildId:       tile.OwnerGuildID,
+		Structure:          pb.WorldStructure(tile.Structure),
+		Level:              int32(tile.Level),
+		OccupyRoleId:       tile.OccupyRoleID,
+		ProtectUntilMs:     tile.ProtectUntilMS,
+		BattleId:           tile.BattleID,
+		StateFlags:         tile.StateFlags,
+		Version:            tile.Version,
+		UpdatedAtMs:        tile.UpdatedAtMS,
+		ObjectId:           tile.ObjectID,
+		ResourceCurrencyId: tile.ResourceCurrencyID,
+		ResourceStock:      m.resourceStockAt(tile, time.Now().UnixMilli()),
+		ResourceStockMax:   tile.ResourceStockMax,
+		ResourceStockAtMs:  tile.ResourceStockAtMS,
+		Garrison:           garrison,
+		GarrisonRoleId:     tile.GarrisonRoleID,
+		GarrisonGuildId:    tile.GarrisonGuildID,
+		Name:               tile.Name,
 	}
 }
 

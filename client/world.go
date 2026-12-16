@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/davyxu/cellnet"
@@ -9,11 +12,20 @@ import (
 )
 
 type worldOpts struct {
-	op      string
-	centerX int32
-	centerZ int32
-	radius  int32
-	tileID  int64
+	op        string
+	centerX   int32
+	centerZ   int32
+	radius    int32
+	tileID    int64
+	units     string
+	marchID   int64
+	purpose   string
+	battleID  int64
+	casterID  int64
+	skillID   int64
+	targetID  int64
+	action    string
+	clientSeq int64
 }
 
 func runWorld(conn cellnet.Session, o worldOpts, waitFor func(string, time.Duration) (interface{}, bool), exit func(int)) {
@@ -68,6 +80,109 @@ func runWorld(conn cellnet.Session, o worldOpts, waitFor func(string, time.Durat
 				plain, forest, mountain, water)
 		}
 
+	case "units":
+		conn.Send(&pb.WorldUnitListReq{})
+		raw, ok := waitFor("worldunitlistack", 3*time.Second)
+		if !ok {
+			log.Errorf("world units ack timeout")
+			exit(1)
+		}
+		ack := raw.(*pb.WorldUnitListAck)
+		if ack.Code != 0 {
+			log.Errorf("world units failed code=%d reason=%q", ack.Code, ack.Reason)
+			exit(1)
+		}
+		for _, u := range ack.Units {
+			log.Infof("world unit id=%d count=%d locked=%d available=%d", u.UnitId, u.Count, u.Locked, u.Count-u.Locked)
+		}
+
+	case "march-create":
+		units, err := parseUnitStacks(o.units)
+		if err != nil {
+			log.Errorf("bad -world-units: %v", err)
+			exit(1)
+		}
+		conn.Send(&pb.MarchCreateReq{
+			TargetX: int64(o.centerX), TargetZ: int64(o.centerZ), TargetTileId: o.tileID,
+			Units: units, Purpose: marchPurpose(o.purpose), ClientSeq: o.clientSeq,
+		})
+		raw, ok := waitFor("marchcreateack", 3*time.Second)
+		if !ok {
+			log.Errorf("march create ack timeout")
+			exit(1)
+		}
+		ack := raw.(*pb.MarchCreateAck)
+		if ack.Code != 0 {
+			log.Errorf("march create failed code=%d reason=%q", ack.Code, ack.Reason)
+			exit(1)
+		}
+		log.Infof("march created id=%d seq=%d depart=%d arrive=%d steps=%d", ack.MarchId, ack.ClientSeq, ack.DepartAtMs, ack.ArriveAtMs, len(ack.Path))
+
+	case "march-cancel":
+		conn.Send(&pb.MarchCancelReq{MarchId: o.marchID, ClientSeq: o.clientSeq})
+		raw, ok := waitFor("marchcancelack", 3*time.Second)
+		if !ok {
+			log.Errorf("march cancel ack timeout")
+			exit(1)
+		}
+		ack := raw.(*pb.MarchCancelAck)
+		if ack.Code != 0 {
+			log.Errorf("march cancel failed code=%d reason=%q", ack.Code, ack.Reason)
+			exit(1)
+		}
+		log.Infof("march cancelled id=%d", ack.MarchId)
+
+	case "march-list":
+		conn.Send(&pb.MarchListReq{})
+		raw, ok := waitFor("marchlistack", 3*time.Second)
+		if !ok {
+			log.Errorf("march list ack timeout")
+			exit(1)
+		}
+		ack := raw.(*pb.MarchListAck)
+		if ack.Code != 0 {
+			log.Errorf("march list failed code=%d reason=%q", ack.Code, ack.Reason)
+			exit(1)
+		}
+		log.Infof("marches total=%d", len(ack.Marches))
+		for _, m := range ack.Marches {
+			log.Infof("march id=%d role=%d purpose=%s state=%s from=%d to=%d units=%s",
+				m.MarchId, m.RoleId, m.Purpose.String(), m.State.String(), m.FromTileId, m.ToTileId, unitText(m.Units))
+		}
+
+	case "battle-cast":
+		conn.Send(&pb.BattleCastReq{
+			BattleId: o.battleID, CasterId: o.casterID,
+			SkillId: o.skillID, TargetId: o.targetID, ClientSeq: o.clientSeq,
+		})
+		raw, ok := waitFor("battlecastack", 3*time.Second)
+		if !ok {
+			log.Errorf("battle cast ack timeout")
+			exit(1)
+		}
+		ack := raw.(*pb.BattleCastAck)
+		if ack.Code != 0 {
+			log.Errorf("battle cast failed code=%d reason=%q", ack.Code, ack.Reason)
+			exit(1)
+		}
+		log.Infof("battle cast battle=%d tick=%d seq=%d", ack.BattleId, ack.ServerTick, ack.ClientSeq)
+
+	case "battle-action":
+		conn.Send(&pb.BattleActionReq{
+			BattleId: o.battleID, Action: battleAction(o.action), ClientSeq: o.clientSeq,
+		})
+		raw, ok := waitFor("battleactionack", 3*time.Second)
+		if !ok {
+			log.Errorf("battle action ack timeout")
+			exit(1)
+		}
+		ack := raw.(*pb.BattleActionAck)
+		if ack.Code != 0 {
+			log.Errorf("battle action failed code=%d reason=%q", ack.Code, ack.Reason)
+			exit(1)
+		}
+		log.Infof("battle action battle=%d tick=%d", ack.BattleId, ack.ServerTick)
+
 	case "tile":
 		conn.Send(&pb.TileDetailReq{TileId: o.tileID})
 		raw, ok := waitFor("worldtiledetailack", 3*time.Second)
@@ -90,9 +205,66 @@ func runWorld(conn cellnet.Session, o worldOpts, waitFor func(string, time.Durat
 		}
 
 	default:
-		log.Errorf("unknown world op %q (want sync|viewport|tile)", o.op)
+		log.Errorf("unknown world op %q (want sync|viewport|tile|march-create|march-cancel|march-list|battle-cast|battle-action)", o.op)
 		exit(1)
 	}
+}
+
+func parseUnitStacks(in string) ([]*pb.UnitStack, error) {
+	var out []*pb.UnitStack
+	for _, part := range strings.Split(in, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		pair := strings.SplitN(part, ":", 2)
+		if len(pair) != 2 {
+			return nil, fmt.Errorf("bad unit %q", part)
+		}
+		id, err := strconv.ParseInt(pair[0], 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		n, err := strconv.ParseInt(pair[1], 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, &pb.UnitStack{UnitId: id, Count: n})
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("empty units")
+	}
+	return out, nil
+}
+
+func marchPurpose(s string) pb.MarchPurpose {
+	switch strings.ToLower(s) {
+	case "occupy":
+		return pb.MarchPurpose_MARCH_PURPOSE_OCCUPY
+	case "collect":
+		return pb.MarchPurpose_MARCH_PURPOSE_COLLECT
+	case "reinforce":
+		return pb.MarchPurpose_MARCH_PURPOSE_REINFORCE
+	default:
+		return pb.MarchPurpose_MARCH_PURPOSE_ATTACK
+	}
+}
+
+func battleAction(s string) pb.BattleAction {
+	if strings.EqualFold(s, "retreat") {
+		return pb.BattleAction_BATTLE_ACTION_RETREAT
+	}
+	return pb.BattleAction_BATTLE_ACTION_NONE
+}
+
+func unitText(units []*pb.UnitStack) string {
+	parts := make([]string, 0, len(units))
+	for _, u := range units {
+		if u != nil {
+			parts = append(parts, fmt.Sprintf("%d:%d", u.UnitId, u.Count))
+		}
+	}
+	return strings.Join(parts, ",")
 }
 
 func printWorldInfo(w *pb.WorldInfo) {

@@ -44,3 +44,58 @@ func ValidateWorldRules(w *pb.World) error {
 	}
 	return nil
 }
+
+// ValidateWorldData 校验地图/单位/技能/据点之间的引用关系。
+func ValidateWorldData(world *pb.World, units *pb.UnitTable, skills *pb.SkillTable, objects *pb.WorldObjectTable) error {
+	if world == nil || units == nil || skills == nil || objects == nil {
+		return fmt.Errorf("world data is incomplete")
+	}
+	skillSet := make(map[int64]bool, len(skills.Skills))
+	for _, s := range skills.Skills {
+		skillSet[s.Id] = true
+	}
+	unitSet := make(map[int64]bool, len(units.Units))
+	for _, u := range units.Units {
+		if len(u.SkillIds) > 3 {
+			return fmt.Errorf("unit %d has %d skills, max 3", u.Id, len(u.SkillIds))
+		}
+		for _, sid := range u.SkillIds {
+			if !skillSet[sid] {
+				return fmt.Errorf("unit %d references missing skill %d", u.Id, sid)
+			}
+		}
+		unitSet[u.Id] = true
+	}
+	for _, o := range objects.WorldObjects {
+		if o.Kind != "resource" && o.Kind != "fort" && o.Kind != "neutral_city" {
+			return fmt.Errorf("world object %d has unknown kind %q", o.Id, o.Kind)
+		}
+		if o.Kind == "resource" && o.ResourceCurrencyId <= 0 {
+			return fmt.Errorf("resource object %d requires resource_currency_id", o.Id)
+		}
+		for _, u := range o.NpcUnits {
+			if !unitSet[u.UnitId] {
+				return fmt.Errorf("object %d references missing unit %d", o.Id, u.UnitId)
+			}
+			if u.Count <= 0 {
+				return fmt.Errorf("object %d unit %d count must be positive", o.Id, u.UnitId)
+			}
+		}
+		if o.ProtectMs < 0 || o.ResourceRegenPerHour < 0 || o.ResourceStockMax < 0 {
+			return fmt.Errorf("object %d has negative resource/protect field", o.Id)
+		}
+	}
+	if world.ResourceNodeCount > 0 {
+		found := false
+		for _, o := range objects.WorldObjects {
+			if o.Kind == "resource" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return fmt.Errorf("resource_node_count requires resource object templates")
+		}
+	}
+	return nil
+}

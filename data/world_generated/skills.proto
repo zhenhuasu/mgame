@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package mgame.world;
+
+option go_package = "github.com/zhenhuasu/mgame/worlddata/pb;pb";
+
+message Skill {
+  int64 id = 1;
+  string name = 2;
+  int32 cooldown_ticks = 3;
+  int64 energy_cost = 4;
+  int32 range = 5;
+  string target_type = 6;
+  string effect_type = 7;
+  int64 effect_value = 8;
+  int32 effect_duration_ticks = 9;
+  int32 area_radius = 10;
+}
+
+message SkillTable {
+  int32 version = 1;
+  repeated Skill skills = 2;
+}

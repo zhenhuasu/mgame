@@ -1,18 +1,129 @@
 package handler
 
 import (
+	"context"
+	"sync/atomic"
+	"time"
+
 	"github.com/davyxu/cellnet"
+	"github.com/davyxu/cellnet/codec"
 
 	"github.com/zhenhuasu/mgame/core/svcproc"
 
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
+var worldClientSeq atomic.Int64
+
 // registerWorldHandlers 注册大地图客户端协议。
 func registerWorldHandlers(h *Handler) {
 	h.registerAuthed(&pb.WorldSyncReq{}, h.onWorldSync)
 	h.registerAuthed(&pb.WorldViewportReq{}, h.onWorldViewport)
 	h.registerAuthed(&pb.TileDetailReq{}, h.onTileDetail)
+	h.registerAuthed(&pb.MarchCreateReq{}, h.onMarchCreate)
+	h.registerAuthed(&pb.MarchCancelReq{}, h.onMarchCancel)
+	h.registerAuthed(&pb.MarchListReq{}, h.onMarchList)
+	h.registerAuthed(&pb.BattleCastReq{}, h.onBattleCast)
+	h.registerAuthed(&pb.BattleActionReq{}, h.onBattleAction)
+	h.registerAuthed(&pb.WorldUnitListReq{}, h.onWorldUnitList)
+}
+
+// onWorldUnitList 本地返回角色世界部队（不依赖 world 在线）。
+func (h *Handler) onWorldUnitList(ev cellnet.Event, rc svcproc.TransmitContext) {
+	role, ok := h.requireRole(ev.Session(), rc, errAckWorldUnitList)
+	if !ok {
+		return
+	}
+	units, err := h.mgr.WorldUnits(role.ID)
+	if err != nil {
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckWorldUnitList(err.Error()))
+		return
+	}
+	out := make([]*pb.WorldUnitInfo, 0, len(units))
+	for _, u := range units {
+		out = append(out, &pb.WorldUnitInfo{UnitId: u.UnitID, Count: u.Count, Locked: u.Locked})
+	}
+	h.replyForwardS2C(ev.Session(), rc.UID, &pb.WorldUnitListAck{Units: out})
+}
+
+// onMarchCreate 校验并锁定出征单位后转发 world；发送失败立即解锁。
+func (h *Handler) onMarchCreate(ev cellnet.Event, rc svcproc.TransmitContext) {
+	req := ev.Message().(*pb.MarchCreateReq)
+	role, ok := h.requireRole(ev.Session(), rc, errAckMarchCreate)
+	if !ok {
+		return
+	}
+	if len(req.Units) == 0 {
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckMarchCreate("units required"))
+		return
+	}
+	if req.ClientSeq == 0 {
+		req.ClientSeq = nextWorldClientSeq()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	err := h.mgr.LockWorldUnits(ctx, rc.UID, role.ID, req.ClientSeq, req.Units)
+	cancel()
+	if err != nil {
+		log.Warnf("lock world units uid=%d role=%d seq=%d: %v", rc.UID, role.ID, req.ClientSeq, err)
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckMarchCreate(err.Error()))
+		return
+	}
+	data, meta, err := codec.EncodeMessage(req, nil)
+	if err != nil || h.world == nil {
+		h.unlockWorldUnits(rc.UID, role.ID, req.ClientSeq)
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckMarchCreate("world unavailable"))
+		return
+	}
+	if !h.world.Send(&pb.Transmit{
+		Uid: rc.UID, RoleId: role.ID, RoleName: role.Name, RoleLevel: role.Level,
+		MsgId: uint32(meta.ID), Payload: data,
+	}) {
+		h.unlockWorldUnits(rc.UID, role.ID, req.ClientSeq)
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckMarchCreate("world unavailable"))
+	}
+}
+
+func (h *Handler) unlockWorldUnits(uid, roleID, clientSeq int64) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := h.mgr.UnlockWorldUnits(ctx, uid, roleID, clientSeq); err != nil {
+		log.Warnf("unlock world units uid=%d role=%d seq=%d: %v", uid, roleID, clientSeq, err)
+	}
+}
+
+func nextWorldClientSeq() int64 {
+	n := worldClientSeq.Add(1) & 0xfffff
+	return time.Now().UnixMilli()<<20 | n
+}
+
+func (h *Handler) onMarchCancel(ev cellnet.Event, rc svcproc.TransmitContext) {
+	h.forwardRoleMessage(ev.Session(), rc, ev.Message(), errAckMarchCancel, h.worldSender(), "world unavailable")
+}
+
+func (h *Handler) onMarchList(ev cellnet.Event, rc svcproc.TransmitContext) {
+	h.forwardRoleMessage(ev.Session(), rc, ev.Message(), errAckMarchList, h.worldSender(), "world unavailable")
+}
+
+func (h *Handler) onBattleCast(ev cellnet.Event, rc svcproc.TransmitContext) {
+	h.forwardRoleMessage(ev.Session(), rc, ev.Message(), errAckBattleCast, h.worldSender(), "world unavailable")
+}
+
+func (h *Handler) onBattleAction(ev cellnet.Event, rc svcproc.TransmitContext) {
+	h.forwardRoleMessage(ev.Session(), rc, ev.Message(), errAckBattleAction, h.worldSender(), "world unavailable")
+}
+
+// ApplyWorldEvent 结算 world 可靠事件；返回 0 表示已落库。
+func (h *Handler) ApplyWorldEvent(ev *pb.WorldEvent) int32 {
+	if ev == nil {
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.mgr.ApplyWorldEvent(ctx, ev.RoleId, ev); err != nil {
+		log.Warnf("apply world event id=%d role=%d type=%s: %v", ev.EventId, ev.RoleId, ev.Type, err)
+		return 1
+	}
+	return 0
 }
 
 // onWorldSync 请求角色主城。首次请求由 world 分配落点并持久化。
@@ -90,4 +201,28 @@ func errAckWorldViewport(reason string) interface{} {
 
 func errAckTileDetail(reason string) interface{} {
 	return &pb.TileDetailAck{Code: 1, Reason: reason}
+}
+
+func errAckMarchCreate(reason string) interface{} {
+	return &pb.MarchCreateAck{Code: 1, Reason: reason}
+}
+
+func errAckMarchCancel(reason string) interface{} {
+	return &pb.MarchCancelAck{Code: 1, Reason: reason}
+}
+
+func errAckMarchList(reason string) interface{} {
+	return &pb.MarchListAck{Code: 1, Reason: reason}
+}
+
+func errAckBattleCast(reason string) interface{} {
+	return &pb.BattleCastAck{Code: 1, Reason: reason}
+}
+
+func errAckBattleAction(reason string) interface{} {
+	return &pb.BattleActionAck{Code: 1, Reason: reason}
+}
+
+func errAckWorldUnitList(reason string) interface{} {
+	return &pb.WorldUnitListAck{Code: 1, Reason: reason}
 }

@@ -17,8 +17,10 @@ func (h *Handler) onAccepted(ev cellnet.Event) {
 func (h *Handler) onClosed(ev cellnet.Event) {
 	msg := ev.Message().(*cellnet.SessionClosed)
 	sid := ev.Session().ID()
+	h.mu.Lock()
 	delete(h.authed, sid)
 	delete(h.sessions, sid)
+	h.mu.Unlock()
 	log.Infof("game disconnected id=%d reason=%v", sid, msg.Reason)
 }
 
@@ -42,8 +44,10 @@ func (h *Handler) onRegisterWorld(ev cellnet.Event) {
 		return
 	}
 	worldRegisters.WithLabelValues("ok").Inc()
+	h.mu.Lock()
 	h.authed[ses.ID()] = true
 	h.sessions[ses.ID()] = ses
+	h.mu.Unlock()
 	log.Infof("register world game=%q session=%d", msg.GameId, ses.ID())
 	ses.Send(&pb.RegisterWorldAck{Code: 0})
 }
