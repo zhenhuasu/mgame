@@ -27,10 +27,26 @@ func (m *Manager) startBattle(ctx context.Context, march *model.March, tile *mod
 	if err != nil {
 		return fmt.Errorf("allocate battle id: %w", err)
 	}
+	nextUnitID := int64(0)
+	attacker := m.battleUnits(march.RoleID, model.SideAttacker, march.Units, now, &nextUnitID)
+	defenderRoleID := tile.OwnerRoleID
+	if defenderRoleID == 0 {
+		defenderRoleID = tile.GarrisonRoleID
+	}
+	defenderGuildID := tile.OwnerGuildID
+	if defenderGuildID == 0 {
+		defenderGuildID = tile.GarrisonGuildID
+	}
+	defender := m.battleUnits(defenderRoleID, model.SideDefender, tile.Garrison, now, &nextUnitID)
+	if len(attacker) == 0 || len(defender) == 0 {
+		return fmt.Errorf("empty battle side")
+	}
 	battle := &model.Battle{
 		BattleID:        battleID,
 		WorldID:         m.opts.WorldID,
 		TileID:          tile.TileID,
+		MapVersion:      m.opts.MapVersion,
+		ConfigVersion:   m.opts.WorldConfigVersion,
 		State:           model.BattleRunning,
 		Seed:            now ^ battleID,
 		ServerTick:      1,
@@ -38,10 +54,12 @@ func (m *Manager) startBattle(ctx context.Context, march *model.March, tile *mod
 		NextTickAtMS:    now + m.opts.Battle.TickMs,
 		MaxEndAtMS:      now + m.opts.Battle.MaxDuration.Milliseconds(),
 		AttackerRoleID:  march.RoleID,
-		DefenderRoleID:  tile.GarrisonRoleID,
-		DefenderGuildID: tile.GarrisonGuildID,
-		Attacker:        m.battleUnits(march.RoleID, model.SideAttacker, march.Units, now),
-		Defender:        m.battleUnits(tile.GarrisonRoleID, model.SideDefender, tile.Garrison, now),
+		AttackerGuildID: march.GuildID,
+		DefenderRoleID:  defenderRoleID,
+		DefenderGuildID: defenderGuildID,
+		NextUnitID:      nextUnitID,
+		Attacker:        attacker,
+		Defender:        defender,
 		Version:         1,
 	}
 	tile.BattleID = battleID
@@ -66,11 +84,9 @@ func (m *Manager) startBattle(ctx context.Context, march *model.March, tile *mod
 	return nil
 }
 
-func (m *Manager) battleUnits(roleID int64, side model.BattleSide, stack []model.UnitStack, now int64) []model.BattleUnit {
+func (m *Manager) battleUnits(roleID int64, side model.BattleSide, stack []model.UnitStack, now int64, nextID *int64) []model.BattleUnit {
 	out := make([]model.BattleUnit, 0, len(stack))
-	var id int64
-	for _, s := range stack {
-		id++
+	for i, s := range stack {
 		tpl := m.units[s.UnitID]
 		if tpl == nil || s.Count <= 0 {
 			continue
@@ -79,8 +95,9 @@ func (m *Manager) battleUnits(roleID int64, side model.BattleSide, stack []model
 		if hp <= 0 {
 			hp = s.Count * tpl.Hp
 		}
+		*nextID++
 		out = append(out, model.BattleUnit{
-			BattleUnitID:   id,
+			BattleUnitID:   *nextID,
 			RoleID:         roleID,
 			Side:           side,
 			UnitID:         s.UnitID,
@@ -88,6 +105,8 @@ func (m *Manager) battleUnits(roleID int64, side model.BattleSide, stack []model
 			HP:             hp,
 			MaxHP:          s.Count * tpl.Hp,
 			Morale:         s.Morale,
+			Row:            int32(i / 10),
+			Col:            int32(i % 10),
 			NextAttackTick: 1,
 			Cooldowns:      map[int64]int32{},
 		})
@@ -95,39 +114,108 @@ func (m *Manager) battleUnits(roleID int64, side model.BattleSide, stack []model
 	return out
 }
 
-// CastBattle 把玩家技能指令加入下一 tick 队列。
-func (m *Manager) CastBattle(roleID, battleID, casterID, skillID, targetID, clientSeq int64) (int32, error) {
+// CastBattle 把玩家技能指令加入下一 tick 队列；clientSeq 在同场战斗内幂等。
+func (m *Manager) CastBattle(roleID, battleID, casterID, skillID, targetID, clientSeq int64, clientTick int32) (int32, error) {
+	now := time.Now().UnixMilli()
+	cmd := &model.BattleCommand{
+		BattleID: battleID, RoleID: roleID, CasterID: casterID, SkillID: skillID,
+		TargetID: targetID, ClientSeq: clientSeq, ClientTick: clientTick,
+		Action: 0, CreatedAtMS: now,
+	}
+	fail := func(code int32, reason string) (int32, error) {
+		cmd.Code, cmd.Reason = code, reason
+		m.saveBattleCommand(cmd)
+		return 0, errors.New(reason)
+	}
+
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	battle := m.battles[battleID]
 	if battle == nil {
-		return 0, ErrBattleNotFound
+		m.mu.Unlock()
+		return fail(1, ErrBattleNotFound.Error())
 	}
 	if battle.State != model.BattleRunning {
-		return 0, ErrBattleClosed
+		m.mu.Unlock()
+		return fail(1, ErrBattleClosed.Error())
 	}
 	if roleID != battle.AttackerRoleID && roleID != battle.DefenderRoleID {
-		return 0, ErrBattleNotYours
+		m.mu.Unlock()
+		return fail(1, ErrBattleNotYours.Error())
+	}
+	key := fmt.Sprintf("%d:%d", roleID, clientSeq)
+	if _, ok := battle.CommandSeen[key]; ok {
+		tick := battle.ServerTick
+		m.mu.Unlock()
+		return tick, nil
+	}
+	if len(m.casts[battleID]) >= int(m.opts.Battle.MaxCommandsPerTick) {
+		m.mu.Unlock()
+		return fail(1, "cast queue full")
+	}
+	roleCount := 0
+	for _, cast := range m.casts[battleID] {
+		if cast.roleID == roleID {
+			roleCount++
+		}
+	}
+	if roleCount >= int(m.opts.Battle.MaxCommandsPerRoleTick) {
+		m.mu.Unlock()
+		return fail(1, "role command limit")
 	}
 	side := battle.Attacker
 	if roleID == battle.DefenderRoleID {
 		side = battle.Defender
 	}
-	found := false
+	caster := findSideUnit(side, casterID)
+	if caster == nil || caster.Count <= 0 {
+		m.mu.Unlock()
+		return fail(1, "caster not alive")
+	}
+	tpl := m.units[caster.UnitID]
+	skill := m.skills[skillID]
+	if skill == nil || tpl == nil || !containsInt64(tpl.SkillIds, skillID) {
+		m.mu.Unlock()
+		return fail(1, "skill not available")
+	}
+	if caster.Cooldowns[skillID] > 0 || caster.Energy < skill.EnergyCost {
+		m.mu.Unlock()
+		return fail(1, "skill not ready")
+	}
+	if _, ok := battle.CommandSeen[key]; !ok {
+		if battle.CommandSeen == nil {
+			battle.CommandSeen = make(map[string]int32)
+		}
+		battle.CommandSeen[key] = battle.ServerTick
+	}
+	m.casts[battleID] = append(m.casts[battleID], pendingCast{
+		roleID: roleID, casterID: casterID, skillID: skillID,
+		targetID: targetID, clientSeq: clientSeq, clientTick: clientTick,
+	})
+	cmd.ServerTick = battle.ServerTick
+	tick := battle.ServerTick
+	m.mu.Unlock()
+	cmd.Code = 0
+	m.saveBattleCommand(cmd)
+	return tick, nil
+}
+
+func findSideUnit(side []model.BattleUnit, id int64) *model.BattleUnit {
 	for i := range side {
-		if side[i].BattleUnitID == casterID && side[i].Count > 0 {
-			found = true
-			break
+		if side[i].BattleUnitID == id {
+			return &side[i]
 		}
 	}
-	if !found {
-		return 0, fmt.Errorf("caster not alive")
+	return nil
+}
+
+// saveBattleCommand 写入回放/客服核查所需的指令日志；失败仅告警。
+func (m *Manager) saveBattleCommand(cmd *model.BattleCommand) {
+	if cmd == nil || !m.opts.Battle.ReplayEnabled {
+		return
 	}
-	if len(m.casts[battleID]) >= 32 {
-		return 0, fmt.Errorf("cast queue full")
+	if err := m.repo.SaveBattleCommand(context.Background(), cmd); err != nil {
+		log.Warnf("save battle command battle=%d seq=%d: %v", cmd.BattleID, cmd.ClientSeq, err)
 	}
-	m.casts[battleID] = append(m.casts[battleID], pendingCast{casterID: casterID, skillID: skillID, targetID: targetID, clientSeq: clientSeq})
-	return battle.ServerTick, nil
 }
 
 // BattleAction 处理撤退等指令。
@@ -153,14 +241,12 @@ func (m *Manager) BattleAction(ctx context.Context, roleID, battleID int64, acti
 	if roleID == battle.DefenderRoleID {
 		side = battle.Defender
 	}
+	at := battle.ServerTick + 1
 	for i := range side {
 		side[i].Retreating = true
+		side[i].RetreatAtTick = at
 	}
-	winner := int32(2)
-	if roleID == battle.DefenderRoleID {
-		winner = 1
-	}
-	m.finishBattleLocked(ctx, battle, side, winner, time.Now().UnixMilli())
+	battle.Version++
 	m.mu.Unlock()
 	return nil
 }
@@ -188,6 +274,7 @@ func (m *Manager) tickBattles(ctx context.Context, now int64) {
 
 func (m *Manager) advanceBattleLocked(ctx context.Context, battle *model.Battle, now int64) {
 	battle.Events = nil
+	battle.CastResults = nil
 	battle.ServerTick++
 	for i := range battle.Attacker {
 		m.regenEnergy(&battle.Attacker[i])
@@ -211,6 +298,17 @@ func (m *Manager) advanceBattleLocked(ctx context.Context, battle *model.Battle,
 	m.cleanupSide(&battle.Attacker)
 	m.cleanupSide(&battle.Defender)
 	battle.Version++
+	if sideRetreated(battle.Attacker, battle.ServerTick) || sideRetreated(battle.Defender, battle.ServerTick) {
+		winner := int32(0)
+		switch {
+		case sideRetreated(battle.Attacker, battle.ServerTick) && !sideRetreated(battle.Defender, battle.ServerTick):
+			winner = 2
+		case sideRetreated(battle.Defender, battle.ServerTick) && !sideRetreated(battle.Attacker, battle.ServerTick):
+			winner = 1
+		}
+		m.finishBattleLocked(ctx, battle, nil, winner, now)
+		return
+	}
 	if sideAlive(battle.Attacker) == 0 || sideAlive(battle.Defender) == 0 {
 		m.finishBattleLocked(ctx, battle, nil, battleWinner(battle), now)
 		return
@@ -218,7 +316,8 @@ func (m *Manager) advanceBattleLocked(ctx context.Context, battle *model.Battle,
 	if err := m.repo.SaveBattle(ctx, battle); err != nil {
 		log.Warnf("save battle=%d tick=%d: %v", battle.BattleID, battle.ServerTick, err)
 	}
-	m.pushBattleSnapshot(battle)
+	m.saveCheckpointLocked(ctx, battle, now)
+	m.pushBattleSnapshotLocked(battle)
 }
 
 func (m *Manager) regenEnergy(u *model.BattleUnit) {
@@ -246,39 +345,47 @@ func (m *Manager) tickCooldowns(u *model.BattleUnit) {
 func (m *Manager) applyCastLocked(battle *model.Battle, cast pendingCast) {
 	caster := findUnit(battle, cast.casterID)
 	if caster == nil || caster.Count <= 0 {
-		battle.Events = append(battle.Events, model.BattleEvent{ServerTick: battle.ServerTick, Kind: 4, CasterID: cast.casterID, SkillID: cast.skillID, Reason: "caster dead"})
+		failPendingCast(battle, cast, "caster dead")
 		return
 	}
 	skill := m.skills[cast.skillID]
 	if skill == nil {
-		battle.Events = append(battle.Events, model.BattleEvent{ServerTick: battle.ServerTick, Kind: 4, CasterID: cast.casterID, SkillID: cast.skillID, Reason: "unknown skill"})
+		failPendingCast(battle, cast, "unknown skill")
 		return
 	}
 	tpl := m.units[caster.UnitID]
 	if tpl == nil || !containsInt64(tpl.SkillIds, skill.Id) {
-		battle.Events = append(battle.Events, model.BattleEvent{ServerTick: battle.ServerTick, Kind: 4, CasterID: cast.casterID, SkillID: cast.skillID, Reason: "skill not available"})
+		failPendingCast(battle, cast, "skill not available")
 		return
 	}
 	if caster.Cooldowns[skill.Id] > 0 || caster.Energy < skill.EnergyCost {
-		battle.Events = append(battle.Events, model.BattleEvent{ServerTick: battle.ServerTick, Kind: 4, CasterID: cast.casterID, SkillID: cast.skillID, Reason: "not ready"})
+		failPendingCast(battle, cast, "not ready")
 		return
 	}
 	target := findUnit(battle, cast.targetID)
-	if target == nil {
-		battle.Events = append(battle.Events, model.BattleEvent{ServerTick: battle.ServerTick, Kind: 4, CasterID: cast.casterID, SkillID: cast.skillID, Reason: "target missing"})
+	if target == nil || target.Count <= 0 {
+		failPendingCast(battle, cast, "target missing")
+		return
+	}
+	skillRange := skill.Range
+	if skillRange <= 0 {
+		skillRange = 1
+	}
+	if unitDistance(caster, target) > skillRange {
+		failPendingCast(battle, cast, "target out of range")
 		return
 	}
 	value := skill.EffectValue * max64(1, caster.Count)
 	switch skill.EffectType {
 	case "damage":
 		if target.Side == caster.Side {
-			battle.Events = append(battle.Events, model.BattleEvent{ServerTick: battle.ServerTick, Kind: 4, CasterID: cast.casterID, SkillID: cast.skillID, Reason: "invalid target"})
+			failPendingCast(battle, cast, "invalid target")
 			return
 		}
 		m.damageUnit(battle, caster, target, value, skill.Id)
 	case "heal":
 		if target.Side != caster.Side {
-			battle.Events = append(battle.Events, model.BattleEvent{ServerTick: battle.ServerTick, Kind: 4, CasterID: cast.casterID, SkillID: cast.skillID, Reason: "invalid target"})
+			failPendingCast(battle, cast, "invalid target")
 			return
 		}
 		target.HP += value
@@ -288,7 +395,7 @@ func (m *Manager) applyCastLocked(battle *model.Battle, cast pendingCast) {
 		m.recount(target)
 		battle.Events = append(battle.Events, model.BattleEvent{ServerTick: battle.ServerTick, Kind: 2, CasterID: cast.casterID, TargetID: cast.targetID, SkillID: skill.Id, Value: value})
 	default:
-		battle.Events = append(battle.Events, model.BattleEvent{ServerTick: battle.ServerTick, Kind: 4, CasterID: cast.casterID, SkillID: cast.skillID, Reason: "unsupported effect"})
+		failPendingCast(battle, cast, "unsupported effect")
 		return
 	}
 	caster.Energy -= skill.EnergyCost
@@ -296,6 +403,19 @@ func (m *Manager) applyCastLocked(battle *model.Battle, cast pendingCast) {
 		caster.Cooldowns = map[int64]int32{}
 	}
 	caster.Cooldowns[skill.Id] = skill.CooldownTicks
+	battle.CastResults = append(battle.CastResults, model.BattleCastResult{
+		ServerTick: battle.ServerTick, RoleID: cast.roleID, CasterID: cast.casterID,
+		SkillID: cast.skillID, TargetID: cast.targetID, ClientSeq: cast.clientSeq,
+	})
+}
+
+func failPendingCast(battle *model.Battle, cast pendingCast, reason string) {
+	battle.Events = append(battle.Events, model.BattleEvent{ServerTick: battle.ServerTick, Kind: 4, CasterID: cast.casterID, SkillID: cast.skillID, Reason: reason})
+	battle.CastResults = append(battle.CastResults, model.BattleCastResult{
+		ServerTick: battle.ServerTick, RoleID: cast.roleID, CasterID: cast.casterID,
+		SkillID: cast.skillID, TargetID: cast.targetID, ClientSeq: cast.clientSeq,
+		Code: 1, Reason: reason,
+	})
 }
 
 func (m *Manager) autoAttack(battle *model.Battle, u *model.BattleUnit) {
@@ -320,7 +440,7 @@ func (m *Manager) autoAttack(battle *model.Battle, u *model.BattleUnit) {
 	} else {
 		enemies = battle.Attacker
 	}
-	target := firstAlive(enemies)
+	target := selectTarget(enemies)
 	if target == nil {
 		return
 	}
@@ -384,7 +504,6 @@ func (m *Manager) finishBattleLocked(ctx context.Context, battle *model.Battle, 
 	battle.State = model.BattleFinished
 	battle.Winner = winner
 	battle.Version++
-	m.removeBattleLocked(battle)
 	tile := m.store.Tile(battle.TileID)
 	if tile != nil {
 		tile.BattleID = 0
@@ -404,6 +523,14 @@ func (m *Manager) finishBattleLocked(ctx context.Context, battle *model.Battle, 
 		march.UpdatedAtMS = now
 		march.Version++
 	}
+	defenderSurvivors, defenderLosses := battleSideResult(m, battle.Defender)
+	if winner == 2 && tile != nil {
+		tile.Garrison = defenderSurvivors
+		tile.GarrisonRoleID = battle.DefenderRoleID
+		tile.GarrisonGuildID = battle.DefenderGuildID
+		tile.StateFlags |= 1
+		m.saveTile(ctx, tile)
+	}
 	if err := m.repo.SaveBattle(ctx, battle); err != nil {
 		log.Warnf("save finished battle=%d: %v", battle.BattleID, err)
 	}
@@ -413,19 +540,60 @@ func (m *Manager) finishBattleLocked(ctx context.Context, battle *model.Battle, 
 	}
 	ev := m.newEvent(battle.AttackerRoleID, pb.WorldEventType_WORLD_EVENT_BATTLE, marchIDOf(march), battle.BattleID, battle.TileID, seq, "")
 	if ev != nil {
-		ev.Battle = &pb.WorldBattleResult{Winner: winner, Survivors: m.pbUnits(survivors), Losses: m.pbUnits(losses), Report: battleReport(winner)}
+		ev.Battle = &pb.WorldBattleResult{
+			Winner: winner, Survivors: m.pbUnits(survivors), Losses: m.pbUnits(losses),
+			Report: battleReport(winner), AttackerKills: sumStacks(defenderLosses),
+			DefenderKills: sumStacks(losses), RoleKills: sumStacks(defenderLosses),
+		}
 		m.dispatchEvent(ev)
 	}
+	if battle.DefenderRoleID > 0 && battle.DefenderRoleID != battle.AttackerRoleID {
+		defEv := m.newEvent(battle.DefenderRoleID, pb.WorldEventType_WORLD_EVENT_BATTLE, 0, battle.BattleID, battle.TileID, 0, "")
+		if defEv != nil {
+			defEv.Battle = &pb.WorldBattleResult{
+				Winner: winner, Survivors: m.pbUnits(defenderSurvivors), Losses: m.pbUnits(defenderLosses),
+				Report: battleReport(winner), AttackerKills: sumStacks(defenderLosses),
+				DefenderKills: sumStacks(losses), RoleKills: sumStacks(losses),
+			}
+			m.dispatchEvent(defEv)
+		}
+	}
 	if march != nil {
-		if winner == 1 && tile != nil && march.Purpose == model.MarchPurposeCollect && tile.Structure == uint8(model.StructureResource) {
+		occupied := winner == 1 && tile != nil &&
+			(march.Purpose == model.MarchPurposeOccupy || march.Purpose == model.MarchPurposeCollect)
+		if occupied {
 			march.Units = survivors
 			m.occupyTile(ctx, march, tile, now)
-			m.startCollect(ctx, march, tile, now)
+			if march.Purpose == model.MarchPurposeCollect && tile.Structure == uint8(model.StructureResource) {
+				m.startCollect(ctx, march, tile, now)
+			} else {
+				m.startReturn(ctx, march, survivors, now)
+			}
 		} else {
 			m.startReturn(ctx, march, survivors, now)
 		}
 	}
-	m.push([]int64{battle.AttackerRoleID}, &pb.BattleEndNotify{BattleId: battle.BattleID, Winner: winner, Survivors: m.pbUnits(survivors), Losses: m.pbUnits(losses), Report: battleReport(winner)})
+	m.saveCheckpointLocked(ctx, battle, now)
+	winnerRoleID := battle.AttackerRoleID
+	if winner == 0 {
+		winnerRoleID = 0
+	}
+	end := &pb.BattleEndNotify{
+		BattleId: battle.BattleID, Winner: winner, Survivors: m.pbUnits(survivors), Losses: m.pbUnits(losses),
+		Report: battleReport(winner), TileId: battle.TileID, WinnerRoleId: winnerRoleID,
+		DefenderSurvivors: m.pbUnits(defenderSurvivors), DefenderLosses: m.pbUnits(defenderLosses),
+		AttackerKills: sumStacks(defenderLosses), DefenderKills: sumStacks(losses),
+	}
+	if winner == 2 {
+		end.WinnerRoleId = battle.DefenderRoleID
+	}
+	roles := []int64{battle.AttackerRoleID}
+	if battle.DefenderRoleID > 0 && battle.DefenderRoleID != battle.AttackerRoleID {
+		roles = append(roles, battle.DefenderRoleID)
+	}
+	m.push(roles, end)
+	m.pushBattleSnapshotLocked(battle)
+	m.removeBattleLocked(battle)
 }
 
 func (m *Manager) lookupFightingMarchLocked(battleID int64) *model.March {
@@ -484,6 +652,19 @@ func battleWinner(b *model.Battle) int32 {
 	return 0
 }
 
+// sideRetreated 判断整侧是否已到撤退生效 tick。
+func sideRetreated(side []model.BattleUnit, tick int32) bool {
+	if len(side) == 0 {
+		return false
+	}
+	for _, u := range side {
+		if u.Count > 0 && (!u.Retreating || u.RetreatAtTick > tick) {
+			return false
+		}
+	}
+	return true
+}
+
 func sideAlive(side []model.BattleUnit) int64 {
 	var n int64
 	for _, u := range side {
@@ -507,12 +688,31 @@ func findUnit(b *model.Battle, id int64) *model.BattleUnit {
 }
 
 func firstAlive(side []model.BattleUnit) *model.BattleUnit {
+	return selectTarget(side)
+}
+
+// selectTarget 优先前排、再按列坐标选择目标，保证战斗结算可复现。
+func selectTarget(side []model.BattleUnit) *model.BattleUnit {
+	var best *model.BattleUnit
 	for i := range side {
-		if side[i].Count > 0 {
-			return &side[i]
+		u := &side[i]
+		if u.Count <= 0 || u.Retreating {
+			continue
+		}
+		if best == nil || u.Row < best.Row || (u.Row == best.Row && u.Col < best.Col) {
+			best = u
 		}
 	}
-	return nil
+	return best
+}
+
+// unitDistance 以排数差计算服务端距离；1 表示同排/贴身。
+func unitDistance(a, b *model.BattleUnit) int32 {
+	d := a.Row - b.Row
+	if d < 0 {
+		d = -d
+	}
+	return d + 1
 }
 
 func containsInt64(list []int64, v int64) bool {
@@ -572,7 +772,9 @@ func (m *Manager) BattleSnapshot(roleID, battleID int64) (*pb.BattleSnapshotNoti
 		return nil, ErrBattleNotFound
 	}
 	if roleID != b.AttackerRoleID && roleID != b.DefenderRoleID {
-		return nil, ErrBattleNotYours
+		if _, ok := m.views[battleID][roleID]; !ok {
+			return nil, ErrBattleNotYours
+		}
 	}
 	return m.battleSnapshotPB(b), nil
 }
@@ -590,9 +792,19 @@ func (m *Manager) battleSnapshotPB(b *model.Battle) *pb.BattleSnapshotNotify {
 	units := make([]*pb.BattleUnitInfo, 0, len(b.Attacker)+len(b.Defender))
 	appendUnits := func(side []model.BattleUnit) {
 		for _, u := range side {
+			cooldowns := make([]*pb.BattleCooldown, 0, len(u.Cooldowns))
+			for skillID, cd := range u.Cooldowns {
+				cooldowns = append(cooldowns, &pb.BattleCooldown{SkillId: skillID, RemainingTicks: cd})
+			}
+			statuses := make([]*pb.BattleStatus, 0, len(u.Statuses))
+			for _, s := range u.Statuses {
+				statuses = append(statuses, &pb.BattleStatus{Kind: s.Kind, Value: s.Value, UntilTick: s.UntilTick, SourceId: s.SourceID})
+			}
 			units = append(units, &pb.BattleUnitInfo{
 				BattleUnitId: u.BattleUnitID, RoleId: u.RoleID, Side: int32(u.Side), UnitId: u.UnitID,
 				Count: u.Count, Hp: u.HP, MaxHp: u.MaxHP, Morale: u.Morale, Energy: u.Energy,
+				Row: u.Row, Col: u.Col, Retreating: u.Retreating, NextAttackTick: u.NextAttackTick,
+				Cooldowns: cooldowns, Statuses: statuses,
 			})
 		}
 	}
@@ -602,15 +814,164 @@ func (m *Manager) battleSnapshotPB(b *model.Battle) *pb.BattleSnapshotNotify {
 	for _, e := range b.Events {
 		events = append(events, &pb.BattleEvent{ServerTick: e.ServerTick, Kind: e.Kind, CasterId: e.CasterID, TargetId: e.TargetID, SkillId: e.SkillID, Value: e.Value, Reason: e.Reason})
 	}
-	return &pb.BattleSnapshotNotify{Battle: m.battlePB(b), ServerTimeMs: time.Now().UnixMilli(), Units: units, Events: events, Version: b.Version}
+	castResults := make([]*pb.BattleCastResult, 0, len(b.CastResults))
+	for _, r := range b.CastResults {
+		castResults = append(castResults, &pb.BattleCastResult{
+			BattleId: b.BattleID, ServerTick: r.ServerTick, RoleId: r.RoleID,
+			CasterId: r.CasterID, SkillId: r.SkillID, TargetId: r.TargetID,
+			ClientSeq: r.ClientSeq, Code: r.Code, Reason: r.Reason,
+		})
+	}
+	return &pb.BattleSnapshotNotify{
+		Battle: m.battlePB(b), ServerTimeMs: time.Now().UnixMilli(),
+		Units: units, Events: events, CastResults: castResults, Version: b.Version,
+	}
 }
 
 func (m *Manager) pushBattleSnapshot(b *model.Battle) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pushBattleSnapshotLocked(b)
+}
+
+func (m *Manager) pushBattleSnapshotLocked(b *model.Battle) {
 	roles := []int64{b.AttackerRoleID}
 	if b.DefenderRoleID > 0 && b.DefenderRoleID != b.AttackerRoleID {
 		roles = append(roles, b.DefenderRoleID)
 	}
+	for roleID := range m.views[b.BattleID] {
+		roles = append(roles, roleID)
+	}
 	m.push(roles, m.battleSnapshotPB(b))
+}
+
+// saveCheckpointLocked 按配置间隔持久化关键帧，供回放与崩溃恢复。
+func (m *Manager) saveCheckpointLocked(ctx context.Context, b *model.Battle, now int64) {
+	if !m.opts.Battle.ReplayEnabled || b == nil {
+		return
+	}
+	ticks := m.opts.Battle.KeyframeTicks
+	if ticks <= 0 {
+		ticks = 50
+	}
+	if b.State == model.BattleRunning && b.ServerTick%ticks != 0 {
+		return
+	}
+	if b.LastCheckpointTick == b.ServerTick && b.State == model.BattleRunning {
+		return
+	}
+	snapshot, err := m.battleSnapshotPB(b).Marshal()
+	if err != nil {
+		log.Warnf("marshal replay snapshot battle=%d tick=%d: %v", b.BattleID, b.ServerTick, err)
+		return
+	}
+	frame := &model.BattleReplayFrame{
+		BattleID: b.BattleID, Tick: b.ServerTick, Snapshot: snapshot, CreatedAtMS: now,
+	}
+	if err := m.repo.SaveBattleReplayFrame(ctx, frame); err != nil {
+		log.Warnf("save replay frame battle=%d tick=%d: %v", b.BattleID, b.ServerTick, err)
+		return
+	}
+	b.LastCheckpointTick = b.ServerTick
+	b.LastCheckpointMS = now
+}
+
+// BattleReplay 返回按 tick 排序的关键帧与指令日志；允许任意已登录角色只读查看。
+func (m *Manager) BattleReplay(ctx context.Context, roleID, battleID int64, fromTick, limit int32) (*pb.BattleReplayAck, error) {
+	b := m.battleByID(battleID)
+	if b == nil {
+		stored, ok, err := m.repo.GetBattle(ctx, m.opts.WorldID, battleID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, ErrBattleNotFound
+		}
+		b = stored
+	}
+	if roleID != b.AttackerRoleID && roleID != b.DefenderRoleID {
+		return nil, ErrBattleNotYours
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	frames, err := m.repo.LoadBattleReplayFrames(ctx, battleID, fromTick, limit)
+	if err != nil {
+		return nil, err
+	}
+	commands, err := m.repo.LoadBattleCommands(ctx, battleID)
+	if err != nil {
+		return nil, err
+	}
+	byTick := make(map[int32][]*pb.BattleCommandLog)
+	for _, cmd := range commands {
+		if fromTick > 0 && cmd.ServerTick < fromTick {
+			continue
+		}
+		byTick[cmd.ServerTick] = append(byTick[cmd.ServerTick], &pb.BattleCommandLog{
+			BattleId: cmd.BattleID, ServerTick: cmd.ServerTick, RoleId: cmd.RoleID,
+			CasterId: cmd.CasterID, SkillId: cmd.SkillID, TargetId: cmd.TargetID,
+			ClientSeq: cmd.ClientSeq, ClientTick: cmd.ClientTick, Action: cmd.Action,
+			Code: cmd.Code, Reason: cmd.Reason,
+		})
+	}
+	out := make([]*pb.BattleReplayFrame, 0, len(frames))
+	for _, f := range frames {
+		snapshot := &pb.BattleSnapshotNotify{}
+		if err := snapshot.Unmarshal(f.Snapshot); err != nil {
+			log.Warnf("decode replay frame battle=%d tick=%d: %v", battleID, f.Tick, err)
+			continue
+		}
+		out = append(out, &pb.BattleReplayFrame{Tick: f.Tick, Snapshot: snapshot, Commands: byTick[f.Tick]})
+	}
+	return &pb.BattleReplayAck{Code: 0, Battle: m.battlePB(b), Frames: out}, nil
+}
+
+// BattleSnapshotByID 返回管理/观战用快照；进行中战斗从内存读取。
+func (m *Manager) BattleSnapshotByID(roleID, battleID int64) (*pb.BattleSnapshotNotify, error) {
+	return m.BattleSnapshot(roleID, battleID)
+}
+
+// SpectateBattle 订阅/取消订阅进行中战斗的只读快照。
+func (m *Manager) SpectateBattle(roleID, battleID int64, stop bool) error {
+	if roleID <= 0 {
+		return ErrBattleNotYours
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	b := m.battles[battleID]
+	if b == nil || b.State != model.BattleRunning {
+		return ErrBattleNotFound
+	}
+	if stop {
+		if set := m.views[battleID]; set != nil {
+			delete(set, roleID)
+			if len(set) == 0 {
+				delete(m.views, battleID)
+			}
+		}
+		return nil
+	}
+	if m.views[battleID] == nil {
+		m.views[battleID] = make(map[int64]struct{})
+	}
+	m.views[battleID][roleID] = struct{}{}
+	return nil
+}
+
+func (m *Manager) battleByID(battleID int64) *model.Battle {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.battles[battleID]
+}
+
+// sumStacks 汇总部队数量，用于战报击杀数。
+func sumStacks(stacks []model.UnitStack) int64 {
+	var total int64
+	for _, s := range stacks {
+		total += s.Count
+	}
+	return total
 }
 
 func unitName(u *worldpb.Unit) string {

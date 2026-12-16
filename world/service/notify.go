@@ -23,10 +23,12 @@ type viewSub struct {
 }
 
 type pendingCast struct {
-	casterID  int64
-	skillID   int64
-	targetID  int64
-	clientSeq int64
+	roleID     int64
+	casterID   int64
+	skillID    int64
+	targetID   int64
+	clientSeq  int64
+	clientTick int32
 }
 
 func (m *Manager) push(roleIDs []int64, msg interface{}) {
@@ -104,4 +106,72 @@ func (m *Manager) removeBattleLocked(battle *model.Battle) {
 	}
 	delete(m.casts, battle.BattleID)
 	delete(m.views, battle.BattleID)
+}
+
+func (m *Manager) recordViewSub(roleID int64, cx, cy, radius int32) {
+	if roleID <= 0 {
+		return
+	}
+	m.viewMu.Lock()
+	m.viewSubs[roleID] = &viewSub{roleID: roleID, cx: cx, cz: cy, radius: radius}
+	m.viewMu.Unlock()
+}
+
+func (m *Manager) markChunkDirty(chunkID int64) {
+	if chunkID == 0 {
+		return
+	}
+	m.viewMu.Lock()
+	m.dirtyChunks[chunkID] = struct{}{}
+	m.viewMu.Unlock()
+}
+
+// flushViewChanges 按 200ms 批量把脏 chunk 推给订阅视口的在线角色。
+func (m *Manager) flushViewChanges() {
+	m.viewMu.Lock()
+	if len(m.dirtyChunks) == 0 || len(m.viewSubs) == 0 {
+		m.viewMu.Unlock()
+		return
+	}
+	dirty := make([]int64, 0, len(m.dirtyChunks))
+	for id := range m.dirtyChunks {
+		dirty = append(dirty, id)
+	}
+	m.dirtyChunks = make(map[int64]struct{})
+	subs := make([]viewSub, 0, len(m.viewSubs))
+	for _, sub := range m.viewSubs {
+		subs = append(subs, *sub)
+	}
+	m.viewMu.Unlock()
+	if m.notifier == nil {
+		return
+	}
+
+	chunkSize := m.gen.ChunkSize()
+	var byChunk []*pb.WorldChunk
+	world := m.Info()
+	for i := range subs {
+		sub := subs[i]
+		roleID := sub.roleID
+		byChunk = byChunk[:0]
+		for _, chunkID := range dirty {
+			cx := int32(uint32(chunkID >> 32))
+			cy := int32(uint32(chunkID))
+			if absInt32(cx-sub.cx) > sub.radius || absInt32(cy-sub.cz) > sub.radius {
+				continue
+			}
+			chunks := m.chunkForChunkID(chunkID, cx, cy, chunkSize)
+			byChunk = append(byChunk, chunks...)
+		}
+		if len(byChunk) > 0 {
+			m.push([]int64{roleID}, &pb.WorldChunkNotify{World: world, Chunks: byChunk})
+		}
+	}
+}
+
+func absInt32(v int32) int32 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }

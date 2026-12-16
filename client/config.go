@@ -6,74 +6,78 @@ import (
 )
 
 type cliOptions struct {
-	addr           string
-	account        string
-	uid            int64
-	token          string
-	jwtSecret      string
-	version        string
-	broadcast      bool
-	uids           string
-	content        string
-	logout         bool
-	hello          bool
-	roleID         int64
-	flow           string
-	roleName       string
-	wait           time.Duration
-	guildOp        string
-	guildName      string
-	guildID        int64
-	targetRole     int64
-	targetName     string
-	notice         string
-	joinMode       string
-	position       string
-	accept         bool
-	rankOp         string
-	rankBoard      string
-	rankOffset     int
-	rankLimit      int
-	taskOp         string
-	taskID         int64
-	itemOp         string
-	itemID         int64
-	itemCount      int64
-	chatOp         string
-	chatContent    string
-	chatTo         int64
-	chatChannel    string
-	chatAfter      int64
-	chatLimit      int
-	chatSeq        int64
-	mailOp         string
-	mailID         int64
-	mailOffset     int
-	mailLimit      int
-	mailUnread     bool
-	activityOp     string
-	activityID     int64
-	payOp          string
-	payProduct     int64
-	payPlatform    string
-	payOrder       int64
-	payClientID    string
-	worldOp        string
-	worldCenterX   int
-	worldCenterZ   int
-	worldRadius    int
-	worldTile      int64
-	worldUnits     string
-	worldMarchID   int64
-	worldPurpose   string
-	worldBattleID  int64
-	worldCasterID  int64
-	worldSkillID   int64
-	worldTargetID  int64
-	worldAction    string
-	worldClientSeq int64
-	logLevel       string
-	logFormat      string
+	addr            string
+	account         string
+	uid             int64
+	token           string
+	jwtSecret       string
+	version         string
+	broadcast       bool
+	uids            string
+	content         string
+	logout          bool
+	hello           bool
+	roleID          int64
+	flow            string
+	roleName        string
+	wait            time.Duration
+	guildOp         string
+	guildName       string
+	guildID         int64
+	targetRole      int64
+	targetName      string
+	notice          string
+	joinMode        string
+	position        string
+	accept          bool
+	rankOp          string
+	rankBoard       string
+	rankOffset      int
+	rankLimit       int
+	taskOp          string
+	taskID          int64
+	itemOp          string
+	itemID          int64
+	itemCount       int64
+	chatOp          string
+	chatContent     string
+	chatTo          int64
+	chatChannel     string
+	chatAfter       int64
+	chatLimit       int
+	chatSeq         int64
+	mailOp          string
+	mailID          int64
+	mailOffset      int
+	mailLimit       int
+	mailUnread      bool
+	activityOp      string
+	activityID      int64
+	payOp           string
+	payProduct      int64
+	payPlatform     string
+	payOrder        int64
+	payClientID     string
+	worldOp         string
+	worldCenterX    int
+	worldCenterZ    int
+	worldRadius     int
+	worldTile       int64
+	worldUnits      string
+	worldMarchID    int64
+	worldPurpose    string
+	worldBattleID   int64
+	worldCasterID   int64
+	worldSkillID    int64
+	worldTargetID   int64
+	worldAction     string
+	worldClientSeq  int64
+	worldClientTick int
+	worldFromTick   int
+	worldLimit      int
+	worldStop       bool
+	logLevel        string
+	logFormat       string
 }
 
 func parseFlags() *cliOptions {
@@ -103,7 +107,7 @@ func parseFlags() *cliOptions {
 	flag.StringVar(&o.position, "position", "", "职位: vice|member")
 	flag.BoolVar(&o.accept, "accept", false, "响应邀请：true=接受，false=拒绝")
 	flag.StringVar(&o.rankOp, "rank", "", "排行榜操作: list")
-	flag.StringVar(&o.rankBoard, "rank-board", "power", "榜单: power|level")
+	flag.StringVar(&o.rankBoard, "rank-board", "power", "榜单: power|level|kill")
 	flag.IntVar(&o.rankOffset, "rank-offset", 0, "榜单偏移")
 	flag.IntVar(&o.rankLimit, "rank-limit", 20, "榜单条数")
 	flag.StringVar(&o.taskOp, "task", "", "任务操作: list|claim")
@@ -130,7 +134,7 @@ func parseFlags() *cliOptions {
 	flag.StringVar(&o.payPlatform, "pay-platform", "apple", "支付平台: apple|google")
 	flag.Int64Var(&o.payOrder, "pay-order", 0, "支付订单号（query 用）")
 	flag.StringVar(&o.payClientID, "pay-client-order", "", "客户端幂等订单号（create 用）")
-	flag.StringVar(&o.worldOp, "world", "", "大地图操作: sync|viewport|tile|units|march-create|march-cancel|march-list|battle-cast|battle-action")
+	flag.StringVar(&o.worldOp, "world", "", "大地图操作: sync|viewport|tile|units|march-create|march-cancel|march-list|battle-cast|battle-action|battle-snapshot|battle-replay|battle-spectate")
 	flag.IntVar(&o.worldCenterX, "world-x", 0, "视口中心 x（x/z 均为 0 时以主城为中心）")
 	flag.IntVar(&o.worldCenterZ, "world-z", 0, "视口中心 z")
 	flag.IntVar(&o.worldRadius, "world-radius", 1, "视口 chunk 半径")
@@ -144,6 +148,10 @@ func parseFlags() *cliOptions {
 	flag.Int64Var(&o.worldTargetID, "world-target-id", 0, "目标单位 id（battle-cast 用）")
 	flag.StringVar(&o.worldAction, "world-action", "retreat", "战斗动作: retreat")
 	flag.Int64Var(&o.worldClientSeq, "world-client-seq", 0, "客户端幂等序号")
+	flag.IntVar(&o.worldClientTick, "world-client-tick", 0, "客户端 tick（battle-cast 用）")
+	flag.IntVar(&o.worldFromTick, "world-from-tick", 0, "回放起始 tick")
+	flag.IntVar(&o.worldLimit, "world-limit", 50, "回放帧数上限")
+	flag.BoolVar(&o.worldStop, "world-stop", false, "取消观战")
 	flag.StringVar(&o.logLevel, "log-level", "debug", "日志级别: debug|info|warn|error")
 	flag.StringVar(&o.logFormat, "log-format", "console", "日志格式: json|console")
 	flag.Parse()

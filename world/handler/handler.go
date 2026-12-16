@@ -51,6 +51,9 @@ func (h *Handler) Register() {
 	h.registerAuthed(&pb.MarchListReq{}, h.onMarchList)
 	h.registerAuthed(&pb.BattleCastReq{}, h.onBattleCast)
 	h.registerAuthed(&pb.BattleActionReq{}, h.onBattleAction)
+	h.registerAuthed(&pb.BattleSnapshotReq{}, h.onBattleSnapshot)
+	h.registerAuthed(&pb.BattleReplayReq{}, h.onBattleReplay)
+	h.registerAuthed(&pb.BattleSpectateReq{}, h.onBattleSpectate)
 	net.Register(&pb.WorldEventAck{}, h.onWorldEventAck)
 }
 

@@ -18,6 +18,7 @@ type OutboxEvent struct {
 	Payload       []byte      `bson:"payload" json:"payload"`
 	State         OutboxState `bson:"state" json:"state"`
 	Attempts      int32       `bson:"attempts" json:"attempts"`
+	Reason        string      `bson:"reason,omitempty" json:"reason,omitempty"`
 	NextRetryAtMS int64       `bson:"next_retry_at_ms" json:"next_retry_at_ms"`
 	CreatedAtMS   int64       `bson:"created_at_ms" json:"created_at_ms"`
 	UpdatedAtMS   int64       `bson:"updated_at_ms" json:"updated_at_ms"`

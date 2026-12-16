@@ -282,6 +282,7 @@ enum RankBoard {
   RANK_BOARD_NONE = 0;
   RANK_BOARD_POWER = 1;
   RANK_BOARD_LEVEL = 2;
+  RANK_BOARD_KILL = 3;
 }
 
 message RankEntry {
@@ -637,6 +638,7 @@ message WorldInfo {
   string terrain_hash    = 6;
   int64  server_time_ms  = 7;
   string object_hash     = 8;
+  int32  world_config_version = 9;
 }
 
 message WorldTile {
@@ -835,6 +837,18 @@ enum BattleAction {
   BATTLE_ACTION_RETREAT = 1;
 }
 
+message BattleCooldown {
+  int64 skill_id        = 1;
+  int32 remaining_ticks = 2;
+}
+
+message BattleStatus {
+  int32 kind        = 1; // 1=stun 2=silence 3=attack_up 4=defense_down 5=attack_down 6=defense_up
+  int64 value       = 2;
+  int32 until_tick  = 3;
+  int64 source_id   = 4;
+}
+
 message BattleUnitInfo {
   int64 battle_unit_id = 1;
   int64 role_id        = 2;
@@ -845,6 +859,12 @@ message BattleUnitInfo {
   int64 max_hp         = 7;
   int32 morale         = 8;
   int64 energy         = 9;
+  int32 row            = 10;
+  int32 col            = 11;
+  bool  retreating     = 12;
+  int32 next_attack_tick = 13;
+  repeated BattleCooldown cooldowns = 14;
+  repeated BattleStatus statuses    = 15;
 }
 
 message BattleInfo {
@@ -871,12 +891,35 @@ message BattleEvent {
   string reason      = 7;
 }
 
+message BattleCastResult {
+  int64  battle_id   = 1;
+  int32  server_tick = 2;
+  int64  role_id     = 3;
+  int64  caster_id   = 4;
+  int64  skill_id    = 5;
+  int64  target_id   = 6;
+  int64  client_seq  = 7;
+  int32  code        = 8;
+  string reason      = 9;
+}
+
 message BattleSnapshotNotify {
   BattleInfo          battle         = 1;
   int64               server_time_ms = 2;
   repeated BattleUnitInfo units      = 3;
   repeated BattleEvent events        = 4;
   uint32              version        = 5;
+  repeated BattleCastResult cast_results = 6;
+}
+
+message BattleSnapshotReq {
+  int64 battle_id  = 1;
+  int64 client_seq = 2;
+}
+message BattleSnapshotAck {
+  int32                 code     = 1;
+  string                reason   = 2;
+  BattleSnapshotNotify  snapshot = 3;
 }
 
 message BattleCastReq {
@@ -885,6 +928,7 @@ message BattleCastReq {
   int64 skill_id   = 3;
   int64 target_id  = 4;
   int64 client_seq = 5;
+  int32 client_tick = 6;
 }
 message BattleCastAck {
   int32  code        = 1;
@@ -911,6 +955,52 @@ message BattleEndNotify {
   repeated UnitStack   losses    = 4;
   repeated TaskReward  rewards   = 5;
   string               report    = 6;
+  int64                tile_id   = 7;
+  int64                winner_role_id = 8;
+  repeated UnitStack   defender_survivors = 9;
+  repeated UnitStack   defender_losses    = 10;
+  int64                attacker_kills = 11;
+  int64                defender_kills = 12;
+}
+
+message BattleReplayReq {
+  int64 battle_id = 1;
+  int32 from_tick = 2;
+  int32 limit     = 3;
+}
+message BattleCommandLog {
+  int64  battle_id   = 1;
+  int32  server_tick = 2;
+  int64  role_id     = 3;
+  int64  caster_id   = 4;
+  int64  skill_id    = 5;
+  int64  target_id   = 6;
+  int64  client_seq  = 7;
+  int32  client_tick = 8;
+  int32  action      = 9;
+  int32  code        = 10;
+  string reason      = 11;
+}
+message BattleReplayFrame {
+  int32                 tick     = 1;
+  BattleSnapshotNotify  snapshot = 2;
+  repeated BattleCommandLog commands = 3;
+}
+message BattleReplayAck {
+  int32                   code     = 1;
+  string                  reason   = 2;
+  BattleInfo              battle   = 3;
+  repeated BattleReplayFrame frames = 4;
+}
+
+message BattleSpectateReq {
+  int64 battle_id = 1;
+  bool  stop      = 2;
+}
+message BattleSpectateAck {
+  int32  code      = 1;
+  string reason    = 2;
+  int64  battle_id = 3;
 }
 message WorldResourceNotify {
   int64  tile_id              = 1;

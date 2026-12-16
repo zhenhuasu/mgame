@@ -28,8 +28,19 @@ metrics:
 serverId: "1"
 worldId: 1
 mapVersion: 1
+worldConfigVersion: 1
 chunkSize: 64
 maxViewportRadius: 3
+chunkShards: 16
+roleShards: 16
+battleShards: 8
+pathWorkers: 4
+persistWorkers: 2
+persistBatch: 256
+persistIntervalMs: 1000
+viewportBatchMs: 200
+checkpointTicks: 10
+checkpointIntervalMs: 2000
 worldSecret: "dev-world-secret"
 worldIdTag: ""
 advertise: ""
@@ -62,7 +73,18 @@ march:
 battle:
   tickMs: 200
   maxDurationSeconds: 1800
+  mode: local
   remote: false
+  servers: []
+  secret: "dev-battle-secret"
+  serviceId: "battle-1"
+  maxCommandsPerTick: 8
+  maxCommandsPerRoleTick: 4
+
+replay:
+  enabled: true
+  retentionDays: 7
+  keyframeTicks: 50
 
 outbox:
   retryMs: 2000

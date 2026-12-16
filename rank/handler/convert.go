@@ -12,6 +12,8 @@ func toBoard(b pb.RankBoard) (model.Board, bool) {
 		return model.BoardPower, true
 	case pb.RankBoard_RANK_BOARD_LEVEL:
 		return model.BoardLevel, true
+	case pb.RankBoard_RANK_BOARD_KILL:
+		return model.BoardKill, true
 	default:
 		return 0, false
 	}
@@ -23,6 +25,8 @@ func toPBBoard(b model.Board) (pb.RankBoard, bool) {
 		return pb.RankBoard_RANK_BOARD_POWER, true
 	case model.BoardLevel:
 		return pb.RankBoard_RANK_BOARD_LEVEL, true
+	case model.BoardKill:
+		return pb.RankBoard_RANK_BOARD_KILL, true
 	default:
 		return pb.RankBoard_RANK_BOARD_NONE, false
 	}

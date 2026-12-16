@@ -45,6 +45,28 @@ func (r *mongoRepo) LoadRole(ctx context.Context, account string, roleID int64) 
 		WorldUnits:  toRoleWorldUnits(doc.WorldUnits),
 		WorldLocks:  toRoleWorldLocks(doc.WorldLocks),
 		WorldEvents: append([]int64(nil), doc.WorldEvents...),
+		WorldKills:  doc.WorldKills,
+	}, true, nil
+}
+
+// LoadRoleByID 按全局 role_id 读取完整角色（跨账号，供 world 离线结算）。
+func (r *mongoRepo) LoadRoleByID(ctx context.Context, roleID int64) (*model.Role, bool, error) {
+	doc, ok, err := dbmongo.Get[roleDoc](ctx, r.roles, bson.M{"role_id": roleID})
+	if err != nil || !ok {
+		return nil, ok, err
+	}
+	return &model.Role{
+		ID: doc.RoleID, Account: doc.Account, Name: doc.Name, Level: doc.Level,
+		Avatar: doc.Avatar, Exp: doc.Exp, Power: doc.Power, GuildID: doc.GuildID,
+		Tasks:       toRoleTasks(doc.Tasks),
+		Items:       toRoleItems(doc.Items),
+		Currencies:  toRoleCurrencies(doc.Currencies),
+		Activities:  toRoleActivities(doc.Activities),
+		PayOrders:   append([]string(nil), doc.PayOrders...),
+		WorldUnits:  toRoleWorldUnits(doc.WorldUnits),
+		WorldLocks:  toRoleWorldLocks(doc.WorldLocks),
+		WorldEvents: append([]int64(nil), doc.WorldEvents...),
+		WorldKills:  doc.WorldKills,
 	}, true, nil
 }
 
@@ -74,6 +96,7 @@ func (r *mongoRepo) CreateRole(ctx context.Context, role *model.Role) error {
 		WorldUnits:  fromRoleWorldUnits(role.WorldUnits),
 		WorldLocks:  fromRoleWorldLocks(role.WorldLocks),
 		WorldEvents: append([]int64(nil), role.WorldEvents...),
+		WorldKills:  role.WorldKills,
 		CreatedAt:   time.Now(),
 		UpdatedAt:   time.Now(),
 	})
@@ -141,6 +164,7 @@ func (r *mongoRepo) UpdateRoleWorld(ctx context.Context, role *model.Role) error
 			"world_units":  fromRoleWorldUnits(role.WorldUnits),
 			"world_locks":  fromRoleWorldLocks(role.WorldLocks),
 			"world_events": role.WorldEvents,
+			"world_kills":  role.WorldKills,
 			"updated_at":   time.Now(),
 		}},
 	)

@@ -27,6 +27,9 @@ func (f *fakeUserRepo) LoadRole(context.Context, string, int64) (*model.Role, bo
 func (f *fakeUserRepo) LoadRoleByName(context.Context, string) (*model.Role, bool, error) {
 	return f.role, true, nil
 }
+func (f *fakeUserRepo) LoadRoleByID(context.Context, int64) (*model.Role, bool, error) {
+	return f.role, true, nil
+}
 func (f *fakeUserRepo) CreateRole(context.Context, *model.Role) error { return nil }
 func (f *fakeUserRepo) UpdateRole(_ context.Context, role *model.Role) error {
 	cp := *role

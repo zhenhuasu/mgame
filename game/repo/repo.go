@@ -33,6 +33,8 @@ type RoleReader interface {
 	LoadRole(ctx context.Context, account string, roleID int64) (*model.Role, bool, error)
 	// LoadRoleByName 按角色名（全局唯一）读取角色；不存在返回 (nil, false, nil)
 	LoadRoleByName(ctx context.Context, name string) (*model.Role, bool, error)
+	// LoadRoleByID 按全局 role_id 读取角色完整数据（跨账号，供 world 离线结算/战报）
+	LoadRoleByID(ctx context.Context, roleID int64) (*model.Role, bool, error)
 }
 
 // RoleCreator 创建角色

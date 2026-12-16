@@ -79,7 +79,7 @@ func (m *Manager) CreateMarch(ctx context.Context, roleID, guildID int64, req *p
 	default:
 		return nil, fmt.Errorf("unsupported purpose")
 	}
-	if target != nil && target.BattleID != 0 {
+	if target != nil && target.BattleID != 0 && purpose != model.MarchPurposeReinforce {
 		return nil, ErrMarchBusy
 	}
 	m.mu.Lock()
@@ -319,6 +319,9 @@ func (m *Manager) arriveMarch(ctx context.Context, march *model.March, now int64
 			m.failMarch(ctx, march, now, "target not owned")
 			return
 		}
+		if tile.BattleID != 0 && m.joinBattleDefender(ctx, march, tile, now) {
+			return
+		}
 		tile.Garrison = append(tile.Garrison, march.Units...)
 		tile.GarrisonRoleID = march.RoleID
 		tile.GarrisonGuildID = march.GuildID
@@ -370,6 +373,35 @@ func (m *Manager) arriveMarch(ctx context.Context, march *model.March, now int64
 	if err := m.startBattle(ctx, march, tile, now); err != nil {
 		m.failMarch(ctx, march, now, err.Error())
 	}
+}
+
+// joinBattleDefender 把增援部队并入进行中战斗的防守方；返回 true 表示已并入。
+func (m *Manager) joinBattleDefender(ctx context.Context, march *model.March, tile *model.Tile, now int64) bool {
+	m.mu.Lock()
+	battle := m.battles[tile.BattleID]
+	if battle == nil || battle.State != model.BattleRunning {
+		m.mu.Unlock()
+		return false
+	}
+	next := battle.NextUnitID
+	units := m.battleUnits(battle.DefenderRoleID, model.SideDefender, march.Units, now, &next)
+	battle.Defender = append(battle.Defender, units...)
+	battle.NextUnitID = next
+	battle.Version++
+	m.mu.Unlock()
+
+	march.State = model.MarchReinforcing
+	march.BattleID = battle.BattleID
+	march.UpdatedAtMS = now
+	march.Version++
+	if err := m.repo.SaveMarch(ctx, march); err != nil {
+		log.Warnf("save reinforce march=%d: %v", march.MarchID, err)
+	}
+	m.mu.Lock()
+	m.removeMarchLocked(march)
+	m.mu.Unlock()
+	m.push([]int64{march.RoleID}, &pb.MarchUpdateNotify{March: m.marchPB(march)})
+	return true
 }
 
 func (m *Manager) occupyTile(ctx context.Context, march *model.March, tile *model.Tile, now int64) {
@@ -558,13 +590,21 @@ func (m *Manager) saveTile(ctx context.Context, tile *model.Tile) {
 func (m *Manager) chunkForTile(tileID int64) []*pb.WorldChunk {
 	x, z := model.TileCoords(tileID)
 	chunkID := model.TileChunkID(x, z, m.gen.ChunkSize())
+	return m.chunkForChunkID(chunkID, model.ChunkX(x, m.gen.ChunkSize()), model.ChunkY(z, m.gen.ChunkSize()), m.gen.ChunkSize())
+}
+
+func (m *Manager) chunkForChunkID(chunkID int64, cx, cy, chunkSize int32) []*pb.WorldChunk {
 	tiles, version := m.store.Chunk(chunkID)
 	changes := make([]*pb.WorldTile, 0, len(tiles))
 	for i := range tiles {
 		changes = append(changes, m.tilePB(&tiles[i]))
 	}
+	rle, ok := m.gen.ChunkRLE(cx, cy)
+	if !ok {
+		return nil
+	}
 	return []*pb.WorldChunk{{
-		ChunkId: chunkID, ChunkX: model.ChunkX(x, m.gen.ChunkSize()), ChunkY: model.ChunkY(z, m.gen.ChunkSize()),
+		ChunkId: chunkID, ChunkX: cx, ChunkY: cy, TerrainRle: rle,
 		Version: version, Changes: changes,
 	}}
 }
@@ -587,6 +627,22 @@ func (m *Manager) StartTicker(ctx context.Context) {
 				m.tickMarches(tctx, now.UnixMilli())
 				m.tickBattles(tctx, now.UnixMilli())
 				cancel()
+			}
+		}
+	}()
+	go func() {
+		interval := time.Duration(m.opts.ViewportBatchMs) * time.Millisecond
+		if interval <= 0 {
+			interval = 200 * time.Millisecond
+		}
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				m.flushViewChanges()
 			}
 		}
 	}()

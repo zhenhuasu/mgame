@@ -63,11 +63,12 @@ func (g *Pool) forwarder() Forwarder {
 	return g.fwd
 }
 
-// UpdateRole 上报战力/等级两条覆盖更新
+// UpdateRole 上报战力/等级/击杀三条覆盖更新
 func (g *Pool) UpdateRole(uid int64, role *model.Role) bool {
 	ok := true
 	ok = g.send(uid, role, pb.RankBoard_RANK_BOARD_POWER, role.Power) && ok
 	ok = g.send(uid, role, pb.RankBoard_RANK_BOARD_LEVEL, int64(role.Level)) && ok
+	ok = g.send(uid, role, pb.RankBoard_RANK_BOARD_KILL, role.WorldKills) && ok
 	return ok
 }
 

@@ -19,6 +19,8 @@ type Tile struct {
 	X              int32  `bson:"x" json:"x"`
 	Z              int32  `bson:"z" json:"z"`
 	ChunkID        int64  `bson:"chunk_id" json:"chunk_id"`
+	MapVersion     int32  `bson:"map_version" json:"map_version"`
+	ConfigVersion  int32  `bson:"config_version" json:"config_version"`
 	OwnerRoleID    int64  `bson:"owner_role_id" json:"owner_role_id"`
 	OwnerGuildID   int64  `bson:"owner_guild_id" json:"owner_guild_id"`
 	Structure      uint8  `bson:"structure" json:"structure"`

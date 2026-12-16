@@ -395,6 +395,7 @@ message WorldBattleResult {
   int64              attacker_kills = 5;
   int64              defender_kills = 6;
   string             report         = 7;
+  int64              role_kills     = 8; // 本次事件接收角色获得的击杀数
 }
 
 message WorldOccupyResult {
@@ -465,4 +466,77 @@ message BattlePush {
   repeated int64 role_ids = 1;
   uint32         msg_id   = 2;
   bytes          payload  = 3;
+}
+
+message BattleStartUnit {
+  int64 battle_unit_id = 1;
+  int64 role_id        = 2;
+  int32 side           = 3;
+  int64 unit_id        = 4;
+  int64 count          = 5;
+  int64 hp             = 6;
+  int64 max_hp         = 7;
+  int32 morale         = 8;
+  int32 row            = 9;
+  int32 col            = 10;
+}
+
+message BattleStartReq {
+  int64                 battle_id        = 1;
+  int64                 world_id         = 2;
+  int64                 tile_id          = 3;
+  int64                 seed             = 4;
+  int32                 tick_ms          = 5;
+  int64                 max_end_at_ms    = 6;
+  int64                 attacker_role_id = 7;
+  int64                 attacker_guild_id = 8;
+  int64                 defender_role_id = 9;
+  int64                 defender_guild_id = 10;
+  repeated BattleStartUnit attacker      = 11;
+  repeated BattleStartUnit defender      = 12;
+}
+message BattleStartAck {
+  int32  code        = 1;
+  string reason      = 2;
+  int64  battle_id   = 3;
+  int32  server_tick = 4;
+}
+
+message BattleCommandReq {
+  int64        battle_id   = 1;
+  int64        role_id     = 2;
+  int64        caster_id   = 3;
+  int64        skill_id    = 4;
+  int64        target_id   = 5;
+  int64        client_seq  = 6;
+  int32        client_tick = 7;
+  BattleAction action      = 8;
+}
+message BattleCommandAck {
+  int32  code        = 1;
+  string reason      = 2;
+  int64  battle_id   = 3;
+  int64  client_seq  = 4;
+  int32  server_tick = 5;
+}
+
+message BattleStopReq {
+  int64  battle_id = 1;
+  int64  role_id   = 2;
+  string reason    = 3;
+}
+message BattleStopAck {
+  int32  code        = 1;
+  string reason      = 2;
+  int32  server_tick = 3;
+}
+
+message BattleCheckpointPush {
+  BattleSnapshotNotify snapshot = 1;
+}
+
+message BattleFinishPush {
+  int64                battle_id = 1;
+  WorldBattleResult    result    = 2;
+  BattleInfo           battle    = 3;
 }

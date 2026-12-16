@@ -16,7 +16,7 @@ func runRank(conn cellnet.Session, op, board string, offset, limit int, role *pb
 	}
 	b, ok := parseRankBoard(board)
 	if !ok {
-		log.Errorf("bad -rank-board %q (power|level)", board)
+		log.Errorf("bad -rank-board %q (power|level|kill)", board)
 		exit(1)
 	}
 	var roleID int64
@@ -51,6 +51,8 @@ func parseRankBoard(s string) (pb.RankBoard, bool) {
 		return pb.RankBoard_RANK_BOARD_POWER, true
 	case "level":
 		return pb.RankBoard_RANK_BOARD_LEVEL, true
+	case "kill":
+		return pb.RankBoard_RANK_BOARD_KILL, true
 	}
 	return pb.RankBoard_RANK_BOARD_NONE, false
 }

@@ -25,6 +25,9 @@ func registerWorldHandlers(h *Handler) {
 	h.registerAuthed(&pb.MarchListReq{}, h.onMarchList)
 	h.registerAuthed(&pb.BattleCastReq{}, h.onBattleCast)
 	h.registerAuthed(&pb.BattleActionReq{}, h.onBattleAction)
+	h.registerAuthed(&pb.BattleSnapshotReq{}, h.onBattleSnapshot)
+	h.registerAuthed(&pb.BattleReplayReq{}, h.onBattleReplay)
+	h.registerAuthed(&pb.BattleSpectateReq{}, h.onBattleSpectate)
 	h.registerAuthed(&pb.WorldUnitListReq{}, h.onWorldUnitList)
 }
 
@@ -110,6 +113,18 @@ func (h *Handler) onBattleCast(ev cellnet.Event, rc svcproc.TransmitContext) {
 
 func (h *Handler) onBattleAction(ev cellnet.Event, rc svcproc.TransmitContext) {
 	h.forwardRoleMessage(ev.Session(), rc, ev.Message(), errAckBattleAction, h.worldSender(), "world unavailable")
+}
+
+func (h *Handler) onBattleSnapshot(ev cellnet.Event, rc svcproc.TransmitContext) {
+	h.forwardRoleMessage(ev.Session(), rc, ev.Message(), errAckBattleSnapshot, h.worldSender(), "world unavailable")
+}
+
+func (h *Handler) onBattleReplay(ev cellnet.Event, rc svcproc.TransmitContext) {
+	h.forwardRoleMessage(ev.Session(), rc, ev.Message(), errAckBattleReplay, h.worldSender(), "world unavailable")
+}
+
+func (h *Handler) onBattleSpectate(ev cellnet.Event, rc svcproc.TransmitContext) {
+	h.forwardRoleMessage(ev.Session(), rc, ev.Message(), errAckBattleSpectate, h.worldSender(), "world unavailable")
 }
 
 // ApplyWorldEvent 结算 world 可靠事件；返回 0 表示已落库。
@@ -221,6 +236,18 @@ func errAckBattleCast(reason string) interface{} {
 
 func errAckBattleAction(reason string) interface{} {
 	return &pb.BattleActionAck{Code: 1, Reason: reason}
+}
+
+func errAckBattleSnapshot(reason string) interface{} {
+	return &pb.BattleSnapshotAck{Code: 1, Reason: reason}
+}
+
+func errAckBattleReplay(reason string) interface{} {
+	return &pb.BattleReplayAck{Code: 1, Reason: reason}
+}
+
+func errAckBattleSpectate(reason string) interface{} {
+	return &pb.BattleSpectateAck{Code: 1, Reason: reason}
 }
 
 func errAckWorldUnitList(reason string) interface{} {

@@ -5,6 +5,7 @@ type Board int32
 const (
 	BoardPower Board = 1
 	BoardLevel Board = 2
+	BoardKill  Board = 3
 )
 
 func (b Board) Key() (string, bool) {
@@ -13,6 +14,8 @@ func (b Board) Key() (string, bool) {
 		return "power", true
 	case BoardLevel:
 		return "level", true
+	case BoardKill:
+		return "kill", true
 	default:
 		return "", false
 	}

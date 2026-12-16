@@ -22,6 +22,7 @@ const (
 	ServiceActivity = "activity"
 	ServicePay      = "pay"
 	ServiceWorld    = "world"
+	ServiceBattle   = "battle"
 	ServiceCenter   = "center"
 )
 

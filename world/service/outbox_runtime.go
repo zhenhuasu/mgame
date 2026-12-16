@@ -21,15 +21,19 @@ func (m *Manager) flushOutbox(ctx context.Context) {
 	}
 	for _, rec := range events {
 		if rec.Attempts >= int32(m.outboxMaxAttempts()) {
-			if err := m.repo.AckOutbox(ctx, rec.EventID); err != nil {
-				log.Warnf("world drop outbox event=%d: %v", rec.EventID, err)
+			if err := m.repo.MarkOutboxDead(ctx, rec.EventID, "max attempts exceeded"); err != nil {
+				log.Warnf("world mark outbox dead event=%d: %v", rec.EventID, err)
 			}
 			continue
 		}
 		ev := &pb.WorldEvent{}
 		if err := ev.Unmarshal(rec.Payload); err != nil {
 			log.Warnf("world decode outbox event=%d: %v", rec.EventID, err)
-			_ = m.repo.MarkOutboxAttempt(ctx, rec.EventID, int32(m.outboxMaxAttempts()), time.Now().Add(time.Hour).UnixMilli())
+			if rec.Attempts+1 >= int32(m.outboxMaxAttempts()) {
+				_ = m.repo.MarkOutboxDead(ctx, rec.EventID, "decode failed: "+err.Error())
+			} else {
+				_ = m.repo.MarkOutboxAttempt(ctx, rec.EventID, rec.Attempts+1, time.Now().Add(m.opts.Outbox.Retry).UnixMilli())
+			}
 			continue
 		}
 		m.notifier.WorldEvent(ev.RoleId, ev)

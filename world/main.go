@@ -96,10 +96,15 @@ func main() {
 	}
 	ccancel()
 
+	if cfg.Battle.Mode == "remote" {
+		log.Warnf("battle.mode=remote is configured but remote battle runtime is not enabled; falling back to local")
+	}
 	mgr := service.New(worldCfg, gen, r, service.Options{
-		WorldID:           cfg.WorldID,
-		MapVersion:        cfg.MapVersion,
-		MaxViewportRadius: cfg.MaxViewportRadius,
+		WorldID:            cfg.WorldID,
+		MapVersion:         cfg.MapVersion,
+		WorldConfigVersion: cfg.WorldConfigVersion,
+		MaxViewportRadius:  cfg.MaxViewportRadius,
+		ViewportBatchMs:    cfg.ViewportBatchMs,
 		March: service.WorldMarchOptions{
 			MsPerTile:       cfg.March.MsPerTile,
 			MaxPerRole:      cfg.March.MaxPerRole,
@@ -108,9 +113,13 @@ func main() {
 			CollectMaxMs:    cfg.March.CollectMaxMs,
 		},
 		Battle: service.BattleOptions{
-			TickMs:      cfg.Battle.TickMs,
-			MaxDuration: time.Duration(cfg.Battle.MaxDurationS) * time.Second,
-			Remote:      cfg.Battle.Remote,
+			TickMs:                 cfg.Battle.TickMs,
+			MaxDuration:            time.Duration(cfg.Battle.MaxDurationS) * time.Second,
+			Remote:                 cfg.Battle.Mode == "remote",
+			MaxCommandsPerTick:     cfg.Battle.MaxCommandsPerTick,
+			MaxCommandsPerRoleTick: cfg.Battle.MaxCommandsPerRoleTick,
+			ReplayEnabled:          cfg.Replay.Enabled,
+			KeyframeTicks:          cfg.Replay.KeyframeTicks,
 		},
 		Outbox: service.OutboxOptions{
 			Retry:       time.Duration(cfg.Outbox.RetryMs) * time.Millisecond,

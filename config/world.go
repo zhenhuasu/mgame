@@ -19,8 +19,21 @@ type World struct {
 	WorldID int64 `yaml:"worldId"`
 	// 地图版本；变化时必须递增，并会改变静态地形
 	MapVersion int32 `yaml:"mapVersion"`
+	// 世界配置版本；地形/据点/静态规则变化时递增，启动时与 world_meta 校验
+	WorldConfigVersion int32 `yaml:"worldConfigVersion"`
 	// 地图 chunk 边长；必须能整除地图宽高
 	ChunkSize int32 `yaml:"chunkSize"`
+	// 单进程逻辑分片数与 worker 数（不涉及多实例 owner 迁移）
+	ChunkShards          int   `yaml:"chunkShards"`
+	RoleShards           int   `yaml:"roleShards"`
+	BattleShards         int   `yaml:"battleShards"`
+	PathWorkers          int   `yaml:"pathWorkers"`
+	PersistWorkers       int   `yaml:"persistWorkers"`
+	PersistBatch         int   `yaml:"persistBatch"`
+	PersistIntervalMs    int64 `yaml:"persistIntervalMs"`
+	ViewportBatchMs      int64 `yaml:"viewportBatchMs"`
+	CheckpointTicks      int32 `yaml:"checkpointTicks"`
+	CheckpointIntervalMs int64 `yaml:"checkpointIntervalMs"`
 	// 客户端一次视口请求允许的最大 chunk 半径
 	MaxViewportRadius int32 `yaml:"maxViewportRadius"`
 	// game↔world 共享密钥（RegisterWorld HMAC；空 = 不校验，仅联调）
@@ -40,6 +53,7 @@ type World struct {
 	// 行军/战斗/采集参数
 	March  WorldMarch  `yaml:"march"`
 	Battle WorldBattle `yaml:"battle"`
+	Replay WorldReplay `yaml:"replay"`
 	// world → game 可靠事件 outbox 参数
 	Outbox WorldOutbox `yaml:"outbox"`
 }
@@ -57,7 +71,24 @@ type WorldMarch struct {
 type WorldBattle struct {
 	TickMs       int64 `yaml:"tickMs"`
 	MaxDurationS int64 `yaml:"maxDurationSeconds"`
-	Remote       bool  `yaml:"remote"`
+	// Mode=local 在 world 内运行；remote 通过 battle 服务运行，失败可回退 local。
+	Mode string `yaml:"mode"`
+	// Remote 兼容旧配置；mode 为空且 remote=true 时等价 mode=remote。
+	Remote bool `yaml:"remote"`
+	// battle 服务地址（registry 未启用时使用）与共享密钥
+	Servers   []string `yaml:"servers"`
+	Secret    string   `yaml:"secret"`
+	ServiceID string   `yaml:"serviceId"`
+	// 每 tick 最大指令数与单角色上限
+	MaxCommandsPerTick     int32 `yaml:"maxCommandsPerTick"`
+	MaxCommandsPerRoleTick int32 `yaml:"maxCommandsPerRoleTick"`
+}
+
+// WorldReplay 战斗回放/指令日志参数。
+type WorldReplay struct {
+	Enabled       bool  `yaml:"enabled"`
+	RetentionDays int32 `yaml:"retentionDays"`
+	KeyframeTicks int32 `yaml:"keyframeTicks"`
 }
 
 // WorldOutbox 可靠事件参数。
@@ -91,6 +122,34 @@ func (b *WorldBattle) ApplyDefaults() {
 	}
 	if b.MaxDurationS <= 0 {
 		b.MaxDurationS = 30 * 60
+	}
+	if b.Mode == "" {
+		if b.Remote {
+			b.Mode = "remote"
+		} else {
+			b.Mode = "local"
+		}
+	}
+	if b.Mode != "local" && b.Mode != "remote" {
+		b.Mode = "local"
+	}
+	if b.MaxCommandsPerTick <= 0 {
+		b.MaxCommandsPerTick = 8
+	}
+	if b.MaxCommandsPerRoleTick <= 0 {
+		b.MaxCommandsPerRoleTick = 4
+	}
+	if b.ServiceID == "" {
+		b.ServiceID = "battle-1"
+	}
+}
+
+func (r *WorldReplay) ApplyDefaults() {
+	if r.RetentionDays <= 0 {
+		r.RetentionDays = 7
+	}
+	if r.KeyframeTicks <= 0 {
+		r.KeyframeTicks = 50
 	}
 }
 
@@ -140,7 +199,41 @@ func LoadWorld(path string) (*World, error) {
 	cfg.Mongo.ApplyDefaults()
 	cfg.March.ApplyDefaults()
 	cfg.Battle.ApplyDefaults()
+	cfg.Replay.ApplyDefaults()
 	cfg.Outbox.ApplyDefaults()
+	if cfg.WorldConfigVersion <= 0 {
+		cfg.WorldConfigVersion = 1
+	}
+	if cfg.ChunkShards <= 0 {
+		cfg.ChunkShards = 16
+	}
+	if cfg.RoleShards <= 0 {
+		cfg.RoleShards = 16
+	}
+	if cfg.BattleShards <= 0 {
+		cfg.BattleShards = 8
+	}
+	if cfg.PathWorkers <= 0 {
+		cfg.PathWorkers = 4
+	}
+	if cfg.PersistWorkers <= 0 {
+		cfg.PersistWorkers = 2
+	}
+	if cfg.PersistBatch <= 0 {
+		cfg.PersistBatch = 256
+	}
+	if cfg.PersistIntervalMs <= 0 {
+		cfg.PersistIntervalMs = 1000
+	}
+	if cfg.ViewportBatchMs <= 0 {
+		cfg.ViewportBatchMs = 200
+	}
+	if cfg.CheckpointTicks <= 0 {
+		cfg.CheckpointTicks = 10
+	}
+	if cfg.CheckpointIntervalMs <= 0 {
+		cfg.CheckpointIntervalMs = 2000
+	}
 	if cfg.WorldID <= 0 {
 		cfg.WorldID = 1
 	}

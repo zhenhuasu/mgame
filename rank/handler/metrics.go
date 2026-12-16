@@ -31,6 +31,8 @@ func boardLabel(b model.Board) string {
 		return "power"
 	case model.BoardLevel:
 		return "level"
+	case model.BoardKill:
+		return "kill"
 	default:
 		return "unknown"
 	}
@@ -42,6 +44,8 @@ func pbBoardLabel(b pb.RankBoard) string {
 		return "power"
 	case pb.RankBoard_RANK_BOARD_LEVEL:
 		return "level"
+	case pb.RankBoard_RANK_BOARD_KILL:
+		return "kill"
 	default:
 		return "unknown"
 	}

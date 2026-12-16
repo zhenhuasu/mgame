@@ -12,7 +12,7 @@ import (
 
 func (h *Handler) onBattleCast(ev cellnet.Event, rc svcproc.TransmitContext) {
 	req := ev.Message().(*pb.BattleCastReq)
-	tick, err := h.mgr.CastBattle(rc.RoleID, req.BattleId, req.CasterId, req.SkillId, req.TargetId, req.ClientSeq)
+	tick, err := h.mgr.CastBattle(rc.RoleID, req.BattleId, req.CasterId, req.SkillId, req.TargetId, req.ClientSeq, req.ClientTick)
 	if err != nil {
 		h.reply(ev.Session(), rc.UID, &pb.BattleCastAck{Code: 1, Reason: err.Error(), BattleId: req.BattleId, ClientSeq: req.ClientSeq})
 		return
@@ -48,4 +48,35 @@ func (h *Handler) onWorldEventAck(ev cellnet.Event) {
 	if err := h.mgr.AckOutbox(ctx, msg.EventId); err != nil {
 		log.Warnf("world ack outbox event=%d: %v", msg.EventId, err)
 	}
+}
+
+func (h *Handler) onBattleSnapshot(ev cellnet.Event, rc svcproc.TransmitContext) {
+	req := ev.Message().(*pb.BattleSnapshotReq)
+	snapshot, err := h.mgr.BattleSnapshot(rc.RoleID, req.BattleId)
+	if err != nil {
+		h.reply(ev.Session(), rc.UID, &pb.BattleSnapshotAck{Code: 1, Reason: err.Error()})
+		return
+	}
+	h.reply(ev.Session(), rc.UID, &pb.BattleSnapshotAck{Code: 0, Snapshot: snapshot})
+}
+
+func (h *Handler) onBattleReplay(ev cellnet.Event, rc svcproc.TransmitContext) {
+	req := ev.Message().(*pb.BattleReplayReq)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ack, err := h.mgr.BattleReplay(ctx, rc.RoleID, req.BattleId, req.FromTick, req.Limit)
+	if err != nil {
+		h.reply(ev.Session(), rc.UID, &pb.BattleReplayAck{Code: 1, Reason: err.Error()})
+		return
+	}
+	h.reply(ev.Session(), rc.UID, ack)
+}
+
+func (h *Handler) onBattleSpectate(ev cellnet.Event, rc svcproc.TransmitContext) {
+	req := ev.Message().(*pb.BattleSpectateReq)
+	if err := h.mgr.SpectateBattle(rc.RoleID, req.BattleId, req.Stop); err != nil {
+		h.reply(ev.Session(), rc.UID, &pb.BattleSpectateAck{Code: 1, Reason: err.Error(), BattleId: req.BattleId})
+		return
+	}
+	h.reply(ev.Session(), rc.UID, &pb.BattleSpectateAck{Code: 0, BattleId: req.BattleId})
 }

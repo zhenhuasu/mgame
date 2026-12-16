@@ -130,18 +130,24 @@ func (m *UserManager) UnlockWorldUnits(ctx context.Context, uid, roleID, clientS
 	return nil
 }
 
-// ApplyWorldEvent 结算 world 的可靠事件。当前只处理在线角色；离线事件需后续 outbox 补投。
+// ApplyWorldEvent 结算 world 的可靠事件；在线角色走内存态，离线角色回源 Mongo 后按 world_id 结算。
 func (m *UserManager) ApplyWorldEvent(ctx context.Context, roleID int64, ev *pb.WorldEvent) error {
 	if ev == nil {
 		return fmt.Errorf("event required")
 	}
-	uid, ok := m.online.FindByRole(roleID)
-	if !ok {
-		return fmt.Errorf("role %d offline", roleID)
-	}
+	online := true
+	uid := mustFindUID(m, roleID)
 	role, ok := m.online.OnlineRole(uid)
 	if !ok || role.ID != roleID {
-		return fmt.Errorf("role %d offline", roleID)
+		online = false
+		loaded, found, err := m.repos.Roles.LoadRoleByID(ctx, roleID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("role %d not found", roleID)
+		}
+		role = loaded
 	}
 	if containsWorldEvent(role.WorldEvents, ev.EventId) {
 		return nil
@@ -158,8 +164,19 @@ func (m *UserManager) ApplyWorldEvent(ctx context.Context, roleID int64, ev *pb.
 		if persistErr := m.repos.World.UpdateRoleWorld(ctx, role); persistErr != nil {
 			log.Warnf("rollback world event id=%d: %v", ev.EventId, persistErr)
 		}
+		return err
 	}
-	return err
+	if !online {
+		log.Infof("world event settled offline role=%d event=%d type=%d", roleID, ev.EventId, ev.Type)
+	} else if ev.Type == pb.WorldEventType_WORLD_EVENT_BATTLE {
+		m.notifyProgress(uid, role, 0)
+	}
+	return nil
+}
+
+func mustFindUID(m *UserManager, roleID int64) int64 {
+	uid, _ := m.online.FindByRole(roleID)
+	return uid
 }
 
 func (m *UserManager) applyWorldEvent(ctx context.Context, role *model.Role, ev *pb.WorldEvent) error {
@@ -179,8 +196,16 @@ func (m *UserManager) applyWorldEvent(ctx context.Context, role *model.Role, ev 
 			return err
 		}
 		return nil
-	case pb.WorldEventType_WORLD_EVENT_BATTLE, pb.WorldEventType_WORLD_EVENT_OCCUPY,
-		pb.WorldEventType_WORLD_EVENT_WITHDRAW:
+	case pb.WorldEventType_WORLD_EVENT_BATTLE:
+		if b := ev.GetBattle(); b != nil && b.GetRoleKills() > 0 {
+			role.WorldKills += b.GetRoleKills()
+			if err := m.repos.World.UpdateRoleWorld(ctx, role); err != nil {
+				role.WorldKills -= b.GetRoleKills()
+				return err
+			}
+		}
+		return nil
+	case pb.WorldEventType_WORLD_EVENT_OCCUPY, pb.WorldEventType_WORLD_EVENT_WITHDRAW:
 		return nil
 	default:
 		return nil

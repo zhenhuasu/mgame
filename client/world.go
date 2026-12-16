@@ -12,20 +12,24 @@ import (
 )
 
 type worldOpts struct {
-	op        string
-	centerX   int32
-	centerZ   int32
-	radius    int32
-	tileID    int64
-	units     string
-	marchID   int64
-	purpose   string
-	battleID  int64
-	casterID  int64
-	skillID   int64
-	targetID  int64
-	action    string
-	clientSeq int64
+	op         string
+	centerX    int32
+	centerZ    int32
+	radius     int32
+	tileID     int64
+	units      string
+	marchID    int64
+	purpose    string
+	battleID   int64
+	casterID   int64
+	skillID    int64
+	targetID   int64
+	action     string
+	clientSeq  int64
+	clientTick int32
+	fromTick   int32
+	limit      int32
+	stop       bool
 }
 
 func runWorld(conn cellnet.Session, o worldOpts, waitFor func(string, time.Duration) (interface{}, bool), exit func(int)) {
@@ -153,7 +157,7 @@ func runWorld(conn cellnet.Session, o worldOpts, waitFor func(string, time.Durat
 	case "battle-cast":
 		conn.Send(&pb.BattleCastReq{
 			BattleId: o.battleID, CasterId: o.casterID,
-			SkillId: o.skillID, TargetId: o.targetID, ClientSeq: o.clientSeq,
+			SkillId: o.skillID, TargetId: o.targetID, ClientSeq: o.clientSeq, ClientTick: o.clientTick,
 		})
 		raw, ok := waitFor("battlecastack", 3*time.Second)
 		if !ok {
@@ -183,6 +187,53 @@ func runWorld(conn cellnet.Session, o worldOpts, waitFor func(string, time.Durat
 		}
 		log.Infof("battle action battle=%d tick=%d", ack.BattleId, ack.ServerTick)
 
+	case "battle-snapshot":
+		conn.Send(&pb.BattleSnapshotReq{BattleId: o.battleID, ClientSeq: o.clientSeq})
+		raw, ok := waitFor("battlesnapshotack", 3*time.Second)
+		if !ok {
+			log.Errorf("battle snapshot ack timeout")
+			exit(1)
+		}
+		ack := raw.(*pb.BattleSnapshotAck)
+		if ack.Code != 0 {
+			log.Errorf("battle snapshot failed code=%d reason=%q", ack.Code, ack.Reason)
+			exit(1)
+		}
+		printBattleSnapshot(ack.Snapshot)
+
+	case "battle-replay":
+		conn.Send(&pb.BattleReplayReq{BattleId: o.battleID, FromTick: o.fromTick, Limit: o.limit})
+		raw, ok := waitFor("battlereplayack", 5*time.Second)
+		if !ok {
+			log.Errorf("battle replay ack timeout")
+			exit(1)
+		}
+		ack := raw.(*pb.BattleReplayAck)
+		if ack.Code != 0 {
+			log.Errorf("battle replay failed code=%d reason=%q", ack.Code, ack.Reason)
+			exit(1)
+		}
+		if b := ack.Battle; b != nil {
+			log.Infof("battle replay battle=%d tile=%d state=%s ticks=%d", b.BattleId, b.TileId, b.State.String(), b.ServerTick)
+		}
+		for _, f := range ack.Frames {
+			log.Infof("battle replay frame tick=%d units=%d events=%d commands=%d", f.Tick, len(f.GetSnapshot().GetUnits()), len(f.GetSnapshot().GetEvents()), len(f.Commands))
+		}
+
+	case "battle-spectate":
+		conn.Send(&pb.BattleSpectateReq{BattleId: o.battleID, Stop: o.stop})
+		raw, ok := waitFor("battlespectateack", 3*time.Second)
+		if !ok {
+			log.Errorf("battle spectate ack timeout")
+			exit(1)
+		}
+		ack := raw.(*pb.BattleSpectateAck)
+		if ack.Code != 0 {
+			log.Errorf("battle spectate failed code=%d reason=%q", ack.Code, ack.Reason)
+			exit(1)
+		}
+		log.Infof("battle spectate battle=%d stop=%t", ack.BattleId, o.stop)
+
 	case "tile":
 		conn.Send(&pb.TileDetailReq{TileId: o.tileID})
 		raw, ok := waitFor("worldtiledetailack", 3*time.Second)
@@ -205,8 +256,27 @@ func runWorld(conn cellnet.Session, o worldOpts, waitFor func(string, time.Durat
 		}
 
 	default:
-		log.Errorf("unknown world op %q (want sync|viewport|tile|march-create|march-cancel|march-list|battle-cast|battle-action)", o.op)
+		log.Errorf("unknown world op %q (want sync|viewport|tile|march-create|march-cancel|march-list|battle-cast|battle-action|battle-snapshot|battle-replay|battle-spectate)", o.op)
 		exit(1)
+	}
+}
+
+func printBattleSnapshot(s *pb.BattleSnapshotNotify) {
+	if s == nil || s.Battle == nil {
+		log.Infof("battle snapshot empty")
+		return
+	}
+	b := s.Battle
+	log.Infof("battle id=%d tile=%d state=%s tick=%d attacker=%d defender=%d units=%d events=%d casts=%d",
+		b.BattleId, b.TileId, b.State.String(), b.ServerTick, b.AttackerRoleId, b.DefenderRoleId,
+		len(s.Units), len(s.Events), len(s.CastResults))
+	for _, u := range s.Units {
+		log.Infof("  unit id=%d role=%d side=%d unit=%d count=%d hp=%d/%d row=%d col=%d retreat=%t next=%d",
+			u.BattleUnitId, u.RoleId, u.Side, u.UnitId, u.Count, u.Hp, u.MaxHp, u.Row, u.Col, u.Retreating, u.NextAttackTick)
+	}
+	for _, c := range s.CastResults {
+		log.Infof("  cast tick=%d role=%d caster=%d skill=%d target=%d seq=%d code=%d reason=%q",
+			c.ServerTick, c.RoleId, c.CasterId, c.SkillId, c.TargetId, c.ClientSeq, c.Code, c.Reason)
 	}
 }
 

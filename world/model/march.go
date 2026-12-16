@@ -46,16 +46,21 @@ type March struct {
 	ToTileID       int64        `bson:"to_tile_id" json:"to_tile_id"`
 	Path           []int32      `bson:"path" json:"path"`
 	PathVersion    int32        `bson:"path_version" json:"path_version"`
+	MapVersion     int32        `bson:"map_version" json:"map_version"`
+	ConfigVersion  int32        `bson:"config_version" json:"config_version"`
 	Purpose        MarchPurpose `bson:"purpose" json:"purpose"`
 	Units          []UnitStack  `bson:"units" json:"units"`
 	Speed          int32        `bson:"speed" json:"speed"`
 	DepartAtMS     int64        `bson:"depart_at_ms" json:"depart_at_ms"`
 	ArriveAtMS     int64        `bson:"arrive_at_ms" json:"arrive_at_ms"`
 	CollectEndMS   int64        `bson:"collect_end_ms,omitempty" json:"collect_end_ms,omitempty"`
+	ReturnPath     []int32      `bson:"return_path,omitempty" json:"return_path,omitempty"`
+	ReturnStartMS  int64        `bson:"return_start_ms,omitempty" json:"return_start_ms,omitempty"`
 	ReturnArriveMS int64        `bson:"return_arrive_ms,omitempty" json:"return_arrive_ms,omitempty"`
 	State          MarchState   `bson:"state" json:"state"`
 	BattleID       int64        `bson:"battle_id" json:"battle_id"`
 	ClientSeq      int64        `bson:"client_seq" json:"client_seq"`
+	ClientTick     int32        `bson:"client_tick,omitempty" json:"client_tick,omitempty"`
 	Version        uint32       `bson:"version" json:"version"`
 	Loot           []Loot       `bson:"loot,omitempty" json:"loot,omitempty"`
 	CreatedAtMS    int64        `bson:"created_at_ms" json:"created_at_ms"`

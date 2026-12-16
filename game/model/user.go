@@ -41,4 +41,6 @@ type Role struct {
 	WorldLocks []RoleWorldLock `json:"world_locks,omitempty"`
 	// WorldEvents 最近已结算 world 事件 ID（幂等去重，内嵌 roles.world_events）
 	WorldEvents []int64 `json:"world_events,omitempty"`
+	// WorldKills 大地图累计击杀数（内嵌 roles.world_kills）
+	WorldKills int64 `json:"world_kills,omitempty"`
 }

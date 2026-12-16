@@ -46,6 +46,7 @@ type roleDoc struct {
 	WorldUnits  []roleWorldUnitDoc `bson:"world_units,omitempty"`
 	WorldLocks  []roleWorldLockDoc `bson:"world_locks,omitempty"`
 	WorldEvents []int64            `bson:"world_events,omitempty"`
+	WorldKills  int64              `bson:"world_kills,omitempty"`
 	CreatedAt   time.Time          `bson:"created_at"`
 	UpdatedAt   time.Time          `bson:"updated_at"`
 }

@@ -200,6 +200,8 @@ func run(o *cliOptions) {
 			units: o.worldUnits, marchID: o.worldMarchID, purpose: o.worldPurpose,
 			battleID: o.worldBattleID, casterID: o.worldCasterID, skillID: o.worldSkillID,
 			targetID: o.worldTargetID, action: o.worldAction, clientSeq: o.worldClientSeq,
+			clientTick: int32(o.worldClientTick), fromTick: int32(o.worldFromTick),
+			limit: int32(o.worldLimit), stop: o.worldStop,
 		}, waitFor, exit)
 	}
 	if o.guildOp != "" {

@@ -14,6 +14,7 @@ import (
 type fakeRepo struct {
 	tiles  map[int64]model.Tile
 	cities map[int64]model.City
+	meta   *model.WorldMeta
 }
 
 func newFakeRepo() *fakeRepo {
@@ -21,6 +22,17 @@ func newFakeRepo() *fakeRepo {
 }
 
 func (r *fakeRepo) EnsureIndexes(context.Context) error { return nil }
+func (r *fakeRepo) LoadWorldMeta(context.Context, int64) (*model.WorldMeta, bool, error) {
+	if r.meta == nil {
+		return nil, false, nil
+	}
+	return r.meta, true, nil
+}
+func (r *fakeRepo) SaveWorldMeta(_ context.Context, meta *model.WorldMeta) error {
+	copied := *meta
+	r.meta = &copied
+	return nil
+}
 func (r *fakeRepo) LoadTiles(context.Context, int64) ([]model.Tile, error) {
 	out := make([]model.Tile, 0, len(r.tiles))
 	for _, t := range r.tiles {
@@ -69,7 +81,14 @@ func (r *fakeRepo) SaveTile(_ context.Context, t *model.Tile) error {
 	r.tiles[t.TileID] = *t
 	return nil
 }
-func (r *fakeRepo) CacheTile(context.Context, *model.Tile) error { return nil }
+func (r *fakeRepo) SaveTiles(_ context.Context, tiles []*model.Tile) error {
+	for _, tile := range tiles {
+		r.tiles[tile.TileID] = *tile
+	}
+	return nil
+}
+func (r *fakeRepo) CacheTile(context.Context, *model.Tile) error    { return nil }
+func (r *fakeRepo) CacheTiles(context.Context, []*model.Tile) error { return nil }
 
 func newTestManager(t *testing.T) *Manager {
 	t.Helper()
@@ -156,11 +175,26 @@ func (r *fakeRepo) NextID(context.Context, int64, string) (int64, error) { retur
 func (r *fakeRepo) LoadActiveMarches(context.Context, int64) ([]model.March, error) {
 	return nil, nil
 }
-func (r *fakeRepo) SaveMarch(context.Context, *model.March) error { return nil }
+func (r *fakeRepo) SaveMarch(context.Context, *model.March) error        { return nil }
+func (r *fakeRepo) CacheMarch(context.Context, *model.March) error       { return nil }
+func (r *fakeRepo) DeleteMarchCache(context.Context, int64, int64) error { return nil }
 func (r *fakeRepo) LoadActiveBattles(context.Context, int64) ([]model.Battle, error) {
 	return nil, nil
 }
-func (r *fakeRepo) SaveBattle(context.Context, *model.Battle) error      { return nil }
+func (r *fakeRepo) GetBattle(context.Context, int64, int64) (*model.Battle, bool, error) {
+	return nil, false, nil
+}
+func (r *fakeRepo) SaveBattle(context.Context, *model.Battle) error               { return nil }
+func (r *fakeRepo) CacheBattle(context.Context, *model.Battle) error              { return nil }
+func (r *fakeRepo) DeleteBattleCache(context.Context, int64, int64) error         { return nil }
+func (r *fakeRepo) SaveBattleCommand(context.Context, *model.BattleCommand) error { return nil }
+func (r *fakeRepo) LoadBattleCommands(context.Context, int64) ([]model.BattleCommand, error) {
+	return nil, nil
+}
+func (r *fakeRepo) SaveBattleReplayFrame(context.Context, *model.BattleReplayFrame) error { return nil }
+func (r *fakeRepo) LoadBattleReplayFrames(context.Context, int64, int32, int32) ([]model.BattleReplayFrame, error) {
+	return nil, nil
+}
 func (r *fakeRepo) SaveOutbox(context.Context, *model.OutboxEvent) error { return nil }
 func (r *fakeRepo) ListOutbox(context.Context, int64, int) ([]model.OutboxEvent, error) {
 	return nil, nil
@@ -168,4 +202,14 @@ func (r *fakeRepo) ListOutbox(context.Context, int64, int) ([]model.OutboxEvent,
 func (r *fakeRepo) AckOutbox(context.Context, int64) error { return nil }
 func (r *fakeRepo) MarkOutboxAttempt(context.Context, int64, int32, int64) error {
 	return nil
+}
+func (r *fakeRepo) MarkOutboxDead(context.Context, int64, string) error { return nil }
+
+func TestWorldMetaMismatchFailsFast(t *testing.T) {
+	m := newTestManager(t)
+	r := m.repo.(*fakeRepo)
+	r.meta = &model.WorldMeta{WorldID: 1, MapVersion: 2, WorldConfigVersion: 1, TerrainHash: "other"}
+	if err := m.Load(context.Background()); err == nil {
+		t.Fatal("expected world meta mismatch")
+	}
 }

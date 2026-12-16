@@ -33,12 +33,14 @@ var (
 
 // Options 是 world 业务不可变配置。
 type Options struct {
-	WorldID           int64
-	MapVersion        int32
-	MaxViewportRadius int32
-	March             WorldMarchOptions
-	Battle            BattleOptions
-	Outbox            OutboxOptions
+	WorldID            int64
+	MapVersion         int32
+	WorldConfigVersion int32
+	MaxViewportRadius  int32
+	ViewportBatchMs    int64
+	March              WorldMarchOptions
+	Battle             BattleOptions
+	Outbox             OutboxOptions
 }
 
 // WorldMarchOptions 是行军/采集参数。
@@ -52,9 +54,13 @@ type WorldMarchOptions struct {
 
 // BattleOptions 是实时战斗参数。
 type BattleOptions struct {
-	TickMs      int64
-	MaxDuration time.Duration
-	Remote      bool
+	TickMs                 int64
+	MaxDuration            time.Duration
+	Remote                 bool
+	MaxCommandsPerTick     int32
+	MaxCommandsPerRoleTick int32
+	ReplayEnabled          bool
+	KeyframeTicks          int32
 }
 
 // OutboxOptions 是可靠事件参数。
@@ -85,6 +91,15 @@ func (o *Options) applyDefaults() {
 	}
 	if o.Battle.MaxDuration <= 0 {
 		o.Battle.MaxDuration = 30 * time.Minute
+	}
+	if o.Battle.MaxCommandsPerTick <= 0 {
+		o.Battle.MaxCommandsPerTick = 8
+	}
+	if o.Battle.MaxCommandsPerRoleTick <= 0 {
+		o.Battle.MaxCommandsPerRoleTick = 4
+	}
+	if o.Battle.KeyframeTicks <= 0 {
+		o.Battle.KeyframeTicks = 50
 	}
 	if o.Outbox.Retry <= 0 {
 		o.Outbox.Retry = 2 * time.Second
@@ -117,8 +132,12 @@ type Manager struct {
 	battleByTile  map[int64]int64
 	casts         map[int64][]pendingCast
 	notifier      Notifier
-	views         map[int64]*viewSub
+	views         map[int64]map[int64]struct{}
 	outboxSeq     int64
+
+	viewMu      sync.Mutex
+	viewSubs    map[int64]*viewSub
+	dirtyChunks map[int64]struct{}
 }
 
 // New 创建世界管理器。静态地形在构造时一次性生成。
@@ -138,7 +157,9 @@ func New(world *worldpb.World, gen *mapgen.Generator, r repo.Repo, opts Options)
 		battles:       make(map[int64]*model.Battle),
 		battleByTile:  make(map[int64]int64),
 		casts:         make(map[int64][]pendingCast),
-		views:         make(map[int64]*viewSub),
+		views:         make(map[int64]map[int64]struct{}),
+		viewSubs:      make(map[int64]*viewSub),
+		dirtyChunks:   make(map[int64]struct{}),
 	}
 }
 
@@ -161,6 +182,9 @@ func (m *Manager) SetNotifier(n Notifier) { m.notifier = n }
 
 // Load 从 Mongo 加载全部动态地块与主城，重建 P1 单进程内存地图。
 func (m *Manager) Load(ctx context.Context) error {
+	if err := m.ensureWorldMeta(ctx); err != nil {
+		return err
+	}
 	tiles, err := m.repo.LoadTiles(ctx, m.opts.WorldID)
 	if err != nil {
 		return fmt.Errorf("load world tiles: %w", err)
@@ -193,6 +217,35 @@ func (m *Manager) Load(ctx context.Context) error {
 	return nil
 }
 
+// ensureWorldMeta 校验静态地图与配置版本；首次启动写入基线，避免版本漂移导致客户端错图。
+func (m *Manager) ensureWorldMeta(ctx context.Context) error {
+	meta := &model.WorldMeta{
+		WorldID:            m.opts.WorldID,
+		MapVersion:         m.opts.MapVersion,
+		WorldConfigVersion: m.opts.WorldConfigVersion,
+		TerrainHash:        m.gen.Hash(),
+		ObjectHash:         m.gen.ObjectHash(),
+		UpdatedAtMS:        time.Now().UnixMilli(),
+	}
+	existing, ok, err := m.repo.LoadWorldMeta(ctx, m.opts.WorldID)
+	if err != nil {
+		return fmt.Errorf("load world meta: %w", err)
+	}
+	if !ok {
+		if err := m.repo.SaveWorldMeta(ctx, meta); err != nil {
+			return fmt.Errorf("save world meta: %w", err)
+		}
+		return nil
+	}
+	if existing.MapVersion != meta.MapVersion || existing.WorldConfigVersion != meta.WorldConfigVersion ||
+		existing.TerrainHash != meta.TerrainHash || existing.ObjectHash != meta.ObjectHash {
+		return fmt.Errorf("world meta mismatch: db(map=%d config=%d terrain=%s object=%s) config(map=%d config=%d terrain=%s object=%s)",
+			existing.MapVersion, existing.WorldConfigVersion, existing.TerrainHash, existing.ObjectHash,
+			meta.MapVersion, meta.WorldConfigVersion, meta.TerrainHash, meta.ObjectHash)
+	}
+	return nil
+}
+
 // seedObjects 把静态据点投影为默认动态地块，后续占领/守军更新仍落库。
 func (m *Manager) seedObjects(now int64) {
 	for _, obj := range m.gen.Objects() {
@@ -212,6 +265,8 @@ func (m *Manager) seedObjects(now int64) {
 			X:                  obj.X,
 			Z:                  obj.Z,
 			ChunkID:            obj.ChunkID,
+			MapVersion:         m.opts.MapVersion,
+			ConfigVersion:      m.opts.WorldConfigVersion,
 			Structure:          structure,
 			Level:              uint8(obj.Level),
 			ObjectID:           obj.TemplateID,
@@ -237,14 +292,15 @@ func (m *Manager) seedObjects(now int64) {
 // Info 返回客户端缓存世界所需的元信息。
 func (m *Manager) Info() *pb.WorldInfo {
 	return &pb.WorldInfo{
-		WorldId:      m.opts.WorldID,
-		MapVersion:   m.opts.MapVersion,
-		Width:        m.gen.Width(),
-		Height:       m.gen.Height(),
-		ChunkSize:    m.gen.ChunkSize(),
-		TerrainHash:  m.gen.Hash(),
-		ServerTimeMs: time.Now().UnixMilli(),
-		ObjectHash:   m.gen.ObjectHash(),
+		WorldId:            m.opts.WorldID,
+		MapVersion:         m.opts.MapVersion,
+		WorldConfigVersion: m.opts.WorldConfigVersion,
+		Width:              m.gen.Width(),
+		Height:             m.gen.Height(),
+		ChunkSize:          m.gen.ChunkSize(),
+		TerrainHash:        m.gen.Hash(),
+		ServerTimeMs:       time.Now().UnixMilli(),
+		ObjectHash:         m.gen.ObjectHash(),
 	}
 }
 
@@ -322,6 +378,7 @@ func (m *Manager) Viewport(ctx context.Context, roleID int64, centerX, centerZ, 
 			})
 		}
 	}
+	m.recordViewSub(roleID, cx, cy, radius)
 	return m.Info(), chunks, nil
 }
 
@@ -356,27 +413,31 @@ func (m *Manager) createCity(ctx context.Context, roleID int64, roleName string)
 		roleName = fmt.Sprintf("City-%d", roleID)
 	}
 	city := &model.City{
-		WorldID:     m.opts.WorldID,
-		RoleID:      roleID,
-		TileID:      tileID,
-		X:           x,
-		Z:           z,
-		Name:        roleName,
-		Level:       1,
-		CreatedAtMS: now,
-		UpdatedAtMS: now,
+		WorldID:       m.opts.WorldID,
+		RoleID:        roleID,
+		TileID:        tileID,
+		X:             x,
+		Z:             z,
+		MapVersion:    m.opts.MapVersion,
+		ConfigVersion: m.opts.WorldConfigVersion,
+		Name:          roleName,
+		Level:         1,
+		CreatedAtMS:   now,
+		UpdatedAtMS:   now,
 	}
 	tile := &model.Tile{
-		WorldID:     m.opts.WorldID,
-		TileID:      tileID,
-		X:           x,
-		Z:           z,
-		ChunkID:     model.TileChunkID(x, z, m.gen.ChunkSize()),
-		OwnerRoleID: roleID,
-		Structure:   uint8(model.StructureMainCity),
-		Level:       1,
-		Version:     1,
-		UpdatedAtMS: now,
+		WorldID:       m.opts.WorldID,
+		TileID:        tileID,
+		X:             x,
+		Z:             z,
+		ChunkID:       model.TileChunkID(x, z, m.gen.ChunkSize()),
+		MapVersion:    m.opts.MapVersion,
+		ConfigVersion: m.opts.WorldConfigVersion,
+		OwnerRoleID:   roleID,
+		Structure:     uint8(model.StructureMainCity),
+		Level:         1,
+		Version:       1,
+		UpdatedAtMS:   now,
 	}
 
 	if err := m.repo.InsertCity(ctx, city); err != nil {

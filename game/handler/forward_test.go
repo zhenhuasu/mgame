@@ -44,6 +44,10 @@ func (r *testRepo) LoadRoleByName(context.Context, string) (*model.Role, bool, e
 	return r.role, true, nil
 }
 
+func (r *testRepo) LoadRoleByID(context.Context, int64) (*model.Role, bool, error) {
+	return r.role, true, nil
+}
+
 func (r *testRepo) CreateRole(context.Context, *model.Role) error { return nil }
 
 func (r *testRepo) UpdateRole(_ context.Context, role *model.Role) error {
