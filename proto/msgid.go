@@ -858,6 +858,11 @@ func init() {
 	})
 	cellnet.RegisterMessageMeta(&cellnet.MessageMeta{
 		Codec: codec.MustGetCodec("gogopb"),
+		Type:  reflect.TypeOf((*WorldGuildSync)(nil)).Elem(),
+		ID:    29833,
+	})
+	cellnet.RegisterMessageMeta(&cellnet.MessageMeta{
+		Codec: codec.MustGetCodec("gogopb"),
 		Type:  reflect.TypeOf((*RegisterMail)(nil)).Elem(),
 		ID:    55287,
 	})

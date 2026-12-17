@@ -117,11 +117,13 @@ func (h *Handler) Event(roleID int64, kind int32, guildID int64, guildName strin
 }
 
 // Membership 实现 service.Notifier：成员关系变化广播给全部已握手 game
-func (h *Handler) Membership(roleID, oldGuildID, newGuildID int64) {
+func (h *Handler) Membership(roleID, oldGuildID, newGuildID int64, event, remaining int32) {
 	msg := &pb.GuildMembershipNotify{
 		RoleId:     roleID,
 		OldGuildId: oldGuildID,
 		NewGuildId: newGuildID,
+		Event:      event,
+		Remaining:  remaining,
 	}
 	for _, ses := range h.sessions {
 		ses.Send(msg)

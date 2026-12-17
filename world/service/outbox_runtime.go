@@ -26,6 +26,7 @@ func (m *Manager) flushOutbox(ctx context.Context) {
 				log.Warnf("world mark outbox dead event=%d: %v", rec.EventID, err)
 			} else {
 				outboxDeadTotal.Inc()
+				log.Errorf("world outbox dead event=%d role=%d attempts=%d", rec.EventID, rec.RoleID, rec.Attempts)
 			}
 			continue
 		}
@@ -35,15 +36,38 @@ func (m *Manager) flushOutbox(ctx context.Context) {
 			if rec.Attempts+1 >= int32(m.outboxMaxAttempts()) {
 				if err := m.repo.MarkOutboxDead(ctx, rec.EventID, "decode failed: "+err.Error()); err == nil {
 					outboxDeadTotal.Inc()
+					log.Errorf("world outbox dead event=%d decode failed: %v", rec.EventID, err)
 				}
-			} else {
-				_ = m.repo.MarkOutboxAttempt(ctx, rec.EventID, rec.Attempts+1, time.Now().Add(m.opts.Outbox.Retry).UnixMilli())
+			} else if err := m.repo.MarkOutboxAttempt(ctx, rec.EventID, rec.Attempts+1, m.outboxNextRetryMS(rec, time.Now().UnixMilli())); err != nil {
+				log.Warnf("world outbox retry event=%d: %v", rec.EventID, err)
 			}
 			continue
 		}
 		m.notifier.WorldEvent(ev.RoleId, ev)
-		_ = m.repo.MarkOutboxAttempt(ctx, rec.EventID, rec.Attempts+1, time.Now().Add(m.opts.Outbox.Retry).UnixMilli())
+		if err := m.repo.MarkOutboxAttempt(ctx, rec.EventID, rec.Attempts+1, m.outboxNextRetryMS(rec, time.Now().UnixMilli())); err != nil {
+			log.Warnf("world outbox mark attempt event=%d: %v", rec.EventID, err)
+		}
 	}
+}
+
+func (m *Manager) outboxNextRetryMS(rec model.OutboxEvent, now int64) int64 {
+	retry := m.opts.Outbox.Retry.Milliseconds()
+	if retry <= 0 {
+		retry = 2000
+	}
+	attempt := rec.Attempts
+	if attempt < 0 {
+		attempt = 0
+	}
+	if attempt > 6 {
+		attempt = 6
+	}
+	delay := retry << uint(attempt)
+	if delay > int64((5 * time.Minute).Milliseconds()) {
+		delay = int64((5 * time.Minute).Milliseconds())
+	}
+	jitter := (rec.EventID*1103515245 + now) % (delay/4 + 1)
+	return now + delay + jitter
 }
 
 // AckOutbox 标记 game 已确认的事件。
@@ -68,14 +92,14 @@ func (m *Manager) outboxMaxAttempts() int {
 	return 8
 }
 
-func (m *Manager) saveOutbox(ev *pb.WorldEvent, now int64) {
+func (m *Manager) saveOutbox(ev *pb.WorldEvent, now int64) error {
 	if ev == nil || m.repo == nil {
-		return
+		return nil
 	}
 	payload, err := ev.Marshal()
 	if err != nil {
 		log.Warnf("world encode outbox event=%d: %v", ev.EventId, err)
-		return
+		return err
 	}
 	rec := &model.OutboxEvent{
 		EventID:       ev.EventId,
@@ -90,5 +114,7 @@ func (m *Manager) saveOutbox(ev *pb.WorldEvent, now int64) {
 	}
 	if err := m.repo.SaveOutbox(context.Background(), rec); err != nil {
 		log.Warnf("world save outbox event=%d: %v", ev.EventId, err)
+		return err
 	}
+	return nil
 }

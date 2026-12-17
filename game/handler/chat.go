@@ -87,18 +87,19 @@ func (h *Handler) ResyncChatGuild() {
 }
 
 // GuildMembershipChanged 实现 game/client/guild.Forwarder：公会成员变化 → 持久化角色 guild_id → 同步 chat 房间
-func (h *Handler) GuildMembershipChanged(roleID, oldGuildID, newGuildID int64) {
+func (h *Handler) GuildMembershipChanged(roleID, oldGuildID, newGuildID int64, event, remaining int32) {
 	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	online, err := h.mgr.UpdateRoleGuild(ctx, roleID, newGuildID)
 	cancel()
 	if err != nil {
 		log.Warnf("update role guild role=%d old=%d new=%d: %v", roleID, oldGuildID, newGuildID, err)
 	}
-	if h.chat == nil {
-		return
-	}
-	if !h.chat.SyncGuild(roleID, oldGuildID, newGuildID) {
+	if h.chat != nil && !h.chat.SyncGuild(roleID, oldGuildID, newGuildID) {
 		log.Warnf("chat guild sync role=%d old=%d new=%d: chat unavailable", roleID, oldGuildID, newGuildID)
 	}
-	log.Infof("guild membership role=%d old=%d new=%d online=%v", roleID, oldGuildID, newGuildID, online)
+	// 公会可能是解散清理，即使角色在线也必须通知 world；失败仅告警，由后续成员/请求补偿。
+	if h.world != nil && !h.world.SyncGuild(roleID, oldGuildID, newGuildID, event, remaining) {
+		log.Warnf("world guild sync role=%d old=%d new=%d event=%d remaining=%d: world unavailable", roleID, oldGuildID, newGuildID, event, remaining)
+	}
+	log.Infof("guild membership role=%d old=%d new=%d event=%d remaining=%d online=%v", roleID, oldGuildID, newGuildID, event, remaining, online)
 }

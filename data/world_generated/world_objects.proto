@@ -9,6 +9,12 @@ message WorldObjectNpcUnits {
   int64 count = 2;
 }
 
+message WorldObjectBattleRewards {
+  string type = 1;
+  int64 id = 2;
+  int64 count = 3;
+}
+
 message WorldObject {
   int64 id = 1;
   string kind = 2;
@@ -20,6 +26,7 @@ message WorldObject {
   int64 protect_ms = 8;
   repeated WorldObjectNpcUnits npc_units = 9;
   int32 spawn_weight = 10;
+  repeated WorldObjectBattleRewards battle_rewards = 11;
 }
 
 message WorldObjectTable {

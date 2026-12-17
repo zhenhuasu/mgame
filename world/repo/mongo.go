@@ -202,6 +202,13 @@ func (r *Mongo) GetCityByRole(ctx context.Context, worldID, roleID int64) (*mode
 	return &city, true, nil
 }
 
+// UpdateCityGuild 更新主城公会归属。
+func (r *Mongo) UpdateCityGuild(ctx context.Context, worldID, roleID, guildID int64) error {
+	_, err := dbmongo.UpdateOne(ctx, r.cities, bson.M{"world_id": worldID, "role_id": roleID},
+		bson.M{"$set": bson.M{"guild_id": guildID}})
+	return err
+}
+
 // GetTile 按 tile_id 读取动态地块；不存在返回 (nil,false,nil)。
 func (r *Mongo) GetTile(ctx context.Context, worldID, tileID int64) (*model.Tile, bool, error) {
 	tile, ok, err := dbmongo.Get[model.Tile](ctx, r.tiles, bson.M{"world_id": worldID, "tile_id": tileID})

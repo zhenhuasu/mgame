@@ -80,3 +80,29 @@ func TestWorldUnitsCollectGrantCurrency(t *testing.T) {
 		t.Fatalf("lock should remain until return")
 	}
 }
+
+func TestWorldBattleRewardIdempotent(t *testing.T) {
+	role := &model.Role{ID: 7, Account: "a", Name: "r"}
+	m, _ := newWorldTestManager(role)
+	ev := &pb.WorldEvent{EventId: 5001, RoleId: 7,
+		Type: pb.WorldEventType_WORLD_EVENT_BATTLE,
+		Battle: &pb.WorldBattleResult{
+			Winner: 1, RoleKills: 3,
+			Rewards: []*pb.TaskReward{
+				{Type: pb.TaskRewardType_TASK_REWARD_TYPE_CURRENCY, Id: 1, Count: 500},
+			},
+		},
+	}
+	if err := m.ApplyWorldEvent(context.Background(), role.ID, ev); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ApplyWorldEvent(context.Background(), role.ID, ev); err != nil {
+		t.Fatal(err)
+	}
+	if role.WorldKills != 3 {
+		t.Fatalf("kills=%d want 3", role.WorldKills)
+	}
+	if len(role.Currencies) != 1 || role.Currencies[0].Count != 500 {
+		t.Fatalf("currencies=%+v", role.Currencies)
+	}
+}

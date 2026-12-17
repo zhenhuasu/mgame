@@ -5,6 +5,7 @@ import (
 
 	"github.com/zhenhuasu/mgame/world/mapgen"
 	"github.com/zhenhuasu/mgame/world/model"
+	"github.com/zhenhuasu/mgame/worlddata"
 
 	worldpb "github.com/zhenhuasu/mgame/worlddata/pb"
 )
@@ -15,8 +16,14 @@ func newBattleTestManager(t *testing.T) *Manager {
 		Id: 1, Width: 64, Height: 64, Seed: 20260101,
 		WaterThreshold: 20, ForestThreshold: 60, MountainThreshold: 85,
 		Octaves: 4, NoiseScale: 48, SpawnRadius: 8,
+		ResourceNodeCount: 10, FortCount: 2, NeutralCityCount: 2,
+		ObjectMinSpacing: 2, ObjectSpawnClearRadius: 16,
 	}
-	gen, err := mapgen.New(cfg, 1, 1, 16)
+	data, err := worlddata.LoadAll("../../data/generated")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gen, err := mapgen.NewWithObjects(cfg, data.Worldobjects.All(), 1, 1, 16)
 	if err != nil {
 		t.Fatal(err)
 	}

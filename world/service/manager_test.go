@@ -47,6 +47,13 @@ func (r *fakeRepo) LoadCities(context.Context, int64) ([]model.City, error) {
 	}
 	return out, nil
 }
+func (r *fakeRepo) UpdateCityGuild(_ context.Context, _, roleID, guildID int64) error {
+	if c, ok := r.cities[roleID]; ok {
+		c.GuildID = guildID
+		r.cities[roleID] = c
+	}
+	return nil
+}
 func (r *fakeRepo) GetCityByRole(_ context.Context, _, roleID int64) (*model.City, bool, error) {
 	c, ok := r.cities[roleID]
 	if !ok {

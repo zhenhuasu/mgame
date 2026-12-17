@@ -23,6 +23,7 @@ type Repo interface {
 	LoadTiles(ctx context.Context, worldID int64) ([]model.Tile, error)
 	LoadCities(ctx context.Context, worldID int64) ([]model.City, error)
 	GetCityByRole(ctx context.Context, worldID, roleID int64) (*model.City, bool, error)
+	UpdateCityGuild(ctx context.Context, worldID, roleID, guildID int64) error
 	GetTile(ctx context.Context, worldID, tileID int64) (*model.Tile, bool, error)
 	InsertCity(ctx context.Context, city *model.City) error
 	DeleteCity(ctx context.Context, worldID, roleID int64) error

@@ -61,6 +61,7 @@ type PayBackend interface {
 type WorldBackend interface {
 	Send(*pb.Transmit) bool
 	SyncRole(int64, *model.Role) bool
+	SyncGuild(roleID, oldGuildID, newGuildID int64, event, remaining int32) bool
 	Start(context.Context)
 	SetForwarder(worldclient.Forwarder)
 	SetResync(func())

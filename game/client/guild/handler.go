@@ -56,5 +56,5 @@ func (g *Pool) onGuildMembership(ev cellnet.Event) {
 	if fwd == nil {
 		return
 	}
-	fwd.GuildMembershipChanged(msg.RoleId, msg.OldGuildId, msg.NewGuildId)
+	fwd.GuildMembershipChanged(msg.RoleId, msg.OldGuildId, msg.NewGuildId, msg.Event, msg.Remaining)
 }

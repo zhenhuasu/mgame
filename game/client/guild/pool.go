@@ -20,7 +20,7 @@ var log = logx.New("game.guildclient")
 type Forwarder interface {
 	ForwardGuildS2C(uid int64, msgID uint32, payload []byte)
 	NotifyGuild(roleID int64, msgID uint32, payload []byte)
-	GuildMembershipChanged(roleID, oldGuildID, newGuildID int64)
+	GuildMembershipChanged(roleID, oldGuildID, newGuildID int64, event, remaining int32)
 }
 
 // Pool game→guild 连接池：公共连接管理来自 client.Pool，

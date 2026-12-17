@@ -64,7 +64,9 @@ func (m *Manager) dispatchEvent(ev *pb.WorldEvent) {
 	if ev == nil {
 		return
 	}
-	m.saveOutbox(ev, time.Now().UnixMilli())
+	if err := m.saveOutbox(ev, time.Now().UnixMilli()); err != nil {
+		return
+	}
 	if m.notifier != nil {
 		m.notifier.WorldEvent(ev.RoleId, ev)
 	}

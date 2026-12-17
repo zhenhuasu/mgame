@@ -978,6 +978,83 @@ const generatedSchemaJSON = `{
             }
           ],
           "scalar": "int32"
+        },
+        {
+          "kind": "message",
+          "message": "WorldObjectBattleRewards",
+          "name": "battle_rewards",
+          "number": 11,
+          "repeated": true,
+          "required": false,
+          "rules": []
+        }
+      ]
+    },
+    "WorldObjectBattleRewards": {
+      "fields": [
+        {
+          "enum": {
+            "string": true,
+            "values": {
+              "currency": "currency",
+              "item": "item"
+            }
+          },
+          "kind": "enum",
+          "name": "type",
+          "number": 1,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "string"
+            },
+            {
+              "args": "item=item,currency=currency",
+              "name": "ops"
+            },
+            {
+              "args": "",
+              "name": "required"
+            }
+          ]
+        },
+        {
+          "kind": "scalar",
+          "name": "id",
+          "number": 2,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
+        },
+        {
+          "kind": "scalar",
+          "name": "count",
+          "number": 3,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "1",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
         }
       ]
     },
@@ -1193,6 +1270,38 @@ func (v SkillEffectType) String() string {
 		return "defense_down"
 	case SkillEffectTypeStun:
 		return "stun"
+	}
+	return ""
+}
+
+type WorldObjectBattleRewardsType string
+
+const (
+	WorldObjectBattleRewardsTypeItem     WorldObjectBattleRewardsType = "item"
+	WorldObjectBattleRewardsTypeCurrency WorldObjectBattleRewardsType = "currency"
+)
+
+func WorldObjectBattleRewardsTypeFrom(v string) (WorldObjectBattleRewardsType, bool) {
+	switch v {
+	case "item":
+		return WorldObjectBattleRewardsTypeItem, true
+	case "currency":
+		return WorldObjectBattleRewardsTypeCurrency, true
+	}
+	return "", false
+}
+
+func (v WorldObjectBattleRewardsType) Valid() bool {
+	_, ok := WorldObjectBattleRewardsTypeFrom(string(v))
+	return ok
+}
+
+func (v WorldObjectBattleRewardsType) String() string {
+	switch v {
+	case WorldObjectBattleRewardsTypeItem:
+		return "item"
+	case WorldObjectBattleRewardsTypeCurrency:
+		return "currency"
 	}
 	return ""
 }

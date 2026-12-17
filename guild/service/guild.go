@@ -38,7 +38,7 @@ func (m *GuildManager) Create(ctx context.Context, rc RoleCtx, name string) (*mo
 	if err := m.repo.Create(ctx, g, rc.Name, rc.Level, m.maxMembers); err != nil {
 		return nil, err
 	}
-	m.notifyMembership(rc.RoleID, 0, g.ID)
+	m.notifyMembership(rc.RoleID, 0, g.ID, 0, g.MemberCount)
 	log.Infof("guild created id=%d name=%q leader=%d", g.ID, g.Name, rc.RoleID)
 	return g, nil
 }
@@ -57,7 +57,7 @@ func (m *GuildManager) Join(ctx context.Context, rc RoleCtx, guildID int64) (*mo
 	}
 	_, _ = m.repo.DeleteInvitesByRole(ctx, rc.RoleID)
 	g.MemberCount++
-	m.notifyMembership(rc.RoleID, 0, guildID)
+	m.notifyMembership(rc.RoleID, 0, guildID, 0, g.MemberCount)
 	log.Infof("guild join guild=%d role=%d", guildID, rc.RoleID)
 	return g, nil
 }
@@ -78,7 +78,11 @@ func (m *GuildManager) Leave(ctx context.Context, rc RoleCtx) error {
 	if !removed {
 		return repo.ErrNotInGuild
 	}
-	m.notifyMembership(rc.RoleID, mb.GuildID, 0)
+	remaining := int32(-1)
+	if g, err := m.mustGuild(ctx, mb.GuildID); err == nil {
+		remaining = g.MemberCount
+	}
+	m.notifyMembership(rc.RoleID, mb.GuildID, 0, 0, remaining)
 	log.Infof("guild leave guild=%d role=%d", mb.GuildID, rc.RoleID)
 	return nil
 }
@@ -120,7 +124,7 @@ func (m *GuildManager) Kick(ctx context.Context, rc RoleCtx, target int64) error
 		return err
 	}
 	m.notifyEvent(target, model.EventKicked, g, 0, rc.RoleID)
-	m.notifyMembership(target, op.GuildID, 0)
+	m.notifyMembership(target, op.GuildID, 0, 1, g.MemberCount)
 	log.Infof("guild kick guild=%d role=%d by=%d", op.GuildID, target, rc.RoleID)
 	return nil
 }
@@ -166,7 +170,7 @@ func (m *GuildManager) Disband(ctx context.Context, rc RoleCtx) error {
 	}
 	for _, mb := range members {
 		m.notifyEvent(mb.RoleID, model.EventDisbanded, g, 0, rc.RoleID)
-		m.notifyMembership(mb.RoleID, g.ID, 0)
+		m.notifyMembership(mb.RoleID, g.ID, 0, 2, 0)
 	}
 	if _, err := m.repo.DeleteInvitesByGuild(ctx, g.ID); err != nil {
 		return err

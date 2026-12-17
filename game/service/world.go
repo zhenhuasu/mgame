@@ -168,7 +168,8 @@ func (m *UserManager) ApplyWorldEvent(ctx context.Context, roleID int64, ev *pb.
 	}
 	if !online {
 		log.Infof("world event settled offline role=%d event=%d type=%d", roleID, ev.EventId, ev.Type)
-	} else if ev.Type == pb.WorldEventType_WORLD_EVENT_BATTLE {
+	}
+	if ev.Type == pb.WorldEventType_WORLD_EVENT_BATTLE {
 		m.notifyProgress(uid, role, 0)
 	}
 	return nil
@@ -197,12 +198,30 @@ func (m *UserManager) applyWorldEvent(ctx context.Context, role *model.Role, ev 
 		}
 		return nil
 	case pb.WorldEventType_WORLD_EVENT_BATTLE:
-		if b := ev.GetBattle(); b != nil && b.GetRoleKills() > 0 {
-			role.WorldKills += b.GetRoleKills()
+		b := ev.GetBattle()
+		if b == nil {
+			return nil
+		}
+		kills := b.GetRoleKills()
+		if kills > 0 {
+			role.WorldKills += kills
 			if err := m.repos.World.UpdateRoleWorld(ctx, role); err != nil {
-				role.WorldKills -= b.GetRoleKills()
+				role.WorldKills -= kills
 				return err
 			}
+		}
+		rewards := worldRewards(b.GetRewards())
+		if len(rewards) == 0 {
+			return nil
+		}
+		if err := m.inventory.Grant(ctx, role, rewards); err != nil {
+			if kills > 0 {
+				role.WorldKills -= kills
+				if rerr := m.repos.World.UpdateRoleWorld(ctx, role); rerr != nil {
+					log.Warnf("rollback world kills role=%d kills=%d: %v", role.ID, kills, rerr)
+				}
+			}
+			return err
 		}
 		return nil
 	case pb.WorldEventType_WORLD_EVENT_OCCUPY, pb.WorldEventType_WORLD_EVENT_WITHDRAW:
@@ -210,6 +229,29 @@ func (m *UserManager) applyWorldEvent(ctx context.Context, role *model.Role, ev 
 	default:
 		return nil
 	}
+}
+
+func worldRewards(in []*pb.TaskReward) []model.TaskReward {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]model.TaskReward, 0, len(in))
+	for _, r := range in {
+		if r == nil || r.Id <= 0 || r.Count <= 0 {
+			continue
+		}
+		var typ model.TaskRewardType
+		switch r.Type {
+		case pb.TaskRewardType_TASK_REWARD_TYPE_ITEM:
+			typ = model.RewardTypeItem
+		case pb.TaskRewardType_TASK_REWARD_TYPE_CURRENCY:
+			typ = model.RewardTypeCurrency
+		default:
+			continue
+		}
+		out = append(out, model.TaskReward{Type: typ, ID: r.Id, Count: r.Count})
+	}
+	return out
 }
 
 func (m *UserManager) releaseWorldLock(ctx context.Context, role *model.Role, clientSeq int64) error {

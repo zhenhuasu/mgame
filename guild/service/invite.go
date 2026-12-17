@@ -103,7 +103,7 @@ func (m *GuildManager) RespondInvite(ctx context.Context, rc RoleCtx, guildID in
 	_, _ = m.repo.DeleteInvite(ctx, guildID, rc.RoleID)
 	_, _ = m.repo.DeleteInvitesByRole(ctx, rc.RoleID)
 	g.MemberCount++
-	m.notifyMembership(rc.RoleID, 0, g.ID)
+	m.notifyMembership(rc.RoleID, 0, g.ID, 0, g.MemberCount)
 	log.Infof("guild invite accepted guild=%d role=%d", g.ID, rc.RoleID)
 	return g, nil
 }

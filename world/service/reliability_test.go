@@ -205,3 +205,98 @@ func TestBattleShardBucketsTrackPutAndRemove(t *testing.T) {
 		t.Fatal("battle 1 still in main map after removal")
 	}
 }
+
+func TestPathPoolCacheAndLimit(t *testing.T) {
+	ctx := context.Background()
+	pool := newPathPool(1)
+	if _, err := pool.find(ctx, straightGrid{}, 0, 0, 2, 2, MaxPathSteps+1); !errors.Is(err, ErrPathTooLong) {
+		t.Fatalf("max steps err=%v, want ErrPathTooLong", err)
+	}
+	steps, err := pool.find(ctx, straightGrid{}, 0, 0, 2, 2, 8)
+	if err != nil || len(steps) == 0 {
+		t.Fatalf("first find steps=%v err=%v", steps, err)
+	}
+	steps[0] = 99
+	again, err := pool.find(ctx, straightGrid{}, 0, 0, 2, 2, 8)
+	if err != nil || len(again) == 0 || again[0] != 0 {
+		t.Fatalf("cached find steps=%v err=%v", again, err)
+	}
+}
+
+func TestOutboxBackoffGrowsAndCaps(t *testing.T) {
+	m := newBattleTestManager(t)
+	m.opts.Outbox.Retry = 2 * time.Second
+	now := int64(1_000_000)
+	first := m.outboxNextRetryMS(model.OutboxEvent{EventID: 7, Attempts: 0}, now) - now
+	fifth := m.outboxNextRetryMS(model.OutboxEvent{EventID: 7, Attempts: 5}, now) - now
+	if first < 2000 || fifth <= first || fifth > int64((5*time.Minute).Milliseconds())*2 {
+		t.Fatalf("unexpected backoff first=%d fifth=%d", first, fifth)
+	}
+}
+
+func TestBattleRewardsAttackerOnly(t *testing.T) {
+	m := newBattleTestManager(t)
+	for _, obj := range m.gen.Objects() {
+		if len(obj.BattleRewards) == 0 {
+			continue
+		}
+		got := m.battleRewards(obj.TileID, 1)
+		if len(got) == 0 || got[0].Count <= 0 {
+			t.Fatalf("attacker rewards missing for object %s: %+v", obj.Kind, got)
+		}
+		if def := m.battleRewards(obj.TileID, 2); len(def) != 0 {
+			t.Fatalf("defender received rewards: %+v", def)
+		}
+		return
+	}
+	t.Fatal("no rewarded object configured")
+}
+
+func TestGuildMembershipCleanupOnlyOnDisband(t *testing.T) {
+	m := newTestManager(t)
+	ctx := context.Background()
+	_, cityPB, err := m.Sync(ctx, 1001, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cityTile := cityPB.GetTileId()
+	objTile := model.TileID(1, 1)
+	city := m.store.City(1001)
+	city.GuildID = 9
+	m.store.PutCity(city)
+	ox, oz := model.TileCoords(objTile)
+	fort := &model.Tile{WorldID: 1, TileID: objTile, X: ox, Z: oz, ChunkID: model.TileChunkID(ox, oz, 16),
+		Structure: uint8(model.StructureFort), OwnerGuildID: 9, OwnerRoleID: 1002,
+		GarrisonGuildID: 9, Garrison: []model.UnitStack{{UnitID: 1, Count: 2}}, StateFlags: 1, Version: 1}
+	m.store.PutTile(fort)
+
+	if err := m.SyncGuild(ctx, 1001, 9, 0, 0, 3); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.store.Tile(objTile); got.OwnerGuildID != 9 || got.GarrisonGuildID != 9 {
+		t.Fatalf("individual leave must not clean guild territory: %+v", got)
+	}
+	if c := m.store.City(1001); c == nil || c.GuildID != 0 {
+		t.Fatalf("city guild not updated: %+v", c)
+	}
+	m.mu.Lock()
+	m.marches[77] = &model.March{MarchID: 77, RoleID: 1001, GuildID: 9, State: model.MarchArriving, Version: 1}
+	m.battles[88] = &model.Battle{BattleID: 88, TileID: objTile, State: model.BattleRunning, AttackerRoleID: 1001, AttackerGuildID: 8, DefenderGuildID: 9, Version: 1}
+	m.mu.Unlock()
+	if err := m.SyncGuild(ctx, 1001, 9, 0, 2, 0); err != nil {
+		t.Fatal(err)
+	}
+	if m.marches[77].GuildID != 0 {
+		t.Fatalf("active march retained disbanded guild: %+v", m.marches[77])
+	}
+	if m.battles[88].DefenderGuildID != 0 || m.battles[88].AttackerGuildID != 8 {
+		t.Fatalf("active battle guild not neutralized: %+v", m.battles[88])
+	}
+	got := m.store.Tile(objTile)
+	if got.OwnerGuildID != 0 || got.GarrisonGuildID != 0 || len(got.Garrison) != 0 || got.OwnerRoleID != 0 || got.StateFlags != 0 {
+		t.Fatalf("fort not neutralized: %+v", got)
+	}
+	if gotCity := m.store.Tile(cityTile); gotCity == nil || gotCity.OwnerRoleID != 1001 {
+		t.Fatalf("personal city tile deleted/neutralized: %+v", gotCity)
+	}
+}

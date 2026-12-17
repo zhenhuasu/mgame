@@ -17,6 +17,13 @@ type NPCUnit struct {
 	Count  int64
 }
 
+// BattleReward 是据点战斗胜利奖励配置。
+type BattleReward struct {
+	Type  string
+	ID    int64
+	Count int64
+}
+
 // Object 是确定性生成的静态据点实例。
 type Object struct {
 	TemplateID         int64
@@ -32,6 +39,7 @@ type Object struct {
 	Z                  int32
 	TileID             int64
 	ChunkID            int64
+	BattleRewards      []BattleReward
 }
 
 // Objects 返回按生成顺序排列的据点快照。
@@ -157,6 +165,9 @@ func objectFromTemplate(tpl *worldpb.WorldObject, x, z, chunkSize int32) Object 
 	}
 	for _, u := range tpl.NpcUnits {
 		obj.NPCUnits = append(obj.NPCUnits, NPCUnit{UnitID: u.UnitId, Count: u.Count})
+	}
+	for _, r := range tpl.BattleRewards {
+		obj.BattleRewards = append(obj.BattleRewards, BattleReward{Type: r.Type, ID: r.Id, Count: r.Count})
 	}
 	return obj
 }

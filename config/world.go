@@ -106,7 +106,7 @@ func (m *WorldMarch) ApplyDefaults() {
 		m.MaxPerRole = 4
 	}
 	if m.MaxPathSteps <= 0 {
-		m.MaxPathSteps = 512
+		m.MaxPathSteps = 2048
 	}
 	if m.MaxUnitsPerSide <= 0 {
 		m.MaxUnitsPerSide = 20

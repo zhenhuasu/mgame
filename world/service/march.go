@@ -678,7 +678,7 @@ func (m *Manager) battleTickLoop(ctx context.Context, shard int, interval time.D
 			return
 		case now := <-t.C:
 			tctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			m.tickBattlesShard(tctx, now.UnixMilli(), shard)
+			m.AdvanceBattleShard(tctx, now.UnixMilli(), shard)
 			cancel()
 		}
 	}

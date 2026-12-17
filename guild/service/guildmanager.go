@@ -25,7 +25,7 @@ type Notifier interface {
 	Invite(roleID int64, guildID, invitedBy int64, guildName, invitedByName string)
 	Event(roleID int64, kind int32, guildID int64, guildName string, position int32, operatorRoleID int64)
 	// Membership 公会成员变化（game 用于持久化 roles.guild_id 并同步聊天房间）
-	Membership(roleID, oldGuildID, newGuildID int64)
+	Membership(roleID, oldGuildID, newGuildID int64, event, remaining int32)
 }
 
 // InviteView 邀请列表项（带公会名）
@@ -68,9 +68,9 @@ func (m *GuildManager) notifyEvent(roleID int64, kind int32, g *model.Guild, pos
 	}
 }
 
-func (m *GuildManager) notifyMembership(roleID, oldGuildID, newGuildID int64) {
+func (m *GuildManager) notifyMembership(roleID, oldGuildID, newGuildID int64, event, remaining int32) {
 	if m.notifier != nil {
-		m.notifier.Membership(roleID, oldGuildID, newGuildID)
+		m.notifier.Membership(roleID, oldGuildID, newGuildID, event, remaining)
 	}
 }
 

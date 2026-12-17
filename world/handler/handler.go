@@ -46,6 +46,7 @@ func (h *Handler) Register() {
 	h.registerAuthed(&pb.WorldSyncReq{}, h.onSync)
 	h.registerAuthed(&pb.WorldViewportReq{}, h.onViewport)
 	h.registerAuthed(&pb.TileDetailReq{}, h.onTileDetail)
+	h.registerAuthed(&pb.WorldGuildSync{}, h.onGuildSync)
 	h.registerAuthed(&pb.MarchCreateReq{}, h.onMarchCreate)
 	h.registerAuthed(&pb.MarchCancelReq{}, h.onMarchCancel)
 	h.registerAuthed(&pb.MarchListReq{}, h.onMarchList)

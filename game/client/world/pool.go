@@ -87,6 +87,21 @@ func (g *Pool) Send(t *pb.Transmit) bool {
 	return g.Pool.Send(t)
 }
 
+// SyncGuild 通知 world 角色公会归属变化；解散或最后成员离开时由 world 清理公会领地。
+func (g *Pool) SyncGuild(roleID, oldGuildID, newGuildID int64, event, remaining int32) bool {
+	msg := &pb.WorldGuildSync{RoleId: roleID, OldGuildId: oldGuildID, NewGuildId: newGuildID, Event: event, Remaining: remaining}
+	data, meta, err := codec.EncodeMessage(msg, nil)
+	if err != nil {
+		log.Errorf("encode world guild sync role=%d: %v", roleID, err)
+		return false
+	}
+	return g.Pool.Send(&pb.Transmit{
+		RoleId:  roleID,
+		MsgId:   uint32(meta.ID),
+		Payload: data,
+	})
+}
+
 // SyncRole 为在线角色发起主城同步，world 首次收到时会分配落点。
 // uid 必须随 Transmit 带到 world，回包才能经 gate 找回客户端会话。
 func (g *Pool) SyncRole(uid int64, role *model.Role) bool {

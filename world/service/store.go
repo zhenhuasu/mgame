@@ -130,6 +130,21 @@ func (s *store) PutCity(city *model.City) {
 	s.cityMu.Unlock()
 }
 
+// allTiles 返回当前所有动态地块副本；公会解散清理时使用。
+func (s *store) allTiles() []model.Tile {
+	var out []model.Tile
+	for _, shard := range s.shards {
+		shard.mu.RLock()
+		for _, t := range shard.tilesByID {
+			copyTile := *t
+			copyTile.Garrison = append([]model.UnitStack(nil), t.Garrison...)
+			out = append(out, copyTile)
+		}
+		shard.mu.RUnlock()
+	}
+	return out
+}
+
 // PutTile 写入/覆盖动态地块并推进 chunk 版本。
 func (s *store) PutTile(tile *model.Tile) {
 	if tile == nil {

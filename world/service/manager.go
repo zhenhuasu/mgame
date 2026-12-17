@@ -263,6 +263,9 @@ func (m *Manager) Load(ctx context.Context) error {
 		m.putMarchLocked(&marches[i])
 	}
 	for i := range battles {
+		if err := m.validateLoadedBattleCheckpoint(ctx, &battles[i]); err != nil {
+			log.Warnf("world battle=%d checkpoint invalid, fallback mongo state: %v", battles[i].BattleID, err)
+		}
 		m.putBattleLocked(&battles[i])
 	}
 	m.mu.Unlock()

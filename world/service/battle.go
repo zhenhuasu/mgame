@@ -508,6 +508,7 @@ func (m *Manager) finishBattleLocked(ctx context.Context, battle *model.Battle, 
 	if battle.State != model.BattleRunning {
 		return
 	}
+	rewards := m.battleRewards(battle.TileID, winner)
 	battle.State = model.BattleFinished
 	battle.Winner = winner
 	battle.Version++
@@ -547,7 +548,7 @@ func (m *Manager) finishBattleLocked(ctx context.Context, battle *model.Battle, 
 	if ev != nil {
 		ev.Battle = &pb.WorldBattleResult{
 			Winner: winner, Survivors: m.pbUnits(survivors), Losses: m.pbUnits(losses),
-			Report: battleReport(winner), AttackerKills: sumStacks(defenderLosses),
+			Rewards: rewards, Report: battleReport(winner), AttackerKills: sumStacks(defenderLosses),
 			DefenderKills: sumStacks(losses), RoleKills: sumStacks(defenderLosses),
 		}
 		m.dispatchEvent(ev)
@@ -580,25 +581,55 @@ func (m *Manager) finishBattleLocked(ctx context.Context, battle *model.Battle, 
 	}
 	m.saveCheckpointLocked(ctx, battle, now)
 	winnerRoleID := battle.AttackerRoleID
-	if winner == 0 {
+	switch winner {
+	case 0:
 		winnerRoleID = 0
+	case 2:
+		winnerRoleID = battle.DefenderRoleID
 	}
-	end := &pb.BattleEndNotify{
-		BattleId: battle.BattleID, Winner: winner, Survivors: m.pbUnits(survivors), Losses: m.pbUnits(losses),
-		Report: battleReport(winner), TileId: battle.TileID, WinnerRoleId: winnerRoleID,
-		DefenderSurvivors: m.pbUnits(defenderSurvivors), DefenderLosses: m.pbUnits(defenderLosses),
-		AttackerKills: sumStacks(defenderLosses), DefenderKills: sumStacks(losses),
+	end := func() *pb.BattleEndNotify {
+		return &pb.BattleEndNotify{
+			BattleId: battle.BattleID, Winner: winner, Survivors: m.pbUnits(survivors), Losses: m.pbUnits(losses),
+			Report: battleReport(winner), TileId: battle.TileID, WinnerRoleId: winnerRoleID,
+			DefenderSurvivors: m.pbUnits(defenderSurvivors), DefenderLosses: m.pbUnits(defenderLosses),
+			AttackerKills: sumStacks(defenderLosses), DefenderKills: sumStacks(losses),
+		}
 	}
-	if winner == 2 {
-		end.WinnerRoleId = battle.DefenderRoleID
-	}
-	roles := []int64{battle.AttackerRoleID}
+	attackerEnd := end()
+	attackerEnd.Rewards = rewards
+	m.push([]int64{battle.AttackerRoleID}, attackerEnd)
 	if battle.DefenderRoleID > 0 && battle.DefenderRoleID != battle.AttackerRoleID {
-		roles = append(roles, battle.DefenderRoleID)
+		m.push([]int64{battle.DefenderRoleID}, end())
 	}
-	m.push(roles, end)
 	m.pushBattleSnapshotLocked(battle)
 	m.removeBattleLocked(battle)
+}
+
+func (m *Manager) battleRewards(tileID int64, winner int32) []*pb.TaskReward {
+	if winner != 1 {
+		return nil
+	}
+	obj, ok := genObjectAt(m.gen, tileID)
+	if !ok || len(obj.BattleRewards) == 0 {
+		return nil
+	}
+	out := make([]*pb.TaskReward, 0, len(obj.BattleRewards))
+	for _, r := range obj.BattleRewards {
+		var typ pb.TaskRewardType
+		switch r.Type {
+		case "item":
+			typ = pb.TaskRewardType_TASK_REWARD_TYPE_ITEM
+		case "currency":
+			typ = pb.TaskRewardType_TASK_REWARD_TYPE_CURRENCY
+		default:
+			continue
+		}
+		if r.ID <= 0 || r.Count <= 0 {
+			continue
+		}
+		out = append(out, &pb.TaskReward{Type: typ, Id: r.ID, Count: r.Count})
+	}
+	return out
 }
 
 func (m *Manager) lookupFightingMarchLocked(battleID int64) *model.March {
