@@ -39,10 +39,14 @@ type Mongo struct {
 	battleCommands *mongodrv.Collection
 	battleReplay   *mongodrv.Collection
 	kv             *coreredis.Client
+	retention      time.Duration
 }
 
-// NewMongo 创建世界地图仓储。
-func NewMongo(db *mongodrv.Database, kv *coreredis.Client) *Mongo {
+// NewMongo 创建世界地图仓储；retentionDays<=0 时回放/指令日志默认保留 7 天。
+func NewMongo(db *mongodrv.Database, kv *coreredis.Client, retentionDays int32) *Mongo {
+	if retentionDays <= 0 {
+		retentionDays = 7
+	}
 	return &Mongo{
 		db:             db,
 		meta:           db.Collection(metaCollection),
@@ -54,6 +58,7 @@ func NewMongo(db *mongodrv.Database, kv *coreredis.Client) *Mongo {
 		battleCommands: db.Collection(battleCommandCollection),
 		battleReplay:   db.Collection(battleReplayCollection),
 		kv:             kv,
+		retention:      time.Duration(retentionDays) * 24 * time.Hour,
 	}
 }
 
@@ -132,6 +137,10 @@ func (r *Mongo) EnsureIndexes(ctx context.Context) error {
 			Keys:    bson.D{{Key: "battle_id", Value: 1}, {Key: "server_tick", Value: 1}},
 			Options: options.Index().SetName("world_battle_cmd_tick"),
 		},
+		mongodrv.IndexModel{
+			Keys:    bson.D{{Key: "expire_at", Value: 1}},
+			Options: options.Index().SetName("world_battle_cmd_ttl").SetExpireAfterSeconds(0),
+		},
 	); err != nil {
 		return err
 	}
@@ -139,6 +148,10 @@ func (r *Mongo) EnsureIndexes(ctx context.Context) error {
 		mongodrv.IndexModel{
 			Keys:    bson.D{{Key: "battle_id", Value: 1}, {Key: "tick", Value: 1}},
 			Options: options.Index().SetName("world_battle_replay_uq").SetUnique(true),
+		},
+		mongodrv.IndexModel{
+			Keys:    bson.D{{Key: "expire_at", Value: 1}},
+			Options: options.Index().SetName("world_battle_replay_ttl").SetExpireAfterSeconds(0),
 		},
 	); err != nil {
 		return err
@@ -227,15 +240,26 @@ func (r *Mongo) SaveTile(ctx context.Context, tile *model.Tile) error {
 	return err
 }
 
-// SaveTiles 批量 upsert 动态地块；失败整体返回第一个错误。
+// SaveTiles 用 BulkWrite 批量 upsert 动态地块。
 func (r *Mongo) SaveTiles(ctx context.Context, tiles []*model.Tile) error {
+	models := make([]mongodrv.WriteModel, 0, len(tiles))
 	for _, tile := range tiles {
 		if tile == nil {
 			continue
 		}
-		if err := r.SaveTile(ctx, tile); err != nil {
-			return err
+		models = append(models, mongodrv.NewUpdateOneModel().
+			SetFilter(bson.M{"world_id": tile.WorldID, "tile_id": tile.TileID}).
+			SetUpdate(bson.M{"$set": tile}).
+			SetUpsert(true))
+	}
+	if len(models) == 0 {
+		return nil
+	}
+	if _, err := r.tiles.BulkWrite(ctx, models); err != nil {
+		if dbmongo.IsDuplicate(err) {
+			return ErrTileOccupied
 		}
+		return fmt.Errorf("mongo %s: bulk save tiles: %w", r.tiles.Name(), err)
 	}
 	return nil
 }
@@ -253,15 +277,27 @@ func (r *Mongo) CacheTile(ctx context.Context, tile *model.Tile) error {
 	return nil
 }
 
-// CacheTiles 批量写 Redis chunk 热缓存。
+// CacheTiles 用单次 Redis pipeline 批量写 chunk 热缓存。
 func (r *Mongo) CacheTiles(ctx context.Context, tiles []*model.Tile) error {
+	if len(tiles) == 0 {
+		return nil
+	}
+	pipe := r.kv.Raw().TxPipeline()
+	count := 0
 	for _, tile := range tiles {
 		if tile == nil {
 			continue
 		}
-		if err := r.CacheTile(ctx, tile); err != nil {
-			return err
-		}
+		cx, cy := model.ChunkCoords(tile.ChunkID)
+		pipe.HSet(ctx, chunkKey(tile.WorldID, cx, cy), strconv.FormatInt(tile.TileID, 10), mustJSON(tile))
+		pipe.Incr(ctx, chunkVersionKey(tile.WorldID, cx, cy))
+		count++
+	}
+	if count == 0 {
+		return nil
+	}
+	if _, err := pipe.Exec(ctx); err != nil && err != goredis.Nil {
+		return fmt.Errorf("cache %d world tiles: %w", count, err)
 	}
 	return nil
 }
@@ -346,9 +382,13 @@ func (r *Mongo) SaveBattleCommand(ctx context.Context, cmd *model.BattleCommand)
 	if cmd == nil {
 		return nil
 	}
+	c := *cmd
+	if c.ExpireAt.IsZero() {
+		c.ExpireAt = time.Now().Add(r.retention)
+	}
 	_, err := dbmongo.Upsert(ctx, r.battleCommands,
-		bson.M{"battle_id": cmd.BattleID, "role_id": cmd.RoleID, "client_seq": cmd.ClientSeq},
-		bson.M{"$set": cmd},
+		bson.M{"battle_id": c.BattleID, "role_id": c.RoleID, "client_seq": c.ClientSeq},
+		bson.M{"$set": &c},
 	)
 	return err
 }
@@ -365,9 +405,13 @@ func (r *Mongo) SaveBattleReplayFrame(ctx context.Context, frame *model.BattleRe
 	if frame == nil {
 		return nil
 	}
+	f := *frame
+	if f.ExpireAt.IsZero() {
+		f.ExpireAt = time.Now().Add(r.retention)
+	}
 	_, err := dbmongo.Upsert(ctx, r.battleReplay,
-		bson.M{"battle_id": frame.BattleID, "tick": frame.Tick},
-		bson.M{"$set": frame},
+		bson.M{"battle_id": f.BattleID, "tick": f.Tick},
+		bson.M{"$set": &f},
 	)
 	return err
 }

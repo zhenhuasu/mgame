@@ -79,6 +79,7 @@ func (m *Manager) putMarchLocked(march *model.March) {
 	if march.ClientSeq != 0 {
 		m.marchByClient[marchClientKey(march.RoleID, march.ClientSeq)] = march.MarchID
 	}
+	m.scheduleMarchDue(march)
 }
 
 func (m *Manager) removeMarchLocked(march *model.March) {
@@ -94,18 +95,37 @@ func (m *Manager) removeMarchLocked(march *model.March) {
 	}
 }
 
+func (m *Manager) battleShardIndex(battleID int64) int {
+	if len(m.battleShards) <= 1 {
+		return 0
+	}
+	idx := battleID % int64(len(m.battleShards))
+	if idx < 0 {
+		idx = -idx
+	}
+	return int(idx)
+}
+
 func (m *Manager) putBattleLocked(battle *model.Battle) {
 	m.battles[battle.BattleID] = battle
+	if len(m.battleShards) > 0 {
+		m.battleShards[m.battleShardIndex(battle.BattleID)][battle.BattleID] = struct{}{}
+	}
 	m.battleByTile[battle.TileID] = battle.BattleID
+	battlesRunning.Set(float64(len(m.battles)))
 }
 
 func (m *Manager) removeBattleLocked(battle *model.Battle) {
 	delete(m.battles, battle.BattleID)
+	if len(m.battleShards) > 0 {
+		delete(m.battleShards[m.battleShardIndex(battle.BattleID)], battle.BattleID)
+	}
 	if m.battleByTile[battle.TileID] == battle.BattleID {
 		delete(m.battleByTile, battle.TileID)
 	}
 	delete(m.casts, battle.BattleID)
 	delete(m.views, battle.BattleID)
+	battlesRunning.Set(float64(len(m.battles)))
 }
 
 func (m *Manager) recordViewSub(roleID int64, cx, cy, radius int32) {

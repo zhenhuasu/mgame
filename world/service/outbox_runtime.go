@@ -19,10 +19,13 @@ func (m *Manager) flushOutbox(ctx context.Context) {
 		log.Warnf("world list outbox: %v", err)
 		return
 	}
+	outboxPending.Set(float64(len(events)))
 	for _, rec := range events {
 		if rec.Attempts >= int32(m.outboxMaxAttempts()) {
 			if err := m.repo.MarkOutboxDead(ctx, rec.EventID, "max attempts exceeded"); err != nil {
 				log.Warnf("world mark outbox dead event=%d: %v", rec.EventID, err)
+			} else {
+				outboxDeadTotal.Inc()
 			}
 			continue
 		}
@@ -30,7 +33,9 @@ func (m *Manager) flushOutbox(ctx context.Context) {
 		if err := ev.Unmarshal(rec.Payload); err != nil {
 			log.Warnf("world decode outbox event=%d: %v", rec.EventID, err)
 			if rec.Attempts+1 >= int32(m.outboxMaxAttempts()) {
-				_ = m.repo.MarkOutboxDead(ctx, rec.EventID, "decode failed: "+err.Error())
+				if err := m.repo.MarkOutboxDead(ctx, rec.EventID, "decode failed: "+err.Error()); err == nil {
+					outboxDeadTotal.Inc()
+				}
 			} else {
 				_ = m.repo.MarkOutboxAttempt(ctx, rec.EventID, rec.Attempts+1, time.Now().Add(m.opts.Outbox.Retry).UnixMilli())
 			}

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"time"
 
@@ -138,7 +139,61 @@ func (h *Handler) ApplyWorldEvent(ev *pb.WorldEvent) int32 {
 		log.Warnf("apply world event id=%d role=%d type=%s: %v", ev.EventId, ev.RoleId, ev.Type, err)
 		return 1
 	}
+	if ev.Type == pb.WorldEventType_WORLD_EVENT_BATTLE && ev.Battle != nil {
+		if _, online := h.mgr.FindOnlineByRole(ev.RoleId); !online {
+			h.sendBattleReportMail(ev)
+		}
+	}
 	return 0
+}
+
+// sendBattleReportMail 为离线参战角色补发战报邮件；幂等键由世界事件 ID 保证重试不重复。
+func (h *Handler) sendBattleReportMail(ev *pb.WorldEvent) {
+	if h.mail == nil {
+		log.Warnf("battle report mail skipped event=%d role=%d: mail unavailable", ev.EventId, ev.RoleId)
+		return
+	}
+	res := ev.Battle
+	result := "平局"
+	switch res.Winner {
+	case 1:
+		result = "进攻方胜利"
+	case 2:
+		result = "防守方胜利"
+	}
+	content := fmt.Sprintf("战斗结果：%s\n剩余部队：%d\n损失部队：%d\n本次击杀：%d",
+		result, sumUnitStacks(res.Survivors), sumUnitStacks(res.Losses), res.RoleKills)
+	ok := h.mail.Send(&pb.MailSendReq{
+		Type:           pb.MailType_MAIL_TYPE_SYSTEM,
+		Title:          "大地图战报",
+		Content:        content,
+		SenderName:     "系统",
+		RoleIds:        []int64{ev.RoleId},
+		IdempotencyKey: fmt.Sprintf("world:battle:%d", ev.EventId),
+	}, mailRPCTimeout, func(ack *pb.MailSendAck, err error) {
+		if err != nil {
+			log.Warnf("battle report mail event=%d role=%d: %v", ev.EventId, ev.RoleId, err)
+			return
+		}
+		if ack != nil && ack.Code != 0 {
+			log.Warnf("battle report mail event=%d role=%d code=%d reason=%s", ev.EventId, ev.RoleId, ack.Code, ack.Reason)
+			return
+		}
+		log.Infof("battle report mail sent event=%d role=%d mail=%d", ev.EventId, ev.RoleId, ack.GetMailId())
+	})
+	if !ok {
+		log.Warnf("battle report mail skipped event=%d role=%d: no ready mail connection", ev.EventId, ev.RoleId)
+	}
+}
+
+func sumUnitStacks(stacks []*pb.UnitStack) int64 {
+	var total int64
+	for _, s := range stacks {
+		if s != nil {
+			total += s.Count
+		}
+	}
+	return total
 }
 
 // onWorldSync 请求角色主城。首次请求由 world 分配落点并持久化。

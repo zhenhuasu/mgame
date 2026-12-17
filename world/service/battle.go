@@ -76,9 +76,7 @@ func (m *Manager) startBattle(ctx context.Context, march *model.March, tile *mod
 	if err := m.repo.SaveMarch(ctx, march); err != nil {
 		log.Warnf("save fighting march=%d: %v", march.MarchID, err)
 	}
-	if err := m.repo.SaveBattle(ctx, battle); err != nil {
-		log.Warnf("save battle=%d: %v", battle.BattleID, err)
-	}
+	m.saveBattleNow(ctx, battle)
 	m.push([]int64{battle.AttackerRoleID}, &pb.MarchUpdateNotify{March: m.marchPB(march)})
 	m.pushBattleSnapshot(battle)
 	return nil
@@ -252,10 +250,20 @@ func (m *Manager) BattleAction(ctx context.Context, roleID, battleID int64, acti
 }
 
 func (m *Manager) tickBattles(ctx context.Context, now int64) {
+	for shard := range m.battleShards {
+		m.tickBattlesShard(ctx, now, shard)
+	}
+}
+
+func (m *Manager) tickBattlesShard(ctx context.Context, now int64, shard int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, battle := range m.battles {
-		if battle.State != model.BattleRunning {
+	if shard >= len(m.battleShards) {
+		return
+	}
+	for id := range m.battleShards[shard] {
+		battle := m.battles[id]
+		if battle == nil || battle.State != model.BattleRunning {
 			continue
 		}
 		for battle.NextTickAtMS <= now && battle.State == model.BattleRunning {
@@ -276,6 +284,7 @@ func (m *Manager) advanceBattleLocked(ctx context.Context, battle *model.Battle,
 	battle.Events = nil
 	battle.CastResults = nil
 	battle.ServerTick++
+	battleTicksTotal.Inc()
 	for i := range battle.Attacker {
 		m.regenEnergy(&battle.Attacker[i])
 		m.tickCooldowns(&battle.Attacker[i])
@@ -313,9 +322,7 @@ func (m *Manager) advanceBattleLocked(ctx context.Context, battle *model.Battle,
 		m.finishBattleLocked(ctx, battle, nil, battleWinner(battle), now)
 		return
 	}
-	if err := m.repo.SaveBattle(ctx, battle); err != nil {
-		log.Warnf("save battle=%d tick=%d: %v", battle.BattleID, battle.ServerTick, err)
-	}
+	m.persist.markBattle(battle)
 	m.saveCheckpointLocked(ctx, battle, now)
 	m.pushBattleSnapshotLocked(battle)
 }
@@ -531,9 +538,7 @@ func (m *Manager) finishBattleLocked(ctx context.Context, battle *model.Battle, 
 		tile.StateFlags |= 1
 		m.saveTile(ctx, tile)
 	}
-	if err := m.repo.SaveBattle(ctx, battle); err != nil {
-		log.Warnf("save finished battle=%d: %v", battle.BattleID, err)
-	}
+	m.saveBattleNow(ctx, battle)
 	seq := int64(0)
 	if march != nil {
 		seq = march.ClientSeq
@@ -850,15 +855,23 @@ func (m *Manager) saveCheckpointLocked(ctx context.Context, b *model.Battle, now
 	if !m.opts.Battle.ReplayEnabled || b == nil {
 		return
 	}
-	ticks := m.opts.Battle.KeyframeTicks
-	if ticks <= 0 {
-		ticks = 50
-	}
-	if b.State == model.BattleRunning && b.ServerTick%ticks != 0 {
-		return
-	}
-	if b.LastCheckpointTick == b.ServerTick && b.State == model.BattleRunning {
-		return
+	if b.State == model.BattleRunning {
+		if b.LastCheckpointTick == b.ServerTick {
+			return
+		}
+		ticks := m.opts.CheckpointTicks
+		if ticks <= 0 {
+			ticks = m.opts.Battle.KeyframeTicks
+		}
+		if ticks <= 0 {
+			ticks = 50
+		}
+		tickDue := b.ServerTick%ticks == 0
+		intervalDue := m.opts.CheckpointInterval > 0 &&
+			(b.LastCheckpointMS == 0 || now-b.LastCheckpointMS >= m.opts.CheckpointInterval.Milliseconds())
+		if !tickDue && !intervalDue {
+			return
+		}
 	}
 	snapshot, err := m.battleSnapshotPB(b).Marshal()
 	if err != nil {
@@ -867,13 +880,31 @@ func (m *Manager) saveCheckpointLocked(ctx context.Context, b *model.Battle, now
 	}
 	frame := &model.BattleReplayFrame{
 		BattleID: b.BattleID, Tick: b.ServerTick, Snapshot: snapshot, CreatedAtMS: now,
+		ExpireAt: time.Now().Add(m.opts.ReplayRetention),
 	}
-	if err := m.repo.SaveBattleReplayFrame(ctx, frame); err != nil {
+	if m.persist != nil {
+		m.persist.markFrame(frame)
+	} else if err := m.repo.SaveBattleReplayFrame(ctx, frame); err != nil {
 		log.Warnf("save replay frame battle=%d tick=%d: %v", b.BattleID, b.ServerTick, err)
 		return
 	}
 	b.LastCheckpointTick = b.ServerTick
 	b.LastCheckpointMS = now
+}
+
+func (m *Manager) saveBattleNow(ctx context.Context, battle *model.Battle) {
+	if battle == nil {
+		return
+	}
+	if m.persist != nil {
+		if err := m.persist.flushBattle(ctx, battle); err != nil {
+			log.Warnf("save battle=%d: %v", battle.BattleID, err)
+		}
+		return
+	}
+	if err := m.repo.SaveBattle(ctx, battle); err != nil {
+		log.Warnf("save battle=%d: %v", battle.BattleID, err)
+	}
 }
 
 // BattleReplay 返回按 tick 排序的关键帧与指令日志；允许任意已登录角色只读查看。

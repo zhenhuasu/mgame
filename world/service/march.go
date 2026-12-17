@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/zhenhuasu/mgame/world/model"
-	"github.com/zhenhuasu/mgame/world/path"
 
 	pb "github.com/zhenhuasu/mgame/proto"
 )
@@ -89,7 +88,7 @@ func (m *Manager) CreateMarch(ctx context.Context, roleID, guildID int64, req *p
 	}
 	m.mu.Unlock()
 
-	steps, err := path.Find(worldGrid{m: m}, city.X, city.Z, tx, tz, int(m.opts.March.MaxPathSteps))
+	steps, err := m.findPath(ctx, city.X, city.Z, tx, tz)
 	if err != nil {
 		return nil, fmt.Errorf("find path: %w", err)
 	}
@@ -260,7 +259,7 @@ func (m *Manager) startReturn(ctx context.Context, march *model.March, survivors
 	march.ArriveAtMS = now
 	fromX, fromZ := model.TileCoords(march.ToTileID)
 	toX, toZ := model.TileCoords(march.FromTileID)
-	if p, err := path.Find(worldGrid{m: m}, fromX, fromZ, toX, toZ, int(m.opts.March.MaxPathSteps)); err == nil {
+	if p, err := m.findPath(ctx, fromX, fromZ, toX, toZ); err == nil {
 		march.Path = p
 		march.ReturnArriveMS = now + m.travelMS(p, march.Speed)
 	} else {
@@ -268,6 +267,7 @@ func (m *Manager) startReturn(ctx context.Context, march *model.March, survivors
 	}
 	march.UpdatedAtMS = now
 	march.Version++
+	m.scheduleMarchDue(march)
 	if err := m.repo.SaveMarch(ctx, march); err != nil {
 		log.Warnf("save returning march=%d: %v", march.MarchID, err)
 	}
@@ -275,27 +275,18 @@ func (m *Manager) startReturn(ctx context.Context, march *model.March, survivors
 }
 
 func (m *Manager) tickMarches(ctx context.Context, now int64) {
-	m.mu.Lock()
-	var due []*model.March
-	for _, march := range m.marches {
-		switch march.State {
-		case model.MarchMarching:
-			if march.ArriveAtMS <= now {
-				due = append(due, march)
-			}
-		case model.MarchCollecting:
-			if march.CollectEndMS > 0 && march.CollectEndMS <= now {
-				due = append(due, march)
-			}
-		case model.MarchReturning:
-			if march.ReturnArriveMS > 0 && march.ReturnArriveMS <= now {
-				due = append(due, march)
-			}
+	due := m.due.popDue(now)
+	for _, entry := range due {
+		m.mu.Lock()
+		march := m.marches[entry.marchID]
+		valid := march != nil && march.RoleID == entry.roleID &&
+			march.State == entry.state && march.Version == entry.version
+		m.mu.Unlock()
+		if !valid {
+			continue
 		}
-	}
-	m.mu.Unlock()
-	for _, march := range due {
-		switch march.State {
+		marchDueTotal.WithLabelValues(fmt.Sprint(entry.state)).Inc()
+		switch entry.state {
 		case model.MarchMarching:
 			m.arriveMarch(ctx, march, now)
 		case model.MarchCollecting:
@@ -462,6 +453,7 @@ func (m *Manager) startCollect(ctx context.Context, march *model.March, tile *mo
 	march.Loot = []model.Loot{{CurrencyID: tile.ResourceCurrencyID, Amount: amount}}
 	march.UpdatedAtMS = now
 	march.Version++
+	m.scheduleMarchDue(march)
 	if err := m.repo.SaveMarch(ctx, march); err != nil {
 		log.Warnf("save collecting march=%d: %v", march.MarchID, err)
 	}
@@ -578,13 +570,22 @@ func (m *Manager) resourceStockAt(tile *model.Tile, now int64) int64 {
 }
 
 func (m *Manager) saveTile(ctx context.Context, tile *model.Tile) {
+	if tile == nil {
+		return
+	}
+	m.store.PutTile(tile)
+	if m.persist != nil {
+		if err := m.persist.flushTile(ctx, tile); err != nil {
+			log.Warnf("save world tile=%d: %v", tile.TileID, err)
+		}
+		return
+	}
 	if err := m.repo.SaveTile(ctx, tile); err != nil {
 		log.Warnf("save world tile=%d: %v", tile.TileID, err)
 	}
 	if err := m.repo.CacheTile(ctx, tile); err != nil {
 		log.Warnf("cache world tile=%d: %v", tile.TileID, err)
 	}
-	m.store.PutTile(tile)
 }
 
 func (m *Manager) chunkForTile(tileID int64) []*pb.WorldChunk {
@@ -611,6 +612,10 @@ func (m *Manager) chunkForChunkID(chunkID int64, cx, cy, chunkSize int32) []*pb.
 
 // StartTicker 启动 world 定时推进；ctx 取消后退出。
 func (m *Manager) StartTicker(ctx context.Context) {
+	m.runtimeOnce.Do(func() {
+		m.paths.start(ctx)
+		m.persist.start(ctx)
+	})
 	interval := time.Duration(m.opts.Battle.TickMs) * time.Millisecond
 	if interval < 50*time.Millisecond {
 		interval = 50 * time.Millisecond
@@ -625,11 +630,13 @@ func (m *Manager) StartTicker(ctx context.Context) {
 			case now := <-t.C:
 				tctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				m.tickMarches(tctx, now.UnixMilli())
-				m.tickBattles(tctx, now.UnixMilli())
 				cancel()
 			}
 		}
 	}()
+	for shard := 0; shard < m.opts.BattleShards; shard++ {
+		go m.battleTickLoop(ctx, shard, interval)
+	}
 	go func() {
 		interval := time.Duration(m.opts.ViewportBatchMs) * time.Millisecond
 		if interval <= 0 {
@@ -660,6 +667,28 @@ func (m *Manager) StartTicker(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+func (m *Manager) battleTickLoop(ctx context.Context, shard int, interval time.Duration) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			tctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			m.tickBattlesShard(tctx, now.UnixMilli(), shard)
+			cancel()
+		}
+	}
+}
+
+// Shutdown 停止后台 worker 并 flush 剩余持久化数据。
+func (m *Manager) Shutdown(ctx context.Context) {
+	if m.persist != nil {
+		m.persist.shutdown(ctx)
+	}
 }
 
 // NotifyMarchFailed 通知 game 释放因创建失败而预锁定的单位。

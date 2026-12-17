@@ -88,7 +88,7 @@ func main() {
 	}
 	defer rdb.Close()
 
-	r := repo.NewMongo(mcli.Database(), rdb)
+	r := repo.NewMongo(mcli.Database(), rdb, cfg.Replay.RetentionDays)
 	cctx, ccancel := context.WithTimeout(ctx, 10*time.Second)
 	if err := r.EnsureIndexes(cctx); err != nil {
 		ccancel()
@@ -105,6 +105,16 @@ func main() {
 		WorldConfigVersion: cfg.WorldConfigVersion,
 		MaxViewportRadius:  cfg.MaxViewportRadius,
 		ViewportBatchMs:    cfg.ViewportBatchMs,
+		ChunkShards:        cfg.ChunkShards,
+		RoleShards:         cfg.RoleShards,
+		BattleShards:       cfg.BattleShards,
+		PathWorkers:        cfg.PathWorkers,
+		PersistWorkers:     cfg.PersistWorkers,
+		PersistBatch:       cfg.PersistBatch,
+		PersistInterval:    time.Duration(cfg.PersistIntervalMs) * time.Millisecond,
+		CheckpointTicks:    cfg.CheckpointTicks,
+		CheckpointInterval: time.Duration(cfg.CheckpointIntervalMs) * time.Millisecond,
+		ReplayRetention:    time.Duration(cfg.Replay.RetentionDays) * 24 * time.Hour,
 		March: service.WorldMarchOptions{
 			MsPerTile:       cfg.March.MsPerTile,
 			MaxPerRole:      cfg.March.MaxPerRole,
@@ -139,6 +149,10 @@ func main() {
 	mgr.SetNotifier(h)
 	mgr.StartTicker(ctx)
 	if err := network.Listen(ctx, cfg, h); err != nil {
+		mgr.Shutdown(context.Background())
 		log.Fatalf("world: %v", err)
 	}
+	sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+	mgr.Shutdown(sctx)
+	scancel()
 }

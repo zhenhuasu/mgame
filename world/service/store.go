@@ -7,60 +7,73 @@ import (
 )
 
 // store 是 world 进程内地图快照。
-// 动态地块按 chunk 分组，视口读取只访问本 chunk；主城额外建 role/tile 两个索引。
-// P1 的写操作全部在事件队列串行执行，但读视口可能在其它 goroutine，因此仍用 RWMutex。
+// 动态地块按 chunk 分区加锁，视口读取只阻塞命中的 chunk shard；主城索引单独加锁。
 type store struct {
-	mu sync.RWMutex
+	chunkSize int32
+	shards    []*storeShard
 
-	chunks         map[int64]map[int64]*model.Tile
-	tilesByID      map[int64]*model.Tile
-	chunkVersions  map[int64]uint32
+	cityMu         sync.RWMutex
 	citiesByRole   map[int64]*model.City
 	cityRoleByTile map[int64]int64
 }
 
-func newStore() *store {
-	return &store{
-		chunks:         make(map[int64]map[int64]*model.Tile),
-		tilesByID:      make(map[int64]*model.Tile),
-		chunkVersions:  make(map[int64]uint32),
+type storeShard struct {
+	mu            sync.RWMutex
+	chunks        map[int64]map[int64]*model.Tile
+	tilesByID     map[int64]*model.Tile
+	chunkVersions map[int64]uint32
+}
+
+func newStore(chunkSize int32, shards int) *store {
+	if shards <= 0 {
+		shards = 1
+	}
+	s := &store{
+		chunkSize:      chunkSize,
+		shards:         make([]*storeShard, shards),
 		citiesByRole:   make(map[int64]*model.City),
 		cityRoleByTile: make(map[int64]int64),
 	}
+	for i := range s.shards {
+		s.shards[i] = &storeShard{
+			chunks:        make(map[int64]map[int64]*model.Tile),
+			tilesByID:     make(map[int64]*model.Tile),
+			chunkVersions: make(map[int64]uint32),
+		}
+	}
+	return s
 }
 
-// load 用仓储数据重建内存快照。启动阶段单线程调用，无需额外加锁。
+func (s *store) shardForChunk(chunkID int64) *storeShard {
+	if len(s.shards) == 1 {
+		return s.shards[0]
+	}
+	v := uint64(chunkID)
+	v ^= v >> 33
+	v *= 0xff51afd7ed558ccd
+	v ^= v >> 33
+	return s.shards[v%uint64(len(s.shards))]
+}
+
+func (s *store) chunkIDOfTile(tileID int64) int64 {
+	x, z := model.TileCoords(tileID)
+	return model.TileChunkID(x, z, s.chunkSize)
+}
+
+// load 用仓储数据重建内存快照。启动阶段单线程调用。
 func (s *store) load(tiles []model.Tile, cities []model.City) {
 	for i := range cities {
-		s.putCityLocked(&cities[i])
+		s.PutCity(&cities[i])
 	}
 	for i := range tiles {
-		s.putTileLocked(&tiles[i])
+		s.PutTile(&tiles[i])
 	}
-}
-
-func (s *store) putCityLocked(city *model.City) {
-	copyCity := *city
-	s.citiesByRole[city.RoleID] = &copyCity
-	s.cityRoleByTile[city.TileID] = city.RoleID
-}
-
-func (s *store) putTileLocked(tile *model.Tile) {
-	chunk, ok := s.chunks[tile.ChunkID]
-	if !ok {
-		chunk = make(map[int64]*model.Tile)
-		s.chunks[tile.ChunkID] = chunk
-	}
-	copyTile := *tile
-	chunk[tile.TileID] = &copyTile
-	s.tilesByID[tile.TileID] = &copyTile
-	s.chunkVersions[tile.ChunkID]++
 }
 
 // City 返回角色主城副本；不存在返回 nil。
 func (s *store) City(roleID int64) *model.City {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.cityMu.RLock()
+	defer s.cityMu.RUnlock()
 	city := s.citiesByRole[roleID]
 	if city == nil {
 		return nil
@@ -71,45 +84,68 @@ func (s *store) City(roleID int64) *model.City {
 
 // CityRoleAt 返回占用指定地块的角色；不存在返回 0。
 func (s *store) CityRoleAt(tileID int64) int64 {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.cityMu.RLock()
+	defer s.cityMu.RUnlock()
 	return s.cityRoleByTile[tileID]
 }
 
 // Tile 返回动态地块副本；不存在返回 nil。
 func (s *store) Tile(tileID int64) *model.Tile {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	tile := s.tilesByID[tileID]
+	shard := s.shardForChunk(s.chunkIDOfTile(tileID))
+	shard.mu.RLock()
+	defer shard.mu.RUnlock()
+	tile := shard.tilesByID[tileID]
 	if tile == nil {
 		return nil
 	}
 	copyTile := *tile
+	copyTile.Garrison = append([]model.UnitStack(nil), tile.Garrison...)
 	return &copyTile
 }
 
 // Chunk 返回指定 chunk 的动态地块副本与版本号。
 func (s *store) Chunk(chunkID int64) ([]model.Tile, uint32) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	chunk := s.chunks[chunkID]
+	shard := s.shardForChunk(chunkID)
+	shard.mu.RLock()
+	defer shard.mu.RUnlock()
+	chunk := shard.chunks[chunkID]
 	out := make([]model.Tile, 0, len(chunk))
 	for _, tile := range chunk {
-		out = append(out, *tile)
+		copyTile := *tile
+		copyTile.Garrison = append([]model.UnitStack(nil), tile.Garrison...)
+		out = append(out, copyTile)
 	}
-	return out, s.chunkVersions[chunkID]
+	return out, shard.chunkVersions[chunkID]
 }
 
 // PutCity 登记主城并更新 tile 占用索引。
 func (s *store) PutCity(city *model.City) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.putCityLocked(city)
+	if city == nil {
+		return
+	}
+	copyCity := *city
+	s.cityMu.Lock()
+	s.citiesByRole[city.RoleID] = &copyCity
+	s.cityRoleByTile[city.TileID] = city.RoleID
+	s.cityMu.Unlock()
 }
 
 // PutTile 写入/覆盖动态地块并推进 chunk 版本。
 func (s *store) PutTile(tile *model.Tile) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.putTileLocked(tile)
+	if tile == nil {
+		return
+	}
+	shard := s.shardForChunk(tile.ChunkID)
+	copyTile := *tile
+	copyTile.Garrison = append([]model.UnitStack(nil), tile.Garrison...)
+	shard.mu.Lock()
+	chunk, ok := shard.chunks[tile.ChunkID]
+	if !ok {
+		chunk = make(map[int64]*model.Tile)
+		shard.chunks[tile.ChunkID] = chunk
+	}
+	chunk[tile.TileID] = &copyTile
+	shard.tilesByID[tile.TileID] = &copyTile
+	shard.chunkVersions[tile.ChunkID]++
+	shard.mu.Unlock()
 }

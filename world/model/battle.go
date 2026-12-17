@@ -1,5 +1,7 @@
 package model
 
+import "time"
+
 // BattleState 与 proto BattleState 数值保持一致。
 type BattleState uint8
 
@@ -100,26 +102,28 @@ type Battle struct {
 
 // BattleCommand 是持久化的战斗指令日志，用于幂等、回放与客服核查。
 type BattleCommand struct {
-	BattleID    int64  `bson:"battle_id" json:"battle_id"`
-	ServerTick  int32  `bson:"server_tick" json:"server_tick"`
-	RoleID      int64  `bson:"role_id" json:"role_id"`
-	CasterID    int64  `bson:"caster_id" json:"caster_id"`
-	SkillID     int64  `bson:"skill_id" json:"skill_id"`
-	TargetID    int64  `bson:"target_id" json:"target_id"`
-	ClientSeq   int64  `bson:"client_seq" json:"client_seq"`
-	ClientTick  int32  `bson:"client_tick" json:"client_tick"`
-	Action      int32  `bson:"action" json:"action"`
-	Code        int32  `bson:"code" json:"code"`
-	Reason      string `bson:"reason,omitempty" json:"reason,omitempty"`
-	CreatedAtMS int64  `bson:"created_at_ms" json:"created_at_ms"`
+	BattleID    int64     `bson:"battle_id" json:"battle_id"`
+	ServerTick  int32     `bson:"server_tick" json:"server_tick"`
+	RoleID      int64     `bson:"role_id" json:"role_id"`
+	CasterID    int64     `bson:"caster_id" json:"caster_id"`
+	SkillID     int64     `bson:"skill_id" json:"skill_id"`
+	TargetID    int64     `bson:"target_id" json:"target_id"`
+	ClientSeq   int64     `bson:"client_seq" json:"client_seq"`
+	ClientTick  int32     `bson:"client_tick" json:"client_tick"`
+	Action      int32     `bson:"action" json:"action"`
+	Code        int32     `bson:"code" json:"code"`
+	Reason      string    `bson:"reason,omitempty" json:"reason,omitempty"`
+	CreatedAtMS int64     `bson:"created_at_ms" json:"created_at_ms"`
+	ExpireAt    time.Time `bson:"expire_at,omitempty" json:"expire_at,omitempty"`
 }
 
 // BattleReplayFrame 是回放关键帧；完整回放由关键帧 + 指令日志重建。
 type BattleReplayFrame struct {
-	BattleID    int64  `bson:"battle_id" json:"battle_id"`
-	Tick        int32  `bson:"tick" json:"tick"`
-	Snapshot    []byte `bson:"snapshot" json:"snapshot"`
-	CreatedAtMS int64  `bson:"created_at_ms" json:"created_at_ms"`
+	BattleID    int64     `bson:"battle_id" json:"battle_id"`
+	Tick        int32     `bson:"tick" json:"tick"`
+	Snapshot    []byte    `bson:"snapshot" json:"snapshot"`
+	CreatedAtMS int64     `bson:"created_at_ms" json:"created_at_ms"`
+	ExpireAt    time.Time `bson:"expire_at,omitempty" json:"expire_at,omitempty"`
 }
 
 // WorldMeta 记录静态地图/配置版本，启动时用于 fail-fast 校验。

@@ -1,0 +1,207 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/zhenhuasu/mgame/world/model"
+)
+
+func TestMarchDueIndexOrdersAndPopsDue(t *testing.T) {
+	idx := newMarchDueIndex(4)
+	idx.schedule(&model.March{MarchID: 1, RoleID: 10, State: model.MarchMarching, ArriveAtMS: 200, Version: 1})
+	idx.schedule(&model.March{MarchID: 2, RoleID: 11, State: model.MarchCollecting, CollectEndMS: 100, Version: 2})
+	idx.schedule(&model.March{MarchID: 3, RoleID: 12, State: model.MarchReturning, ReturnArriveMS: 150, Version: 3})
+	idx.schedule(&model.March{MarchID: 4, RoleID: 13, State: model.MarchCancelled})
+
+	if got := idx.popDue(99); len(got) != 0 {
+		t.Fatalf("early pop=%+v", got)
+	}
+	got := idx.popDue(150)
+	if len(got) != 2 {
+		t.Fatalf("pop at 150 = %d, want 2", len(got))
+	}
+	if got[0].marchID != 2 || got[0].dueMS != 100 || got[1].marchID != 3 || got[1].dueMS != 150 {
+		t.Fatalf("unexpected due order: %+v", got)
+	}
+	rest := idx.popDue(200)
+	if len(rest) != 1 || rest[0].marchID != 1 || rest[0].state != model.MarchMarching || rest[0].version != 1 {
+		t.Fatalf("unexpected remaining due: %+v", rest)
+	}
+	if again := idx.popDue(1000); len(again) != 0 {
+		t.Fatalf("unexpected stale due: %+v", again)
+	}
+}
+
+type straightGrid struct{}
+
+func (straightGrid) Width() int32               { return 8 }
+func (straightGrid) Height() int32              { return 8 }
+func (straightGrid) Passable(int32, int32) bool { return true }
+func (straightGrid) Blocked(int32, int32) bool  { return false }
+
+func TestPathPoolRunsOnWorker(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pool := newPathPool(2)
+	pool.start(ctx)
+	steps, err := pool.find(ctx, straightGrid{}, 0, 0, 3, 0, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) < 4 || steps[0] != 0 || steps[1] != 0 || steps[len(steps)-2] != 3 || steps[len(steps)-1] != 0 {
+		t.Fatalf("unexpected path: %v", steps)
+	}
+}
+
+type recordingRepo struct {
+	*fakeRepo
+	mu         sync.Mutex
+	battleVers []uint32
+	frames     []model.BattleReplayFrame
+	failSaves  int
+	block      chan uint32
+	release    chan struct{}
+}
+
+func (r *recordingRepo) SaveBattle(_ context.Context, b *model.Battle) error {
+	if r.block != nil {
+		r.block <- b.Version
+		<-r.release
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failSaves > 0 {
+		r.failSaves--
+		return errors.New("save failed")
+	}
+	r.battleVers = append(r.battleVers, b.Version)
+	return nil
+}
+
+func (r *recordingRepo) SaveBattleReplayFrame(_ context.Context, f *model.BattleReplayFrame) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.frames = append(r.frames, *f)
+	return nil
+}
+
+func (r *recordingRepo) snapshotVersions() []uint32 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]uint32(nil), r.battleVers...)
+}
+
+func TestPersistLatestBattleWinsAcrossFlush(t *testing.T) {
+	r := &recordingRepo{
+		fakeRepo: newFakeRepo(),
+		block:    make(chan uint32, 1),
+		release:  make(chan struct{}),
+	}
+	p := newPersistWorker(r, 1, 4, time.Hour)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p.start(ctx)
+
+	p.markBattle(&model.Battle{BattleID: 1, Version: 1, State: model.BattleRunning})
+	done := make(chan struct{})
+	go func() {
+		p.flush(ctx)
+		close(done)
+	}()
+	select {
+	case v := <-r.block:
+		if v != 1 {
+			t.Fatalf("first saved version=%d", v)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("first flush did not start")
+	}
+	p.markBattle(&model.Battle{BattleID: 1, Version: 2, State: model.BattleRunning})
+	close(r.release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("flush did not finish")
+	}
+	if got := p.depth(); got == 0 {
+		t.Fatal("newer battle snapshot was dropped from dirty queue")
+	}
+	p.shutdown(context.Background())
+	got := r.snapshotVersions()
+	if len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Fatalf("saved versions=%v, want [1 2]", got)
+	}
+}
+
+func TestPersistRetriesFailedBattle(t *testing.T) {
+	r := &recordingRepo{fakeRepo: newFakeRepo(), failSaves: 1}
+	p := newPersistWorker(r, 1, 4, time.Hour)
+	ctx := context.Background()
+	p.markBattle(&model.Battle{BattleID: 7, Version: 3, State: model.BattleRunning})
+	p.flush(ctx)
+	if p.depth() != 1 {
+		t.Fatalf("failed battle not requeued: depth=%d", p.depth())
+	}
+	p.flush(ctx)
+	if p.depth() != 0 {
+		t.Fatalf("retried battle still dirty: depth=%d", p.depth())
+	}
+	if got := r.snapshotVersions(); len(got) != 1 || got[0] != 3 {
+		t.Fatalf("saved versions=%v, want [3]", got)
+	}
+}
+
+func TestCheckpointIsIdempotentPerTickAndSetsExpiry(t *testing.T) {
+	r := &recordingRepo{fakeRepo: newFakeRepo()}
+	m := newTestManager(t)
+	m.repo = r
+	m.opts.Battle.ReplayEnabled = true
+	m.opts.CheckpointTicks = 1
+	m.opts.ReplayRetention = 24 * time.Hour
+	m.persist = newPersistWorker(r, 1, 4, time.Hour)
+	b := &model.Battle{BattleID: 9, State: model.BattleRunning, ServerTick: 5, Version: 1}
+	now := time.Now().UnixMilli()
+	m.saveCheckpointLocked(context.Background(), b, now)
+	m.saveCheckpointLocked(context.Background(), b, now+1)
+	m.persist.flushSync(context.Background())
+	if len(r.frames) != 1 {
+		t.Fatalf("checkpoint frames=%d, want 1", len(r.frames))
+	}
+	frame := r.frames[0]
+	if frame.ExpireAt.IsZero() || time.Until(frame.ExpireAt) < 23*time.Hour {
+		t.Fatalf("bad replay expiry: %v", frame.ExpireAt)
+	}
+	if b.LastCheckpointTick != 5 || b.LastCheckpointMS != now {
+		t.Fatalf("checkpoint markers tick=%d ms=%d", b.LastCheckpointTick, b.LastCheckpointMS)
+	}
+}
+
+func TestBattleShardBucketsTrackPutAndRemove(t *testing.T) {
+	m := newTestManager(t)
+	b1 := &model.Battle{BattleID: 1, TileID: 101, State: model.BattleRunning}
+	b2 := &model.Battle{BattleID: 2, TileID: 102, State: model.BattleRunning}
+	m.putBattleLocked(b1)
+	m.putBattleLocked(b2)
+	s1 := m.battleShardIndex(b1.BattleID)
+	s2 := m.battleShardIndex(b2.BattleID)
+	if s1 == s2 {
+		t.Fatalf("expected different shards for 1 and 2, both %d", s1)
+	}
+	if _, ok := m.battleShards[s1][b1.BattleID]; !ok {
+		t.Fatal("battle 1 missing from its shard")
+	}
+	if _, ok := m.battleShards[s2][b2.BattleID]; !ok {
+		t.Fatal("battle 2 missing from its shard")
+	}
+	m.removeBattleLocked(b1)
+	if _, ok := m.battleShards[s1][b1.BattleID]; ok {
+		t.Fatal("battle 1 still in shard after removal")
+	}
+	if _, ok := m.battles[b1.BattleID]; ok {
+		t.Fatal("battle 1 still in main map after removal")
+	}
+}

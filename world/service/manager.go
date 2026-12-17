@@ -38,6 +38,16 @@ type Options struct {
 	WorldConfigVersion int32
 	MaxViewportRadius  int32
 	ViewportBatchMs    int64
+	ChunkShards        int
+	RoleShards         int
+	BattleShards       int
+	PathWorkers        int
+	PersistWorkers     int
+	PersistBatch       int
+	PersistInterval    time.Duration
+	CheckpointTicks    int32
+	CheckpointInterval time.Duration
+	ReplayRetention    time.Duration
 	March              WorldMarchOptions
 	Battle             BattleOptions
 	Outbox             OutboxOptions
@@ -101,6 +111,36 @@ func (o *Options) applyDefaults() {
 	if o.Battle.KeyframeTicks <= 0 {
 		o.Battle.KeyframeTicks = 50
 	}
+	if o.ChunkShards <= 0 {
+		o.ChunkShards = 16
+	}
+	if o.RoleShards <= 0 {
+		o.RoleShards = 16
+	}
+	if o.BattleShards <= 0 {
+		o.BattleShards = 8
+	}
+	if o.PathWorkers <= 0 {
+		o.PathWorkers = 4
+	}
+	if o.PersistWorkers <= 0 {
+		o.PersistWorkers = 2
+	}
+	if o.PersistBatch <= 0 {
+		o.PersistBatch = 256
+	}
+	if o.PersistInterval <= 0 {
+		o.PersistInterval = time.Second
+	}
+	if o.CheckpointTicks <= 0 {
+		o.CheckpointTicks = 10
+	}
+	if o.CheckpointInterval <= 0 {
+		o.CheckpointInterval = 2 * time.Second
+	}
+	if o.ReplayRetention <= 0 {
+		o.ReplayRetention = 7 * 24 * time.Hour
+	}
 	if o.Outbox.Retry <= 0 {
 		o.Outbox.Retry = 2 * time.Second
 	}
@@ -129,6 +169,7 @@ type Manager struct {
 	marchesByRole map[int64]map[int64]struct{}
 	marchByClient map[string]int64
 	battles       map[int64]*model.Battle
+	battleShards  []map[int64]struct{}
 	battleByTile  map[int64]int64
 	casts         map[int64][]pendingCast
 	notifier      Notifier
@@ -138,29 +179,42 @@ type Manager struct {
 	viewMu      sync.Mutex
 	viewSubs    map[int64]*viewSub
 	dirtyChunks map[int64]struct{}
+
+	runtimeOnce sync.Once
+	due         *marchDueIndex
+	paths       *pathPool
+	persist     *persistWorker
 }
 
 // New 创建世界管理器。静态地形在构造时一次性生成。
 func New(world *worldpb.World, gen *mapgen.Generator, r repo.Repo, opts Options) *Manager {
 	opts.applyDefaults()
-	return &Manager{
+	m := &Manager{
 		opts:          opts,
 		world:         world,
 		gen:           gen,
 		repo:          r,
-		store:         newStore(),
+		store:         newStore(gen.ChunkSize(), opts.ChunkShards),
 		units:         make(map[int64]*worldpb.Unit),
 		skills:        make(map[int64]*worldpb.Skill),
 		marches:       make(map[int64]*model.March),
 		marchesByRole: make(map[int64]map[int64]struct{}),
 		marchByClient: make(map[string]int64),
 		battles:       make(map[int64]*model.Battle),
+		battleShards:  make([]map[int64]struct{}, opts.BattleShards),
 		battleByTile:  make(map[int64]int64),
 		casts:         make(map[int64][]pendingCast),
 		views:         make(map[int64]map[int64]struct{}),
 		viewSubs:      make(map[int64]*viewSub),
 		dirtyChunks:   make(map[int64]struct{}),
+		due:           newMarchDueIndex(opts.RoleShards),
+		paths:         newPathPool(opts.PathWorkers),
+		persist:       newPersistWorker(r, opts.PersistWorkers, opts.PersistBatch, opts.PersistInterval),
 	}
+	for i := range m.battleShards {
+		m.battleShards[i] = make(map[int64]struct{})
+	}
+	return m
 }
 
 // SetData 注入兵种/技能数据；必须在 Load 前调用。
