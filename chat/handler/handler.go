@@ -5,7 +5,9 @@ import (
 	"github.com/davyxu/cellnet"
 	logx "github.com/zhenhuasu/mgame/core/log"
 
+	"github.com/zhenhuasu/mgame/chat/link"
 	"github.com/zhenhuasu/mgame/chat/service"
+	"github.com/zhenhuasu/mgame/core/mq"
 	"github.com/zhenhuasu/mgame/core/net"
 	"github.com/zhenhuasu/mgame/core/svcproc"
 
@@ -21,7 +23,11 @@ type Handler struct {
 	serverID string
 
 	authed   map[int64]bool
-	sessions map[int64]cellnet.Session // 已握手 game 会话（推送广播用）
+	sessions map[int64]cellnet.Session // 已握手 game 会话（TCP 推送广播用）
+
+	// MQ 模式字段；nil/零值表示 TCP 模式
+	mq   mq.Client
+	topo link.Topology
 }
 
 // New 创建处理单元

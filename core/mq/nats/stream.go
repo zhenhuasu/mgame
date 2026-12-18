@@ -54,10 +54,18 @@ func (c *Connector) EnsureStream(ctx context.Context, cfg mq.StreamConfig) error
 		return nil
 	case errors.Is(err, nats.ErrStreamNotFound):
 		_, err = js.AddStream(sc, nats.Context(ctx))
-		if err != nil {
-			return fmt.Errorf("mq/nats: create stream %s: %w", cfg.Name, err)
+		if err == nil {
+			return nil
 		}
-		return nil
+		// 多服务实例同时启动时可能都观察到 not found 后并发创建；
+		// 竞争失败的一方改为更新同一配置，避免启动竞态导致 fail-fast。
+		if errors.Is(err, nats.ErrStreamNameAlreadyInUse) {
+			if _, uerr := js.UpdateStream(sc, nats.Context(ctx)); uerr != nil {
+				return fmt.Errorf("mq/nats: update raced stream %s: %w", cfg.Name, uerr)
+			}
+			return nil
+		}
+		return fmt.Errorf("mq/nats: create stream %s: %w", cfg.Name, err)
 	default:
 		return fmt.Errorf("mq/nats: stream %s info: %w", cfg.Name, err)
 	}

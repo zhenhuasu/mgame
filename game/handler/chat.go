@@ -9,9 +9,10 @@ import (
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-// ChatSender game→chat 发送接口（client/chat.Pool 实现；nil = 无聊天服务）
+// ChatSender game→chat 发送接口（TCP Pool / MQPool 实现；nil = 无聊天服务）
 type ChatSender interface {
-	SendChat(t *pb.Transmit) bool
+	// SendChat 发送聊天请求；onFail 由异步后端在超时/不可用时回调（TCP 忽略）。
+	SendChat(t *pb.Transmit, onFail func()) bool
 	SyncGuild(roleID, oldGuildID, newGuildID int64) bool
 }
 
@@ -28,13 +29,26 @@ func registerChatHandlers(h *Handler) {
 	})
 }
 
-// forwardChat 校验在线角色后把请求封成 Transmit 发往 chat（角色信息以 game 为准）
+// forwardChat 校验在线角色后把请求封成 Transmit 发往 chat（角色信息以 game 为准）。
+// MQ 后端异步等待响应；超时/不可用时经 onFail 在事件队列内回错误 Ack。
 func (h *Handler) forwardChat(ev cellnet.Event, rc svcproc.TransmitContext, errAck func(string) interface{}) {
-	var sender func(*pb.Transmit) bool
-	if h.chat != nil {
-		sender = h.chat.SendChat
+	role, ok := h.requireRole(ev.Session(), rc, errAck)
+	if !ok {
+		return
 	}
-	h.forwardRoleMessage(ev.Session(), rc, ev.Message(), errAck, sender, "chat unavailable")
+	t, err := toTransmit(rc, role, ev.Message())
+	if err != nil {
+		log.Errorf("encode chat request uid=%d %T: %v", rc.UID, ev.Message(), err)
+		h.replyForwardS2C(ev.Session(), rc.UID, errAck("encode failed"))
+		return
+	}
+	fail := func() {
+		h.replyForwardS2C(ev.Session(), rc.UID, errAck("chat unavailable"))
+	}
+	if h.chat == nil || !h.chat.SendChat(t, fail) {
+		log.Warnf("chat unavailable uid=%d role=%d %T", rc.UID, role.ID, ev.Message())
+		fail()
+	}
 }
 
 func errAckChatSend(reason string) interface{} {

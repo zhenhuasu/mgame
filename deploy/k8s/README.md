@@ -40,7 +40,7 @@ kubectl kustomize deploy/k8s/overlays/dev >/dev/null && echo "kustomize ok"
 - 可访问的 etcd：`etcd.example.com:2379`（占位地址，需替换）
 - 可访问的 MongoDB：`mongodb://mongo.example.com:27017`（占位地址，需替换）
 - 可访问的 Redis：`redis.example.com:6379`（占位地址，需替换）
-- 可访问的 NATS：`nats.example.com:4222`（占位地址，需替换；阶段 1 接入时使用）
+- 可访问的 NATS JetStream：`nats.example.com:4222`（占位地址，需替换；game/chat 默认 `chatTransport: mq` 必填，或两端改 `tcp` 降级）
 - 镜像仓库可被集群拉取
 - Ingress Controller（默认清单使用 `ingressClassName: nginx`）
 - TLS 证书 Secret（默认名为 `mgame-tls`）
@@ -140,10 +140,10 @@ deploy/k8s/
 | 文件 | 作用与关键点 |
 |---|---|
 | `gate.yaml` | gate 配置：`protocol: ws`、监听 `8801`、metrics `9101`、`auth.mode: jwt`、etcd `etcd.example.com:2379`、`advertise: wss://game.example.com/ws`。需要替换 JWT/HMAC 密钥和域名。 |
-| `game.yaml` | game 配置：监听 `8901`、metrics `9102`、Mongo/Redis 外部地址、guild/rank/chat/mail/activity/pay/world 外部地址，以及静态数据目录 `data/generated`（含四张 `.pb`）。 |
+| `game.yaml` | game 配置：监听 `8901`、metrics `9102`、Mongo/Redis/NATS 外部地址、guild/rank/chat/mail/activity/pay/world 外部地址，以及静态数据目录 `data/generated`（含四张 `.pb`）；`chatTransport: mq`。 |
 | `guild.yaml` | guild 配置：监听 `8903`、metrics `9104`、Mongo/Redis 外部地址、etcd 发现。 |
 | `rank.yaml` | rank 配置：监听 `8904`、metrics `9105`、Redis 外部地址。rank 只依赖 Redis。 |
-| `chat.yaml` | chat 配置：监听 `8905`、metrics `9106`、Mongo/Redis 外部地址，以及消息保留天数等参数。 |
+| `chat.yaml` | chat 配置：MQ 模式不监听业务 TCP（`8905` 仅 tcp 降级）、metrics `9106`、NATS JetStream、Mongo/Redis 外部地址，以及消息保留天数等参数；K8s 探针走 `/metrics`。 |
 | `mail.yaml` | mail 配置：监听 `8906`、metrics `9107`、Mongo/Redis 外部地址，以及分页/附件/缓存等参数。 |
 | `activity.yaml` | activity 配置：监听 `8907`、metrics `9108`、静态数据目录 `data/generated`（含四张 `.pb`）；不依赖 Mongo/Redis。 |
 | `world.yaml` | world 配置：监听 `8910`、metrics `9112`、Mongo/Redis 外部地址、`worldId`/`mapVersion`/`chunkSize` 与静态数据目录 `data/generated`（含 `world.pb`）。 |
@@ -161,7 +161,7 @@ deploy/k8s/
 | `kustomization.yaml` | 引用 `etcd.yaml`、`mongo.yaml`、`nats.yaml`、`redis.yaml` 四个开发依赖。 |
 | `etcd.yaml` | 单副本 etcd 3.5：headless Service `etcd` + StatefulSet + `1Gi` PVC；供服务通过 `etcd:2379` 注册/发现。 |
 | `mongo.yaml` | 单副本 MongoDB 7：headless Service `mongo` + StatefulSet + `2Gi` PVC；供 game/guild/chat/mail/world/pay/center 使用。 |
-| `nats.yaml` | 单副本 NATS 2.10 JetStream：headless Service `nats`（4222/8222）+ StatefulSet + `1Gi` PVC；阶段 0 尚未被业务服务使用。 |
+| `nats.yaml` | 单副本 NATS 2.10 JetStream：headless Service `nats`（4222/8222）+ StatefulSet + `1Gi` PVC；game/chat 默认 MQ 模式使用；开发 overlay 通过 `nats:4222` 连接。 |
 | `redis.yaml` | 单副本 Redis 7（AOF 开启）：headless Service `redis` + StatefulSet + `1Gi` PVC；供 game/rank/guild/chat/mail/world/pay/center 使用。 |
 
 ### 2.4 `overlays/dev/` 文件说明
@@ -170,7 +170,7 @@ deploy/k8s/
 |---|---|
 | `kustomization.yaml` | 组合 `base` + `dev-deps`；把镜像 tag 固定为 `dev`；用 `secretGenerator` 生成 `mgame-config` 开发配置；强制 dev 镜像 `imagePullPolicy: Always`。 |
 | `config/gate.yaml` | 开发 gate 配置：`advertise: ws://127.0.0.1:8801/ws`，便于本机 `port-forward` 后客户端连接；使用开发密钥。 |
-| `config/game.yaml` | 开发 game 配置：连接 `etcd:2379`、`mongodb://mongo:27017`、`redis:6379`。 |
+| `config/game.yaml` | 开发 game 配置：连接 `etcd:2379`、`mongodb://mongo:27017`、`redis:6379`、`nats:4222`。 |
 | `config/guild.yaml` | 开发 guild 配置：连接集群内 `etcd:2379`、`mongo:27017`、`redis:6379`。 |
 | `config/rank.yaml` | 开发 rank 配置：连接集群内 `etcd:2379`、`redis:6379`。 |
 | `config/chat.yaml` | 开发 chat 配置：连接集群内 `etcd:2379`、`mongo:27017`、`redis:6379`。 |

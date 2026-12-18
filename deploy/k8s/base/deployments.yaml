@@ -423,8 +423,9 @@ spec:
             - name: tmp
               mountPath: /tmp
           startupProbe:
-            tcpSocket:
-              port: svc
+            httpGet:
+              path: /metrics
+              port: metrics
             periodSeconds: 2
             failureThreshold: 30
           livenessProbe:
@@ -436,8 +437,9 @@ spec:
             timeoutSeconds: 3
             failureThreshold: 3
           readinessProbe:
-            tcpSocket:
-              port: svc
+            httpGet:
+              path: /metrics
+              port: metrics
             initialDelaySeconds: 5
             periodSeconds: 10
             timeoutSeconds: 3

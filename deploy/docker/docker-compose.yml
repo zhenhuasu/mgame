@@ -152,6 +152,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      nats:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9106/metrics >/dev/null"]
       interval: 15s
@@ -312,6 +314,8 @@ services:
         condition: service_started
       world:
         condition: service_started
+      nats:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9102/metrics >/dev/null"]
       interval: 15s
@@ -343,6 +347,8 @@ services:
       mongo:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      nats:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9103/metrics >/dev/null"]

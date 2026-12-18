@@ -101,7 +101,11 @@ func main() {
 	mgr.SetTaskRewardGranter(mgr)
 	mgr.SetActivityEngine(service.NewActivityEngine())
 
-	backendDeps := newBackendDeps(cfg)
+	backendDeps, closeBackends, err := newBackendDeps(ctx, cfg)
+	if err != nil {
+		log.Fatalf("backends: %v", err)
+	}
+	defer closeBackends()
 
 	h := handler.New(handler.Deps{
 		Manager:    mgr,
@@ -113,7 +117,9 @@ func main() {
 	mgr.SetTaskNotifier(h)
 	go watchDataReload(ctx, cfg.Data.Dir, mgr)
 	h.SetForwarder()
-	h.Start(ctx)
+	if err := h.Start(ctx); err != nil {
+		log.Fatalf("start backends: %v", err)
+	}
 
 	// 监听 gate 连入（内部阻塞在事件循环，ctx 取消后返回）
 	if err := network.Listen(ctx, cfg, h); err != nil {

@@ -46,8 +46,12 @@ type Game struct {
 	RankSecret string `yaml:"rankSecret"`
 	// chat 服务地址列表（未启用注册中心时静态连接；空 = 无聊天服务）
 	ChatServers []string `yaml:"chatServers"`
-	// game↔chat 共享密钥（RegisterChat HMAC；空 = 不校验，仅联调）
+	// game↔chat 共享密钥（RegisterChat HMAC / MQ 消息签名；空 = 不校验，仅联调）
 	ChatSecret string `yaml:"chatSecret"`
+	// game↔chat 传输模式：mq（默认，NATS）| tcp（保留降级）
+	ChatTransport string `yaml:"chatTransport"`
+	// MQ 连接配置（chatTransport=mq 时必填并启用）
+	MQ MQ `yaml:"mq"`
 	// mail 服务地址列表（未启用注册中心时静态连接；空 = 无邮件服务）
 	MailServers []string `yaml:"mailServers"`
 	// game↔mail 共享密钥（RegisterMail HMAC；空 = 不校验，仅联调）
@@ -153,6 +157,17 @@ func LoadGame(path string) (*Game, error) {
 	cfg.Mongo.ApplyDefaults()
 	cfg.User.ApplyDefaults()
 	cfg.Role.ApplyDefaults()
+	transport, err := NormalizeChatTransport(cfg.ChatTransport)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ChatTransport = transport
+	if err := cfg.MQ.Validate(); err != nil {
+		return nil, err
+	}
+	if cfg.ChatTransport == ChatTransportMQ && !cfg.MQ.Active() {
+		return nil, errf("mq.enabled=true and mq.addrs required when chatTransport=mq")
+	}
 	if cfg.Data.Dir == "" {
 		cfg.Data.Dir = "data/generated"
 	}

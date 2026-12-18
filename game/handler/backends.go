@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 
 	activityclient "github.com/zhenhuasu/mgame/game/client/activity"
 	"github.com/zhenhuasu/mgame/game/client/chat"
@@ -29,10 +30,10 @@ type RankBackend interface {
 	SetForwarder(rank.Forwarder)
 }
 
-// ChatBackend game→chat 连接池生命周期与发送接口。
+// ChatBackend game→chat 生命周期与发送接口（MQ 启动可能失败，需 fail-fast）。
 type ChatBackend interface {
 	ChatSender
-	Start(context.Context)
+	Start(context.Context) error
 	SetForwarder(chat.Forwarder)
 	SetResync(func())
 }
@@ -94,8 +95,8 @@ func (h *Handler) SetForwarder() {
 	}
 }
 
-// Start 启动全部后端连接池并注册对应协议。
-func (h *Handler) Start(ctx context.Context) {
+// Start 启动全部后端连接池并注册对应协议；chat MQ 启动失败返回错误由 main fail-fast。
+func (h *Handler) Start(ctx context.Context) error {
 	if h.guild != nil {
 		h.guild.Start(ctx)
 	}
@@ -103,7 +104,9 @@ func (h *Handler) Start(ctx context.Context) {
 		h.rank.Start(ctx)
 	}
 	if h.chat != nil {
-		h.chat.Start(ctx)
+		if err := h.chat.Start(ctx); err != nil {
+			return fmt.Errorf("start chat backend: %w", err)
+		}
 	}
 	if h.mail != nil {
 		h.mail.Start(ctx)
@@ -117,4 +120,5 @@ func (h *Handler) Start(ctx context.Context) {
 	if h.world != nil {
 		h.world.Start(ctx)
 	}
+	return nil
 }

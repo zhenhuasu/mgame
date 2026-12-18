@@ -16,6 +16,7 @@ import (
 type subscription struct {
 	connector *Connector
 	key       string
+	durable   string
 	sub       *nats.Subscription
 	stopCtx   func() bool
 	once      sync.Once
@@ -55,7 +56,7 @@ func (c *Connector) Subscribe(ctx context.Context, opt mq.SubscribeOptions) (mq.
 	}
 
 	durable := opt.Durable
-	if durable == "" {
+	if !opt.Ephemeral && durable == "" {
 		durable = c.cfg.Prefix + "-" + sanitizeDurable(opt.Subject)
 	}
 	maxDeliver := opt.MaxDeliver
@@ -70,10 +71,19 @@ func (c *Connector) Subscribe(ctx context.Context, opt mq.SubscribeOptions) (mq.
 	subOpts := []nats.SubOpt{
 		nats.ManualAck(),
 		nats.AckExplicit(),
-		nats.Durable(durable),
 		nats.MaxDeliver(maxDeliver),
 		nats.AckWait(ackWait),
 		nats.Context(ctx),
+	}
+	if opt.Ephemeral {
+		if opt.Durable != "" {
+			return nil, fmt.Errorf("mq/nats: ephemeral subscription must not set durable")
+		}
+	} else {
+		subOpts = append(subOpts, nats.Durable(durable))
+	}
+	if opt.DeliverNew {
+		subOpts = append(subOpts, nats.DeliverNew())
 	}
 	if opt.Stream != "" {
 		subOpts = append(subOpts, nats.BindStream(opt.Stream))
@@ -92,6 +102,9 @@ func (c *Connector) Subscribe(ctx context.Context, opt mq.SubscribeOptions) (mq.
 	}
 
 	key := opt.Subject + "|" + durable
+	if opt.Ephemeral {
+		key = fmt.Sprintf("%s|ephemeral-%d", opt.Subject, reqSubSeq.Add(1))
+	}
 	s := &subscription{connector: c, key: key, sub: sub}
 	if ctx.Done() != nil {
 		s.stopCtx = context.AfterFunc(ctx, func() {
@@ -117,18 +130,22 @@ func (c *Connector) Subscribe(ctx context.Context, opt mq.SubscribeOptions) (mq.
 }
 
 func (c *Connector) consume(ctx context.Context, msg mq.Message, opt mq.SubscribeOptions, nm *nats.Msg) {
+	durable := opt.Durable
+	if durable == "" && !opt.Ephemeral {
+		durable = c.cfg.Prefix + "-" + sanitizeDurable(opt.Subject)
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			c.log.Errorf("nats handler panic subject=%s: %v", msg.Subject, r)
-			observeConsume(msg.Subject, opt.Durable, fmt.Errorf("panic: %v", r))
+			observeConsume(msg.Subject, durable, fmt.Errorf("panic: %v", r))
 			_ = nm.NakWithDelay(500 * time.Millisecond)
 		}
 	}()
 
 	err := opt.Handler(ctx, msg)
-	observeConsume(msg.Subject, opt.Durable, err)
+	observeConsume(msg.Subject, durable, err)
 	if err != nil {
-		c.log.Warnf("nats consume failed subject=%s consumer=%s: %v", msg.Subject, opt.Durable, err)
+		c.log.Warnf("nats consume failed subject=%s consumer=%s: %v", msg.Subject, durable, err)
 		if nakErr := nm.NakWithDelay(500 * time.Millisecond); nakErr != nil {
 			c.log.Warnf("nats nak failed subject=%s: %v", msg.Subject, nakErr)
 		}

@@ -15,6 +15,12 @@ metrics:
 
 serverId: "1"
 chatSecret: "dev-chat-secret"
+chatTransport: "mq" # mq（默认，NATS）| tcp（降级保留）
+mq:
+  enabled: true
+  addrs: ["nats:4222"]
+  prefix: "mgame"
+  streamReplicas: 1
 chatId: ""
 advertise: "chat:8905"
 

@@ -20,7 +20,7 @@ mgame/
 │   ├── mongo/           # MongoDB 连接 + 泛型 CRUD/索引助手（fail-fast）
 │   ├── metrics/         # Prometheus 指标注册、HTTP 暴露、通用后端/连接指标
 │   ├── scheduler/       # 通用定时调度（At/Every/Daily，RunInQueue/RunAsync）
-│   └── mq/              # MQ 抽象 + NATS JetStream 连接器（阶段 0 基础设施，服务尚未接入）
+│   └── mq/              # MQ 抽象 + NATS JetStream 连接器（RPC 核心 NATS，Push/GuildSync JetStream）
 ├── gate/                # 网关服务：ws/wss 接入客户端，tcp 连 game/rank
 │   ├── main.go          # 入口：配置 + net.Init
 │   ├── app.go           # 装配：前端/后端/rank/登录态接线 + 自注册 + 事件循环
@@ -130,7 +130,7 @@ mgame/
 
 ## 快速开始
 
-需要 Go 1.26+、本机 etcd（2379）、MongoDB（27017）与 Redis（6379）；NATS（4222）为阶段 0 基础设施，当前服务尚未接入；game/guild/chat/mail/world/center/pay 依赖 MongoDB 与 Redis，rank 只依赖 Redis，activity 不依赖 Mongo/Redis；各服务默认启用 etcd 注册发现，缺失 etcd 时 center 启动失败、gate 无法被发现。
+需要 Go 1.26+、本机 etcd（2379）、MongoDB（27017）、Redis（6379）与 NATS JetStream（4222）；game/chat 默认 `chatTransport: mq`，启动时 NATS 不可用会 fail-fast（两侧同时配置 `tcp` 可降级回原 TCP 链路）。game/guild/chat/mail/world/center/pay 依赖 MongoDB 与 Redis，rank 只依赖 Redis，activity 不依赖 Mongo/Redis；各服务默认启用 etcd 注册发现，缺失 etcd 时 center 启动失败、gate 无法被发现。
 
 ```bash
 go build ./...
@@ -148,7 +148,10 @@ go run ./rank -config config/rank.yaml
 # 1. 起公会服（默认 127.0.0.1:8903；可选，game 启动后连它）
 go run ./guild -config config/guild.yaml
 
-# 1.1 起聊天服（默认 127.0.0.1:8905；可选，需 Mongo + Redis）
+# 0.2 起 NATS JetStream（game/chat 默认 chatTransport=mq，需 4222）
+docker run -d --name mgame-nats -p 4222:4222 nats:2.10-alpine -js -sd /data
+
+# 1.1 起聊天服（MQ 模式默认只连 NATS，需 Mongo + Redis；tcp 降级时监听 127.0.0.1:8905）
 go run ./chat -config config/chat.yaml
 
 # 1.2 起邮件服（默认 127.0.0.1:8906；可选，需 Mongo + Redis）
@@ -176,7 +179,7 @@ curl -s http://127.0.0.1:8808/healthz
 curl -s -X POST http://127.0.0.1:8808/api/v1/admin/login -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}'
 curl -s 'http://127.0.0.1:8808/api/v1/client/bootstrap?platform=android&channel=default&version=1.0.0'
 
-# 2. 起游戏服（默认 127.0.0.1:8901；需本机 MongoDB + Redis）
+# 2. 起游戏服（默认 127.0.0.1:8901；需本机 MongoDB + Redis + NATS，chatTransport=mq）
 go run ./game -config config/game.yaml
 # 第二个实例（负载均衡用，127.0.0.1:8902）
 go run ./game -config config/game2.yaml
@@ -345,7 +348,8 @@ make k8s-render
 | `registry.endpoints` | etcd 地址，**非空即启用**；仓库默认已启用；空 = 不注册且回退静态，center 无法发现 gate |
 | `registry.prefix` | etcd 键前缀，空 = `/mgame` |
 | `registry.ttl` | 租约秒数，默认 10s |
-| `mq.*` | 阶段 0 NATS JetStream 配置（enabled/addrs/prefix/超时/重连/streamReplicas/认证/consumer），当前服务尚未接入 |
+| `chatTransport` | game/chat 的 game↔chat 传输模式：`mq`（默认，NATS）或 `tcp`（降级保留）；两端须一致 |
+| `mq.*` | game/chat 共用的 NATS JetStream 配置（enabled/addrs/prefix/超时/重连/streamReplicas/认证/consumer）；`mq` 模式要求 enabled 且 addrs 非空 |
 | `mongo.uri` | MongoDB 连接串，**空 = game/guild/chat/mail/world/pay/center 启动失败** |
 | `mongo.database` | 数据库名，空 = `mgame` |
 | `redis.addr` | 各服务共用的 Redis 地址，**空 = game/guild/chat/mail/world/pay/center 启动失败** |
@@ -440,11 +444,11 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 
 ## 聊天服务
 
-1. **拓扑**：game 用 `tcp.Connector` 连 chat（默认 8905），`RegisterChat` HMAC 握手后只向已握手连接发送；客户端消息仍走 `client → gate → game`，game 组 `Transmit` 发 chat，回包 `ChatS2C` 经 game `ForwardS2C` 回客户端。
+1. **拓扑**：默认 `chatTransport: mq`，game 通过 NATS 核心 Request/Reply 发聊天请求/历史/已读（subject `{prefix}.chat.{serverId}.rpc`，queue group `mq.request`），chat 回 `ChatS2C` 经 game `ForwardS2C` 回客户端；`ChatPush` 与 `ChatGuildSync` 走 JetStream stream `MGAME_CHAT_<serverId>`（Push 每 game 实例临时 `DeliverNew` 消费者，GuildSync 共享 durable 按角色有序）。消息带 `Mgame-Server-Id/Ts/Nonce/Hmac` 签名；客户端仍走 `client → gate → game`。配置 `chatTransport: tcp` 时 game/chat 自动回退原 TCP 连接池（默认 8905，`RegisterChat` 握手），两端须同时切换。
 2. **频道**：世界=全服；联盟=按 `guild_id` 房间；私聊 `conv_id=min:max` 且仅接收方可见。世界广播排除发送者。
 3. **存储**：消息在 `chat_messages`，`created_at` TTL 默认 30 天；已读索引 `chat_reads` 每 `(role_id,channel,channel_id)` 只保存最大 seq（`$max`）。Redis 存 `mgame:chat:seq`、`mgame:chat:role_guild`、`mgame:chat:room:guild:<id>`。
-4. **公会同步**：guild 成员变化经 game `ChatGuildSync` 同步房间；EnterGame/chat 重连会补同步在线角色公会房间。
-5. **失败语义**：chat 不可用不致命，聊天请求本地回 `chat unavailable`；chat 自身 Mongo/Redis 不可用 fail-fast。
+4. **公会同步**：guild 成员变化经 game 发布 `ChatGuildSync`（MQ 走 JetStream 有序发布，TCP 走原链路）；EnterGame/chat 重连会补同步在线角色公会房间。
+5. **失败语义**：chat 不可用不致命，聊天请求回错误 Ack（`code=1` / `chat unavailable`）；MQ 模式 chat/game 启动时 NATS 连接/stream/订阅失败均 fail-fast，不会自动切 TCP；chat 自身 Mongo/Redis 不可用 fail-fast。
 
 ## 邮件服务
 

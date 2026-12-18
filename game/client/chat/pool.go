@@ -48,9 +48,10 @@ func New(gameID, serverID, secret string, dis discover.Discovery) *Pool {
 	}
 }
 
-// Start 注册 chat 协议并订阅 chat 实例发现
-func (g *Pool) Start(ctx context.Context) {
+// Start 注册 chat 协议并订阅 chat 实例发现（TCP 模式不会启动失败）。
+func (g *Pool) Start(ctx context.Context) error {
 	g.Pool.Start(ctx, func() { registerHandlers(g) })
+	return nil
 }
 
 // SetForwarder 注入下行投递回调，须在 Start 之前调用
@@ -79,8 +80,9 @@ func (g *Pool) resyncFn() func() {
 	return g.resync
 }
 
-// SendChat 选择就绪连接发送聊天请求；无可用连接返回 false
-func (g *Pool) SendChat(t *pb.Transmit) bool {
+// SendChat 选择就绪连接发送聊天请求；无可用连接返回 false。
+// TCP 发送后断链无法可靠感知，onFail 不使用，保留既有超时语义。
+func (g *Pool) SendChat(t *pb.Transmit, _ func()) bool {
 	return g.Pool.Send(t)
 }
 

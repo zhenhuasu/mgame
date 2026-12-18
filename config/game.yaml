@@ -69,6 +69,12 @@ rankSecret: "dev-rank-secret"
 # chat 服务（世界/联盟/私聊）；未启用注册中心时静态连接
 chatServers: ["127.0.0.1:8905"]
 chatSecret: "dev-chat-secret"
+chatTransport: "mq" # mq（默认，NATS）| tcp（降级保留）
+mq:
+  enabled: true
+  addrs: ["127.0.0.1:4222"]
+  prefix: "mgame"
+  streamReplicas: 1
 
 # mail 服务（收件箱/附件领取）；未启用注册中心时静态连接
 mailServers: ["127.0.0.1:8906"]

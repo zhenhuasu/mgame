@@ -1,8 +1,14 @@
 package main
 
 import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/zhenhuasu/mgame/chat/link"
 	"github.com/zhenhuasu/mgame/config"
 	"github.com/zhenhuasu/mgame/core/discover"
+	"github.com/zhenhuasu/mgame/core/mq/nats"
 	"github.com/zhenhuasu/mgame/core/net"
 	"github.com/zhenhuasu/mgame/core/registry"
 	activityclient "github.com/zhenhuasu/mgame/game/client/activity"
@@ -23,14 +29,30 @@ func newDiscovery(reg registry.Registry, service, serverID string, fallback []st
 	return d
 }
 
-func newBackendDeps(cfg *config.Game) handler.BackendDeps {
+// newBackendDeps 装配后端连接；MQ 模式在启动阶段建立 NATS 连接并返回关闭函数。
+func newBackendDeps(ctx context.Context, cfg *config.Game) (handler.BackendDeps, func(), error) {
 	reg := net.Registry()
 	gpool := guild.New(cfg.GameID, cfg.ServerID, cfg.GuildSecret,
 		newDiscovery(reg, registry.ServiceGuild, cfg.ServerID, cfg.GuildServers))
 	rpool := rank.New(cfg.GameID, cfg.ServerID, cfg.RankSecret,
 		newDiscovery(reg, registry.ServiceRank, cfg.ServerID, cfg.RankServers))
-	cpool := chat.New(cfg.GameID, cfg.ServerID, cfg.ChatSecret,
-		newDiscovery(reg, registry.ServiceChat, cfg.ServerID, cfg.ChatServers))
+	var cpool handler.ChatBackend
+	closeChat := func() {}
+	if cfg.ChatTransport == config.ChatTransportMQ {
+		conn, err := nats.Open(ctx, nats.Options{Config: cfg.MQ, Queue: net.Queue()})
+		if err != nil {
+			return handler.BackendDeps{}, nil, fmt.Errorf("open chat mq: %w", err)
+		}
+		if conn == nil {
+			return handler.BackendDeps{}, nil, fmt.Errorf("chatTransport=mq requires mq.enabled and mq.addrs")
+		}
+		topo := link.New(cfg.MQ.Prefix, cfg.ServerID, cfg.ChatSecret, cfg.MQ.StreamReplicas)
+		cpool = chat.NewMQ(conn, topo, time.Duration(cfg.MQ.RequestTimeoutMs)*time.Millisecond)
+		closeChat = func() { _ = conn.Close() }
+	} else {
+		cpool = chat.New(cfg.GameID, cfg.ServerID, cfg.ChatSecret,
+			newDiscovery(reg, registry.ServiceChat, cfg.ServerID, cfg.ChatServers))
+	}
 	mpool := mailclient.New(cfg.GameID, cfg.ServerID, cfg.MailSecret,
 		newDiscovery(reg, registry.ServiceMail, cfg.ServerID, cfg.MailServers))
 	apool := activityclient.New(cfg.GameID, cfg.ServerID, cfg.ActivitySecret, cfg.Index, cfg.ServerOpenAtTime,
@@ -48,5 +70,5 @@ func newBackendDeps(cfg *config.Game) handler.BackendDeps {
 		Activity: apool,
 		Pay:      ppool,
 		World:    wpool,
-	}
+	}, closeChat, nil
 }

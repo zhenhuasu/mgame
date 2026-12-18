@@ -32,6 +32,13 @@ func (h *Handler) sendForwardPacketToUID(uid int64, packet *pb.ForwardS2C) bool 
 	if !ok || ou.Session == nil {
 		return false
 	}
+	// 广播/按角色投递时复用同一模板包，但 gate 按 uid 路由到客户端会话，
+	// 因此发给不同在线用户前必须填入各自的 uid。
+	if packet.GetUid() != uid {
+		cp := *packet
+		cp.Uid = uid
+		packet = &cp
+	}
 	ou.Session.Send(packet)
 	return true
 }
@@ -65,7 +72,7 @@ func (h *Handler) broadcastEncoded(packet *pb.ForwardS2C, excludeRoleID int64) {
 		if excludeRoleID != 0 && ou.User.OnlineRole.ID == excludeRoleID {
 			continue
 		}
-		ou.Session.Send(packet)
+		h.sendForwardPacketToUID(ou.UID, packet)
 	}
 }
 

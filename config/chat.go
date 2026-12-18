@@ -15,8 +15,12 @@ type Chat struct {
 	Metrics  Metrics `yaml:"metrics"`
 	// 服务器组 ID（必填；只接受同 serverId 的 game）
 	ServerID string `yaml:"serverId"`
-	// game↔chat 共享密钥（RegisterChat HMAC；空 = 不校验，仅联调）
+	// game↔chat 共享密钥（RegisterChat HMAC / MQ 消息签名；空 = 不校验，仅联调）
 	ChatSecret string `yaml:"chatSecret"`
+	// game↔chat 传输模式：mq（默认，NATS）| tcp（保留降级）
+	ChatTransport string `yaml:"chatTransport"`
+	// MQ 连接配置（chatTransport=mq 时必填并启用）
+	MQ MQ `yaml:"mq"`
 	// 实例标识（注册到 etcd；空 = chat-<pid> 自动生成）
 	ChatID string `yaml:"chatId"`
 	// 对外可达地址 host:port（注册到 etcd 用；空 = 回退 listen）
@@ -98,6 +102,17 @@ func LoadChat(path string) (*Chat, error) {
 	cfg.Registry.ApplyDefaults()
 	cfg.Mongo.ApplyDefaults()
 	cfg.Chat.ApplyDefaults()
+	transport, err := NormalizeChatTransport(cfg.ChatTransport)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ChatTransport = transport
+	if err := cfg.MQ.Validate(); err != nil {
+		return nil, err
+	}
+	if cfg.ChatTransport == ChatTransportMQ && !cfg.MQ.Active() {
+		return nil, errf("mq.enabled=true and mq.addrs required when chatTransport=mq")
+	}
 	if !cfg.Mongo.Enabled() {
 		return nil, errf("mongo.uri required")
 	}

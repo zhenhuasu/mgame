@@ -14,7 +14,12 @@ import (
 
 func (h *Handler) onSend(ev cellnet.Event, rc svcproc.TransmitContext) {
 	req := ev.Message().(*pb.ChatSendReq)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	h.reply(ev.Session(), rc.UID, h.handleSend(context.Background(), rc, req))
+}
+
+// handleSend 聊天发送业务；TCP 与 MQ 共用，返回的 Ack 由调用方负责回投。
+func (h *Handler) handleSend(parent context.Context, rc svcproc.TransmitContext, req *pb.ChatSendReq) *pb.ChatSendAck {
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 
 	msg, err := h.mgr.Send(ctx, model.SendInput{
@@ -28,16 +33,20 @@ func (h *Handler) onSend(ev cellnet.Event, rc svcproc.TransmitContext) {
 	if err != nil {
 		chatMessages.WithLabelValues(chatChannelLabel(req.Channel), "failed").Inc()
 		log.Warnf("chat send uid=%d role=%d channel=%d: %v", rc.UID, rc.RoleID, req.Channel, err)
-		h.reply(ev.Session(), rc.UID, &pb.ChatSendAck{Code: 1, Reason: err.Error()})
-		return
+		return &pb.ChatSendAck{Code: 1, Reason: err.Error()}
 	}
 	chatMessages.WithLabelValues(chatChannelLabel(req.Channel), "ok").Inc()
-	h.reply(ev.Session(), rc.UID, &pb.ChatSendAck{Code: 0, Message: toPBMessage(msg)})
+	return &pb.ChatSendAck{Code: 0, Message: toPBMessage(msg)}
 }
 
 func (h *Handler) onHistory(ev cellnet.Event, rc svcproc.TransmitContext) {
 	req := ev.Message().(*pb.ChatHistoryReq)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	h.reply(ev.Session(), rc.UID, h.handleHistory(context.Background(), rc, req))
+}
+
+// handleHistory 聊天历史查询业务；TCP 与 MQ 共用。
+func (h *Handler) handleHistory(parent context.Context, rc svcproc.TransmitContext, req *pb.ChatHistoryReq) *pb.ChatHistoryAck {
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 
 	res, err := h.mgr.History(ctx, rc.RoleID, model.HistoryInput{
@@ -49,29 +58,46 @@ func (h *Handler) onHistory(ev cellnet.Event, rc svcproc.TransmitContext) {
 	if err != nil {
 		chatHistory.WithLabelValues(chatChannelLabel(req.Channel), "failed").Inc()
 		log.Warnf("chat history uid=%d role=%d channel=%d: %v", rc.UID, rc.RoleID, req.Channel, err)
-		h.reply(ev.Session(), rc.UID, &pb.ChatHistoryAck{Code: 1, Reason: err.Error()})
-		return
+		return &pb.ChatHistoryAck{Code: 1, Reason: err.Error()}
 	}
 	chatHistory.WithLabelValues(chatChannelLabel(req.Channel), "ok").Inc()
 	ack := &pb.ChatHistoryAck{Code: 0, ReadSeq: res.ReadSeq}
 	for i := range res.Messages {
 		ack.Messages = append(ack.Messages, toPBMessage(&res.Messages[i]))
 	}
-	h.reply(ev.Session(), rc.UID, ack)
+	return ack
 }
 
 func (h *Handler) onRead(ev cellnet.Event, rc svcproc.TransmitContext) {
 	req := ev.Message().(*pb.ChatReadReq)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	h.reply(ev.Session(), rc.UID, h.handleRead(context.Background(), rc, req))
+}
+
+// handleRead 已读推进业务；TCP 与 MQ 共用。
+func (h *Handler) handleRead(parent context.Context, rc svcproc.TransmitContext, req *pb.ChatReadReq) *pb.ChatReadAck {
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 
 	read, err := h.mgr.Read(ctx, rc.RoleID, toChannel(req.Channel), req.PeerRoleId, req.Seq)
 	if err != nil {
 		chatReads.WithLabelValues("failed").Inc()
 		log.Warnf("chat read uid=%d role=%d channel=%d: %v", rc.UID, rc.RoleID, req.Channel, err)
-		h.reply(ev.Session(), rc.UID, &pb.ChatReadAck{Code: 1, Reason: err.Error()})
-		return
+		return &pb.ChatReadAck{Code: 1, Reason: err.Error()}
 	}
 	chatReads.WithLabelValues("ok").Inc()
-	h.reply(ev.Session(), rc.UID, &pb.ChatReadAck{Code: 0, ReadSeq: read})
+	return &pb.ChatReadAck{Code: 0, ReadSeq: read}
+}
+
+// handleGuildSync 公会房间同步业务；TCP 与 MQ 共用。
+func (h *Handler) handleGuildSync(parent context.Context, msg *pb.ChatGuildSync) error {
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+	defer cancel()
+	if err := h.mgr.SyncGuild(ctx, msg.RoleId, msg.OldGuildId, msg.NewGuildId); err != nil {
+		chatGuildSyncs.WithLabelValues("failed").Inc()
+		log.Warnf("chat guild sync role=%d old=%d new=%d: %v",
+			msg.RoleId, msg.OldGuildId, msg.NewGuildId, err)
+		return err
+	}
+	chatGuildSyncs.WithLabelValues("ok").Inc()
+	return nil
 }

@@ -74,7 +74,7 @@ func main() {
 	h := handler.New(mgr, cfg.ChatSecret, cfg.ServerID)
 	mgr.SetNotifier(h)
 
-	if err := network.Listen(ctx, cfg, h); err != nil {
+	if err := network.Run(ctx, cfg, h); err != nil {
 		log.Fatalf("chat: %v", err)
 	}
 }

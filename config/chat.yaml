@@ -29,6 +29,12 @@ serverId: "1"
 
 # game↔chat 共享密钥（RegisterChat HMAC）；空=不校验，仅联调
 chatSecret: "dev-chat-secret"
+chatTransport: "mq" # mq（默认，NATS）| tcp（降级保留）
+mq:
+  enabled: true
+  addrs: ["127.0.0.1:4222"]
+  prefix: "mgame"
+  streamReplicas: 1
 
 # 实例标识与对外可达地址（注册到 etcd 用，空 = 自动生成 / 回退 listen）
 chatId: ""

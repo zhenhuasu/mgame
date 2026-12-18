@@ -45,6 +45,12 @@ rankServers: ["rank:8904"]
 rankSecret: "CHANGE_ME_RANK_SECRET"
 chatServers: ["chat:8905"]
 chatSecret: "CHANGE_ME_CHAT_SECRET"
+chatTransport: "mq" # mq（默认，NATS）| tcp（降级保留）
+mq:
+  enabled: true
+  addrs: ["nats.example.com:4222"]
+  prefix: "mgame"
+  streamReplicas: 1
 mailServers: ["mail:8906"]
 mailSecret: "CHANGE_ME_MAIL_SECRET"
 activityServers: ["activity:8907"]
