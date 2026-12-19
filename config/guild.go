@@ -25,7 +25,7 @@ type Guild struct {
 	Registry Registry `yaml:"registry"`
 	// 存储连接（Redis）：全局 guildId 自增；addr 空 = 未配置（启动失败）
 	Redis Redis `yaml:"redis"`
-	// MongoDB 连接（guilds/members/invites 唯一持久层）；uri 空 = 未配置（启动失败）
+	// MongoDB 连接（guilds/invites 唯一持久层；旧 guild_members 启动迁移）；uri 空 = 未配置（启动失败）
 	Mongo Mongo `yaml:"mongo"`
 	// 公会业务参数
 	Guild GuildData `yaml:"guild"`

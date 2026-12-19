@@ -11,7 +11,7 @@ import (
 	"github.com/zhenhuasu/mgame/guild/model"
 )
 
-// UpsertInvite 写入邀请（已存在则忽略）
+// UpsertInvite 写入邀请（已存在则刷新邀请人信息）
 func (r *mongoRepo) UpsertInvite(ctx context.Context, inv *model.GuildInvite) error {
 	now := time.Now()
 	_, err := dbmongo.Upsert(ctx, r.invites,
@@ -36,10 +36,15 @@ func (r *mongoRepo) GetInvite(ctx context.Context, guildID, roleID int64) (*mode
 	return &inv, true, nil
 }
 
-// ListInvites 角色的待处理邀请
-func (r *mongoRepo) ListInvites(ctx context.Context, roleID int64) ([]model.GuildInvite, error) {
+// ListInvites 角色的待处理邀请（按 created_at 降序并限制条数，走复合索引）
+func (r *mongoRepo) ListInvites(ctx context.Context, roleID int64, limit int64) ([]model.GuildInvite, error) {
+	if limit <= 0 {
+		limit = inviteLimit
+	}
 	docs, err := dbmongo.Find[inviteDoc](ctx, r.invites, bson.M{"role_id": roleID},
-		options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}}))
+		options.Find().
+			SetSort(bson.D{{Key: "created_at", Value: -1}}).
+			SetLimit(limit))
 	if err != nil {
 		return nil, err
 	}
@@ -67,4 +72,15 @@ func (r *mongoRepo) DeleteInvitesByRole(ctx context.Context, roleID int64) (int6
 // DeleteInvitesByGuild 删除公会全部邀请
 func (r *mongoRepo) DeleteInvitesByGuild(ctx context.Context, guildID int64) (int64, error) {
 	return dbmongo.DeleteMany(ctx, r.invites, bson.M{"guild_id": guildID})
+}
+
+// DeleteInvitesByRoleGuilds 批量清理角色在已不存在公会的邀请
+func (r *mongoRepo) DeleteInvitesByRoleGuilds(ctx context.Context, roleID int64, guildIDs []int64) (int64, error) {
+	if len(guildIDs) == 0 {
+		return 0, nil
+	}
+	return dbmongo.DeleteMany(ctx, r.invites, bson.M{
+		"role_id":  roleID,
+		"guild_id": bson.M{"$in": guildIDs},
+	})
 }

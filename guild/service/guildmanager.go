@@ -41,6 +41,7 @@ type InviteView struct {
 type GuildManager struct {
 	repo         repo.GuildRepo
 	idgen        *GuildIDGen
+	locker       *stripedLocker
 	maxMembers   int
 	nameMaxLen   int
 	noticeMaxLen int
@@ -52,6 +53,7 @@ func NewGuildManager(r repo.GuildRepo, idgen *GuildIDGen, notifier Notifier, max
 	return &GuildManager{
 		repo:         r,
 		idgen:        idgen,
+		locker:       newStripedLocker(),
 		maxMembers:   maxMembers,
 		nameMaxLen:   nameMaxLen,
 		noticeMaxLen: noticeMaxLen,
@@ -74,17 +76,28 @@ func (m *GuildManager) notifyMembership(roleID, oldGuildID, newGuildID int64, ev
 	}
 }
 
-func (m *GuildManager) mustMember(ctx context.Context, roleID int64) (*model.GuildMember, error) {
-	mb, ok, err := m.repo.GetMember(ctx, roleID)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, repo.ErrNotInGuild
-	}
-	return mb, nil
+// memberModel 由请求上下文构造待入会成员（职位/入会时间由仓储原子写入）
+func (m *GuildManager) memberModel(rc RoleCtx) model.GuildMember {
+	return model.GuildMember{RoleID: rc.RoleID, RoleName: rc.Name, RoleLevel: rc.Level}
 }
 
+// actorGuild 按角色定位所在公会并取出成员信息（须在角色锁内调用）
+func (m *GuildManager) actorGuild(ctx context.Context, roleID int64) (*model.Guild, model.GuildMember, error) {
+	g, ok, err := m.repo.GetByRole(ctx, roleID)
+	if err != nil {
+		return nil, model.GuildMember{}, err
+	}
+	if !ok {
+		return nil, model.GuildMember{}, repo.ErrNotInGuild
+	}
+	mb, ok := findMember(g, roleID)
+	if !ok {
+		return nil, model.GuildMember{}, repo.ErrNotInGuild
+	}
+	return g, mb, nil
+}
+
+// mustGuild 读取公会完整聚合（含成员）
 func (m *GuildManager) mustGuild(ctx context.Context, guildID int64) (*model.Guild, error) {
 	g, ok, err := m.repo.Get(ctx, guildID)
 	if err != nil {
@@ -96,13 +109,14 @@ func (m *GuildManager) mustGuild(ctx context.Context, guildID int64) (*model.Gui
 	return g, nil
 }
 
-func (m *GuildManager) mustGuildByRole(ctx context.Context, roleID int64, want int32) (*model.Guild, error) {
-	mb, err := m.mustMember(ctx, roleID)
-	if err != nil {
-		return nil, err
+func findMember(g *model.Guild, roleID int64) (model.GuildMember, bool) {
+	if g == nil {
+		return model.GuildMember{}, false
 	}
-	if mb.Position != want {
-		return nil, repo.ErrNoPermission
+	for _, mb := range g.Members {
+		if mb.RoleID == roleID {
+			return mb, true
+		}
 	}
-	return m.mustGuild(ctx, mb.GuildID)
+	return model.GuildMember{}, false
 }

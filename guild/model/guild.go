@@ -27,7 +27,7 @@ const (
 // DefaultLevel 公会等级占位
 const DefaultLevel int32 = 1
 
-// Guild 公会
+// Guild 公会聚合（成员内嵌在 guilds 文档中，List 等摘要查询不加载 Members）
 type Guild struct {
 	ID           int64
 	Name         string
@@ -37,6 +37,7 @@ type Guild struct {
 	JoinMode     int32
 	MemberCount  int32
 	CreatedAt    time.Time
+	Members      []GuildMember
 }
 
 // GuildMember 公会成员（role_id 全局唯一 = 一角色一公会）

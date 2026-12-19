@@ -48,7 +48,7 @@ func main() {
 	defer net.CloseRegistry()
 	defer net.CloseMetrics()
 
-	// MongoDB：guilds/members/invites 唯一持久层，连不上直接启动失败
+	// MongoDB：guilds（内嵌成员）/ guild_invites 唯一持久层，连不上直接启动失败
 	mcli, err := mongo.Open(ctx, cfg.Mongo)
 	if err != nil {
 		log.Fatalf("mongo: %v", err)
@@ -67,7 +67,12 @@ func main() {
 	defer rdb.Close()
 
 	r := repo.NewMongo(mcli.Database())
-	cctx, ccancel := context.WithTimeout(ctx, 5*time.Second)
+	// 启动时先把旧 guild_members 幂等迁入 guilds.members，成功后再建索引；大集合给更长超时
+	cctx, ccancel := context.WithTimeout(ctx, 30*time.Second)
+	if err := r.MigrateLegacy(cctx); err != nil {
+		ccancel()
+		log.Fatalf("migrate legacy members: %v", err)
+	}
 	if err := r.EnsureIndexes(cctx); err != nil {
 		ccancel()
 		log.Fatalf("ensure indexes: %v", err)

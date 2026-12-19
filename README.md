@@ -3,7 +3,7 @@
 Go 分布式游戏服务器骨架：**gate（网关）+ game（游戏服）+ guild（公会服）+ rank（排行榜服）+ chat（聊天服）+ mail（邮件服）+ activity（活动服）+ pay（支付服）+ world（大地图服）+ center（中心服）十服务**，支持 etcd 服务注册发现、JWT 客户端鉴权、gate↔game / game↔guild / gate·game↔rank / game↔chat·mail·activity·pay·world HMAC 内网握手；center 提供 Gin HTTP 后台配置、客户端版本/热更/服务器列表接口，并托管 Web-GM 管理后台（登录、礼包、活动、版本、热更、服务器只读列表、操作日志）。
 
 - 模块路径：`github.com/zhenhuasu/mgame`
-- 单 Go 模块，`go build ./...` 即可运行；**用户/角色持久化在 MongoDB（users/roles 两集合），公会持久化在同一库的 guilds/guild_members/guild_invites 三集合，聊天消息/已读在 chat_messages/chat_reads，邮件在 mailboxes/mail_jobs，支付订单在 pay_orders；世界动态地块/主城在 world_tiles/world_cities；排行榜用 Redis ZSET（不落 Mongo）；center 配置在 center_admins/center_client_versions/center_hot_updates/center_activities/center_gifts，操作日志在 center_operation_logs（TTL 90 天；服务器列表来自 etcd 发现的 gate，不落库），公开配置缓存与登录失败计数用 Redis；Redis 另做读缓存与全局 roleId/guildId/chatSeq/mailId/payOrderId 自增**，game/guild/chat/mail/world/center/pay 依赖 Mongo+Redis，rank 只依赖 Redis，activity 无 Mongo/Redis
+- 单 Go 模块，`go build ./...` 即可运行；**用户/角色持久化在 MongoDB（users/roles 两集合），公会持久化在同一库的 guilds（内嵌 members）/guild_invites 两集合，聊天消息/已读在 chat_messages/chat_reads，邮件在 mailboxes/mail_jobs，支付订单在 pay_orders；世界动态地块/主城在 world_tiles/world_cities；排行榜用 Redis ZSET（不落 Mongo）；center 配置在 center_admins/center_client_versions/center_hot_updates/center_activities/center_gifts，操作日志在 center_operation_logs（TTL 90 天；服务器列表来自 etcd 发现的 gate，不落库），公开配置缓存与登录失败计数用 Redis；Redis 另做读缓存与全局 roleId/guildId/chatSeq/mailId/payOrderId 自增**，game/guild/chat/mail/world/center/pay 依赖 Mongo+Redis，rank 只依赖 Redis，activity 无 Mongo/Redis
 
 ## 目录结构
 
@@ -48,7 +48,7 @@ mgame/
 ├── guild/               # 公会服：独立进程，game 连入，Mongo 唯一持久层
 │   ├── main.go          # 入口：配置 + net.Init + Mongo/Redis/仓储/管理器装配
 │   ├── handler/         # RegisterGame 握手、公会最终协议分发（Transmit 已解包）、GuildS2C/Notify
-│   ├── repo/            # guilds / guild_members / guild_invites + 唯一索引
+│   ├── repo/            # guilds（内嵌 members）/ guild_invites + 原子条件更新 + 迁移/索引
 │   ├── service/         # GuildManager（权限/容量/邀请）、GuildIDGen（Redis INCR）
 │   ├── model/           # 领域结构（Guild / GuildMember / GuildInvite）
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
@@ -229,8 +229,7 @@ go run ./client -account a -uid 1001 -token t -pay create -pay-product diamond_6
 go run ./client -account a -uid 1001 -token t -pay query -pay-order 1
 
 mongosh mgame --quiet --eval 'db.roles.find().toArray()'               # 角色集合
-mongosh mgame --quiet --eval 'db.guilds.find().toArray()'              # 公会
-mongosh mgame --quiet --eval 'db.guild_members.find().toArray()'       # 公会成员
+mongosh mgame --quiet --eval 'db.guilds.find().toArray()'              # 公会（含内嵌成员）
 mongosh mgame --quiet --eval 'db.guild_invites.find().toArray()'       # 公会邀请
 redis-cli get mgame:guild:id                                            # 全局公会 ID 计数器
 redis-cli get mgame:user:a                                             # 用户读缓存（登录/写后失效）
@@ -415,25 +414,25 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 |---|---|---|
 | `users` | `account` | `uid` `ip` `version` `created_at` `updated_at`（**不存角色/在线角色**） |
 | `roles` | `role_id`、`name`（全局唯一） | `role_id`(全局) `account` `name` `level` `avatar` `exp` `power` `guild_id` `tasks` `items` `currencies` `activities` `pay_orders` `created_at` `updated_at` |
-| `guilds` | `guild_id`、`name` | `guild_id` `name` `leader_role_id` `notice` `level` `join_mode` `member_count` `created_at` `updated_at` |
-| `guild_members` | `role_id`、`(guild_id,role_id)` | `guild_id` `role_id` `role_name` `role_level` `position` `joined_at` |
-| `guild_invites` | `(guild_id,role_id)` | `guild_id` `role_id` `invited_by` `invited_by_name` `created_at` |
+| `guilds` | `guild_id`、`name`、`members.role_id` | `guild_id` `name` `leader_role_id` `notice` `level` `join_mode` `member_count` `members[]`(`guild_id` `role_id` `role_name` `role_level` `position` `joined_at`) `created_at` `updated_at` |
+| `guild_invites` | `(guild_id,role_id)`、`(role_id,created_at:-1)` | `guild_id` `role_id` `invited_by` `invited_by_name` `created_at` |
 | `chat_messages` | `seq`、`(channel,guild_id,seq)`、`(channel,conv_id,seq)` | `seq` `channel` `guild_id` `conv_id` `from_role_id` `content` `created_at`（TTL 默认 30 天） |
 | `chat_reads` | `(role_id,channel,channel_id)` | `role_id` `channel` `channel_id` `seq`（只进不退） |
 | `mailboxes` | `(role_id,mail_id)` | `mail_id` `role_id` `type` `title` `content` `attachments` `read` `claimed` `claim_token` `expire_at`（TTL） |
 | `mail_jobs` | `_id=mail-<mailId>` | `mail_id` `status` `last_role_id` `recipients` `created_at` `updated_at` |
 | `pay_orders` | `order_id`、`(platform,provider_transaction_id)`、`(platform,purchase_token)`、`(uid,product_id,client_order_id)` | `order_id` `uid` `role_id` `product_id` `platform` `status` `rewards` `expire_at` `paid_at` `delivered_at` `next_retry_at` |
 
-`users` 不存角色列表：登录时按 `roles.account` 反查派生内存 `RoleIDs`；`OnlineRole` 仅进程内存。公会侧 `guild_members.role_id` 唯一 = 一角色一公会，成员与公会计数分离（`member_count` 由条件 `$inc` 维护）。Redis 键：`mgame:user:<account>`（读缓存）、`mgame:role:id`（角色 ID 自增）、`mgame:guild:id`（公会 ID 自增）、`mgame:rank:<board>`（排行榜 ZSET）、`mgame:rank:profile`（角色展示信息 Hash）、`mgame:chat:seq` / `mgame:chat:role_guild` / `mgame:chat:room:guild:<id>`（聊天序号/归属/房间）、`mgame:mail:seq` / `mgame:mail:unread:*` / `mgame:mail:list:*` / `mgame:mail:ver:*`（邮件序号/未读/列表缓存）、`mgame:pay:order:id`（支付订单号自增）。
+`users` 不存角色列表：登录时按 `roles.account` 反查派生内存 `RoleIDs`；`OnlineRole` 仅进程内存。公会侧成员内嵌 `guilds.members[]`，`members.role_id` 唯一 = 一角色一公会；成员增删与 `member_count` 通过单文档条件原子更新保持一致。启动时 `MigrateLegacy` 会校验并合并旧 `guild_members` 后删除旧集合，失败则保留旧数据可重试。Redis 键：`mgame:user:<account>`（读缓存）、`mgame:role:id`（角色 ID 自增）、`mgame:guild:id`（公会 ID 自增）、`mgame:rank:<board>`（排行榜 ZSET）、`mgame:rank:profile`（角色展示信息 Hash）、`mgame:chat:seq` / `mgame:chat:role_guild` / `mgame:chat:room:guild:<id>`（聊天序号/归属/房间）、`mgame:mail:seq` / `mgame:mail:unread:*` / `mgame:mail:list:*` / `mgame:mail:ver:*`（邮件序号/未读/列表缓存）、`mgame:pay:order:id`（支付订单号自增）。
 
 ## 公会服务
 
 1. **拓扑**：客户端公会消息仍走 `client → gate → game`（gate 零改动，默认转发未注册消息）；game 校验 `OnlineRole` 后组 `Transmit{uid,role_id,role_name,role_level,msg_id,payload}` 经 `game/client/guild` 发往 guild（guild 侧 svcproc 解包为最终协议）；guild 回 `GuildS2C` 经 game `ForwardS2C` 回客户端。
 2. **功能**：创建、直接加入（`join_mode=open|invite_only` 由会长开关控制）、邀请/查看邀请/接受或拒绝、退出、踢人、转让会长、任免副会长、改公告、公会列表/信息/成员列表、解散。会长不可退出/被踢；转让后旧会长降为普通成员。
 3. **权限**：会长=一切；副会长=邀请/改公告/踢普通成员；加入开关/任免/转让/解散仅会长。
-4. **容量**：先插 `guild_members`（`role_id` 唯一）再 `guilds.member_count<maxMembers` 条件 `$inc`，未命中回滚并回 `guild is full`——无事务下也能防超员。
-5. **推送**：邀请到达推 `GuildInviteNtf`；被踢/解散/转让/职位变更推 `GuildEventNtf`（guild 广播 `GuildNotify` 给所有已握手 game，game 按在线角色命中后转发）。
-6. **失败语义**：game 启动时 guild 不可用不致命（公会操作本地回 `guild unavailable`）；guild 自身 Mongo/Redis 不可用 fail-fast。
+4. **容量与存储**：成员内嵌 `guilds.members[]`（`members.role_id` 唯一），创建/加入/退出/踢人/转让/解散/设置通过单文档条件原子更新成员与 `member_count`，无事务下防超员且计数一致；`stripedLocker`（角色分片锁 + 公会锁）串行化同角色/同公会变更，repo 成功后再通知。
+5. **邀请**：列表最多 100 条，批量加载公会并清理失效邀请；接受/拒绝按邀请状态清理。
+6. **推送与指标**：邀请到达推 `GuildInviteNtf`；被踢/解散/转让/职位变更推 `GuildEventNtf`（guild 广播 `GuildNotify` 给所有已握手 game，game 按在线角色命中后转发）；handler 使用有界 worker pool（`clamp(GOMAXPROCS*4,4,64)` + 1024 缓冲），并记录 `mgame_guild_op_duration_seconds{op}` 延迟直方图。
+7. **失败语义**：game 启动时 guild 不可用不致命（公会操作本地回 `guild unavailable`）；guild 自身 Mongo/Redis 不可用 fail-fast；迁移失败保留旧集合可重试。
 
 ## 排行榜服务
 
@@ -511,7 +510,7 @@ etcdctl get --prefix /mgame/services/            # 查看注册结果
 
 ## Prometheus / Grafana
 
-各服务通过 `core/metrics` 暴露 `/metrics`（gate 9101、game 9102/9103、guild 9104、rank 9105、chat 9106、mail 9107、activity 9108、center 9109、pay 9110、gate-wss 9111、world 9112）。指标含 Go/process 运行时、统一 dispatch/连接、后端连接池，以及各业务计数（登录、在线、公会、排行榜、聊天、邮件、活动、支付、大地图）。
+各服务通过 `core/metrics` 暴露 `/metrics`（gate 9101、game 9102/9103、guild 9104、rank 9105、chat 9106、mail 9107、activity 9108、center 9109、pay 9110、gate-wss 9111、world 9112）。指标含 Go/process 运行时、统一 dispatch/连接、后端连接池，以及各业务计数与延迟直方图（登录、在线、公会、排行榜、聊天、邮件、活动、支付、大地图）。
 
 ```bash
 # 先启动各服务（metrics.enabled=true 已写入 config/*.yaml）

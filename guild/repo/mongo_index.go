@@ -10,7 +10,9 @@ import (
 	dbmongo "github.com/zhenhuasu/mgame/core/mongo"
 )
 
-// EnsureIndexes 唯一索引：guilds(guild_id,name) / members.role_id、(guild_id,role_id) / invites(guild_id,role_id)
+// EnsureIndexes 公会索引：
+// guilds(guild_id 唯一, name 唯一, members.role_id 多键唯一保证一角色一公会)；
+// guild_invites((guild_id,role_id) 唯一, (role_id,created_at:-1) 覆盖邀请列表排序)。
 func (r *mongoRepo) EnsureIndexes(ctx context.Context) error {
 	if err := dbmongo.Ensure(ctx, r.guilds,
 		mongo.IndexModel{
@@ -21,23 +23,14 @@ func (r *mongoRepo) EnsureIndexes(ctx context.Context) error {
 			Keys:    bson.D{{Key: "name", Value: 1}},
 			Options: options.Index().SetUnique(true).SetName("guilds_name_uq"),
 		},
+		mongo.IndexModel{
+			Keys:    bson.D{{Key: "members.role_id", Value: 1}},
+			Options: options.Index().SetUnique(true).SetName("guilds_member_role_uq"),
+		},
 	); err != nil {
 		return err
 	}
-	if err := dbmongo.Ensure(ctx, r.members,
-		mongo.IndexModel{
-			Keys:    bson.D{{Key: "role_id", Value: 1}},
-			Options: options.Index().SetUnique(true).SetName("members_role_id_uq"),
-		},
-		mongo.IndexModel{
-			Keys:    bson.D{{Key: "guild_id", Value: 1}, {Key: "role_id", Value: 1}},
-			Options: options.Index().SetUnique(true).SetName("members_guild_role_uq"),
-		},
-		mongo.IndexModel{
-			Keys:    bson.D{{Key: "guild_id", Value: 1}},
-			Options: options.Index().SetName("members_guild_idx"),
-		},
-	); err != nil {
+	if err := dbmongo.DropIfExists(ctx, r.invites, "invites_role_idx"); err != nil {
 		return err
 	}
 	return dbmongo.Ensure(ctx, r.invites,
@@ -46,8 +39,8 @@ func (r *mongoRepo) EnsureIndexes(ctx context.Context) error {
 			Options: options.Index().SetUnique(true).SetName("invites_guild_role_uq"),
 		},
 		mongo.IndexModel{
-			Keys:    bson.D{{Key: "role_id", Value: 1}},
-			Options: options.Index().SetName("invites_role_idx"),
+			Keys:    bson.D{{Key: "role_id", Value: 1}, {Key: "created_at", Value: -1}},
+			Options: options.Index().SetName("invites_role_created_idx"),
 		},
 	)
 }

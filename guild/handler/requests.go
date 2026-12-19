@@ -30,23 +30,11 @@ func registerRequests(h *Handler) {
 	registerReq(h, &pb.RespondInviteReq{}, h.onRespondInvite)
 }
 
-// registerReq 将最终协议注册到强类型处理函数（类型由 proto 与 fn 共同推导）
+// registerReq 将最终协议注册到强类型处理函数：事件队列内完成校验后提交 worker，
+// worker 只捕获会话、传输上下文与消息值，不持有可复用的 cellnet.Event。
 func registerReq[T any](h *Handler, proto *T,
-	fn func(cellnet.Event, svcproc.TransmitContext, *T)) {
-	h.handle(proto, func(ev cellnet.Event, rc svcproc.TransmitContext) {
-		fn(ev, rc, ev.Message().(*T))
-	})
-}
-
-// reqContext 构造公会请求超时上下文与角色上下文
-func reqContext(rc svcproc.TransmitContext) (context.Context, context.CancelFunc, service.RoleCtx) {
-	ctx, cancel := context.WithTimeout(context.Background(), reqTimeout)
-	return ctx, cancel, service.RoleCtx{RoleID: rc.RoleID, Name: rc.RoleName, Level: rc.RoleLevel}
-}
-
-// handle 注册已握手 game 的请求处理函数：队列内校验握手与 Transmit 上下文
-func (h *Handler) handle(msg interface{}, fn func(cellnet.Event, svcproc.TransmitContext)) {
-	net.Register(msg, func(ev cellnet.Event) {
+	fn func(cellnet.Session, svcproc.TransmitContext, *T)) {
+	net.Register(proto, func(ev cellnet.Event) {
 		rc, ok := svcproc.ContextOf(ev)
 		if !ok {
 			log.Warnf("drop %T: missing transmit context session=%d", ev.Message(), ev.Session().ID())
@@ -57,6 +45,17 @@ func (h *Handler) handle(msg interface{}, fn func(cellnet.Event, svcproc.Transmi
 			log.Warnf("drop %T from unauthenticated session=%d uid=%d", ev.Message(), ses.ID(), rc.UID)
 			return
 		}
-		fn(ev, rc)
+		msg := ev.Message().(*T)
+		h.submit(func() { fn(ses, rc, msg) })
 	})
+}
+
+// reqContext 构造绑定 handler 生命周期的请求超时上下文与角色上下文
+func (h *Handler) reqContext(rc svcproc.TransmitContext) (context.Context, context.CancelFunc, service.RoleCtx) {
+	base := h.baseContext()
+	if base == nil {
+		base = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(base, reqTimeout)
+	return ctx, cancel, service.RoleCtx{RoleID: rc.RoleID, Name: rc.RoleName, Level: rc.RoleLevel}
 }

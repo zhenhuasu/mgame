@@ -49,12 +49,12 @@ Go 游戏服务器项目：gate/game/guild/rank/chat/mail/activity/pay/world/cen
     - `activity/` — game→activity：连接即 `SetUp` 并发 `signRegisterActivity`，`RequireAuth` 只选已握手连接；`handler.go` 处理 `RegisterActivityAck`/`ActivitySync` 并回调 `Forwarder`
     - `world/` — game→world：连接即 `SetUp` 并发 `signRegisterWorld`，`RequireAuth` 只选已握手连接；`SyncRole(uid,role)` 组 `Transmit{WorldSyncReq}` 主动同步主城，`handler.go` 处理 `RegisterWorldAck`（成功后 `SetResync` 补同步在线角色）/`WorldS2C`/`WorldPush` 并回调 `Forwarder`
 - `guild/` — 公会服务（**独立进程**：Mongo 为公会数据唯一持久层，Redis 做全局 guildId 自增；game 连入，gate 零改动）
-  - `guild/main.go` — `net.SignalContext` → `net.Init`（zap 日志 + 注册中心）→ `mongo.Open`/`redis.New`（fail-fast）→ `repo.NewMongo` + `EnsureIndexes` → `service.NewGuildManager` → `handler.New`+`SetNotifier` → `network.Listen`
-  - `guild/model/` — `Guild{ID,Name,LeaderRoleID,Notice,Level,JoinMode,MemberCount}`、`GuildMember{GuildID,RoleID,RoleName,RoleLevel,Position}`、`GuildInvite`；职位 `1=会长,2=副会长,3=成员`，加入方式 `0=open,1=invite_only`，事件 `1=kicked,2=disbanded,3=transfer,4=position`
-  - `guild/repo/` — `GuildRepo` 接口 + `Err*`；`mongo.go` 三集合 `guilds`（`guild_id`/`name` 唯一）、`guild_members`（`role_id` 唯一 → 一角色一公会；`(guild_id,role_id)` 唯一）、`guild_invites`（`(guild_id,role_id)` 唯一）；`AddMember` 先插成员再 `member_count<max` 条件 `$inc`，未命中回滚并回 `guild is full`（无事务下的容量原子控制）
-  - `guild/service/` — `GuildManager` 权限/容量/邀请逻辑；`guildid.go` `GuildIDGen` 用 `kv.Incr("mgame:guild:id",1)`；推送经 `Notifier`（handler 实现）
-  - `guild/handler/` — `handler.go` `RegisterGame`（`auth.VerifyPeer`，失败回 `RegisterAck{code:1}` 并 Close）、`reply`/`notify`；`requests.go` 逐个注册 14 个公会最终协议到强类型函数（`registerReq[T]`，`handle` 内校验握手与 `TransmitContext`），`handlers.go` 为每个协议独立业务函数（无 `switch`）→ `GuildManager`、回包 `GuildS2C{uid,msg_id,payload}`；`GuildNotify` 广播给全部已握手 game；事件单队列串行
-  - `guild/network/` — `Listen`：注册 handler → `net.Listen` → `net.RegisterSelf(ServiceGuild)` → `net.RunContext`
+  - `guild/main.go` — `net.SignalContext` → `net.Init`（zap 日志 + 注册中心）→ `mongo.Open`/`redis.New`（fail-fast）→ `repo.NewMongo` + `MigrateLegacy`（30s，合并旧内嵌前数据）→ `EnsureIndexes` → `service.NewGuildManager` → `handler.New`+`SetNotifier` → `network.Listen`
+  - `guild/model/` — `Guild{ID,Name,LeaderRoleID,Notice,Level,JoinMode,MemberCount,Members []GuildMember}`（成员内嵌）、`GuildMember{GuildID,RoleID,RoleName,RoleLevel,Position}`、`GuildInvite`；职位 `1=会长,2=副会长,3=成员`，加入方式 `0=open,1=invite_only`，事件 `1=kicked,2=disbanded,3=transfer,4=position`
+  - `guild/repo/` — `GuildRepo` 接口 + `Err*`；两集合 `guilds`（`guild_id`/`name`/`members.role_id` 唯一，成员与 `member_count` 内嵌）、`guild_invites`（`(guild_id,role_id)` 唯一、`(role_id,created_at:-1)`）；Create/Join/Leave/Kick/Transfer/Disband/SetNotice/SetJoinMode/SetPosition 用单文档条件更新（`$push`/`$pull` + `$inc`/`FindOneAndUpdate`/`FindOneAndDelete`）保证无事务下的成员与计数原子一致，`member_count` 与数组长度一致；`ListInvites` 最多 100 条并用 `ListGuildsByIDs` + `DeleteInvitesByRoleGuilds` 批量补全/清理；`migrate.go` 启动时校验全局角色唯一、公会存在与会长一致，合并旧 `guild_members` 后回读验证才 drop 旧集合，失败保留可重试
+  - `guild/service/` — `GuildManager` 权限/容量/邀请逻辑；`stripedLocker` 按角色分片锁 + 公会锁（角色锁序号排序防死锁）串行化变更，repo 写成功后经 `Notifier`（handler 实现）推送；`guildid.go` `GuildIDGen` 用 `kv.Incr("mgame:guild:id",1)`
+  - `guild/handler/` — `handler.go` `RegisterGame`（`auth.VerifyPeer`，失败回 `RegisterAck{code:1}` 并 Close）、`reply`/`notify`、有界 worker pool（`clamp(GOMAXPROCS*4,4,64)` 个 worker + 1024 缓冲；事件队列只鉴权并提交任务，worker 不捕获 `cellnet.Event`）、`sessions` 锁内快照后发送、`Start`/`Stop` 生命周期；`requests.go` 逐个注册 14 个公会最终协议到强类型函数（`registerReq[T]`，`handle` 内校验握手与 `TransmitContext`），`handlers.go` 为每个协议独立业务函数（无 `switch`）→ `GuildManager`、回包 `GuildS2C{uid,msg_id,payload}`；`GuildNotify` 广播给全部已握手 game；`metrics.go` 记录 `mgame_guild_op_duration_seconds{op}`（handler 入口到 repo 返回，含锁等待）
+  - `guild/network/` — `Listen`：注册 handler → `handler.Start` → `defer Stop` → `net.Listen` → `net.RegisterSelf(ServiceGuild)` → `net.RunContext`
 - `rank/` — 排行榜服务（**独立进程**，Redis ZSET 唯一存储，不依赖 Mongo）
   - `rank/main.go` — `net.Init` → `redis.New`（fail-fast）→ `repo.NewRedis` → `service.NewRankManager` → `handler.New`+`SetNotifier` → `network.Listen`
   - `rank/model/` — `Board`（power/level）、`Profile`、`Entry`、`UpdateMode`、`UpdateResult`/`ListResult`
@@ -236,11 +236,11 @@ go run ./client -account a -uid 1001 -token t -mail claim -mail-id 1
 go run ./client -account a -uid 1001 -token t -activity list.md
 go run ./client -account a -uid 1001 -token t -activity claim -activity-id level_10
 mongosh mgame --quiet --eval 'db.guilds.find().toArray()'                 # 公会
-mongosh mgame --quiet --eval 'db.guild_members.find().toArray()'          # 成员
+mongosh mgame --quiet --eval 'db.guilds.find({},{members:1}).toArray()'   # 成员（内嵌）
 mongosh mgame --quiet --eval 'db.guild_invites.find().toArray()'          # 邀请
 redis-cli get mgame:guild:id                                              # 全局公会 ID 计数器
 # 存量角色一次性回填 guild_id（首次升级到聊天版时执行）
-mongosh mgame --quiet --eval 'db.guild_members.find().forEach(m=>db.roles.updateOne({role_id:m.role_id},{$set:{guild_id:m.guild_id}}))'
+mongosh mgame --quiet --eval 'db.guilds.find({},{members:1}).forEach(g=>(g.members||[]).forEach(m=>db.roles.updateOne({role_id:m.role_id},{$set:{guild_id:g.guild_id}})))'
 redis-cli get mgame:chat:seq                                             # 聊天全局消息序号
 redis-cli HGETALL mgame:chat:role_guild                                   # 角色→公会（聊天房间）
 redis-cli SMEMBERS mgame:chat:room:guild:1                                # 公会聊天房间成员
@@ -269,7 +269,7 @@ kill -TERM <pid>                                    # 优雅下线：键立即�
 - **上行**：客户端公会消息经 gate 默认转发到 game → `game/handler/guild.go` 校验 `OnlineRole` 并填 `uid/role_id/role_name/role_level` → 组 `Transmit{uid,role_id,role_name,role_level,msg_id,payload}` → 轮询已就绪 guild 连接；guild 的 svcproc 解包后直接按最终协议分发。
 - **下行**：guild 回 `GuildS2C{uid,msg_id,payload}` → game 经 `ForwardS2C` 回客户端；推送 `GuildNotify{role_id,msg_id,payload}` 广播给所有已握手 game，game 用 `FindOnlineByRole` 命中在线角色后转发。
 - **权限**：会长=任免副会长/加入开关/转让/解散/踢任何人；副会长=邀请/改公告/踢普通成员；会长不可退出/被踢（须转让或解散）；转让后旧会长降为成员。
-- **容量**：`members.role_id` 唯一（一角色一公会）+ `member_count<maxMembers` 条件 `$inc`；先插成员，自增未命中则回滚并回 `guild is full`。
+- **容量**：`guilds.members.role_id` 唯一（一角色一公会）+ 单文档条件 `$push` + `member_count<maxMembers` 时 `$inc`（成员与计数原子一致）；服务层分片锁保证同角色/同公会操作顺序。旧独立 `guild_members` 集合由启动迁移合并后删除，失败保留可重试。
 - **失败语义**：game 启动时 guild 不可用不致命（操作本地回 `guild unavailable`）；guild 自身 Mongo/Redis 不可用 fail-fast。
 
 ## rank↔gate/game 连接层（排行榜服务）
@@ -426,7 +426,7 @@ python3 -m pip install -r tools/excelgen/requirements.txt
 - **端口**：battle `9114`（预留）、gate `9101`、game `9102`、game2 `9103`、guild `9104`、rank `9105`、chat `9106`、mail `9107`、activity `9108`、center `9109`、pay `9110`、gate-wss `9111`、world `9112`。
 - **标签**：服务身份由 Prometheus target labels 注入 `service/server_id/instance_id`；应用内不重复注册 `service`，`mgame_build_info{version,go_version}` 只保留版本信息。业务 label 仅低基数（result/board/channel/op 等），禁止 role_id/guild_id。
 - **通用指标**：Go/process collector、`mgame_connections_*`、`mgame_dispatch_*`、`mgame_backend_*`（共享 `BackendMetrics`，gate/game 后端池复用）。
-- **业务指标**：gate 登录/在线/转发/rank 查询/广播；game 在线/经验/升级/建角/进入/任务/道具/活动领取；guild 操作；rank 更新/查询/变化；chat 消息/历史/已读/公会同步/推送；mail 发送/列表/详情/已读/领取/补偿/全服分发；activity 注册/同步/状态变化/运行中数量；world 注册/同步/视口/地块详情/视口 chunk 数。
+- **业务指标**：gate 登录/在线/转发/rank 查询/广播；game 在线/经验/升级/建角/进入/任务/道具/活动领取；guild 操作计数与延迟直方图；rank 更新/查询/变化；chat 消息/历史/已读/公会同步/推送；mail 发送/列表/详情/已读/领取/补偿/全服分发；activity 注册/同步/状态变化/运行中数量；world 注册/同步/视口/地块详情/视口 chunk 数。
 - **监控栈**：`deploy/monitoring` 的 Compose 启动 Prometheus/Grafana，Prometheus 抓 `host.docker.internal:9101`-`9112`，Grafana 自动加载 `mgame Overview` 面板；宿主服务先启动。
 
 ## Docker / Compose / Kubernetes

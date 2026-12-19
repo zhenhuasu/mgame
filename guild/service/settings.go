@@ -16,14 +16,18 @@ func (m *GuildManager) SetNotice(ctx context.Context, rc RoleCtx, notice string)
 	if utf8.RuneCountInString(notice) > m.noticeMaxLen {
 		return fmt.Errorf("%w: notice too long (max %d)", repo.ErrInvalidArgument, m.noticeMaxLen)
 	}
-	mb, err := m.mustMember(ctx, rc.RoleID)
+	unlockRoles := m.locker.lockRoles(rc.RoleID)
+	defer unlockRoles()
+	g0, op, err := m.actorGuild(ctx, rc.RoleID)
 	if err != nil {
 		return err
 	}
-	if mb.Position != model.PositionLeader && mb.Position != model.PositionVice {
+	if op.Position != model.PositionLeader && op.Position != model.PositionVice {
 		return repo.ErrNoPermission
 	}
-	return m.repo.SetNotice(ctx, mb.GuildID, notice)
+	unlockGuild := m.locker.lockGuild(g0.ID)
+	defer unlockGuild()
+	return m.repo.SetNotice(ctx, g0.ID, rc.RoleID, notice)
 }
 
 // SetJoinMode 设置加入方式（仅会长）
@@ -31,66 +35,69 @@ func (m *GuildManager) SetJoinMode(ctx context.Context, rc RoleCtx, mode int32) 
 	if mode != model.JoinOpen && mode != model.JoinInviteOnly {
 		return fmt.Errorf("%w: bad join mode", repo.ErrInvalidArgument)
 	}
-	mb, err := m.mustMember(ctx, rc.RoleID)
+	unlockRoles := m.locker.lockRoles(rc.RoleID)
+	defer unlockRoles()
+	g0, op, err := m.actorGuild(ctx, rc.RoleID)
 	if err != nil {
 		return err
 	}
-	if mb.Position != model.PositionLeader {
+	if op.Position != model.PositionLeader {
 		return repo.ErrNoPermission
 	}
-	return m.repo.SetJoinMode(ctx, mb.GuildID, mode)
+	unlockGuild := m.locker.lockGuild(g0.ID)
+	defer unlockGuild()
+	return m.repo.SetJoinMode(ctx, g0.ID, rc.RoleID, mode)
 }
 
-// SetPosition 任免副会长/撤销（仅会长；目标不能是会长）
+// SetPosition 任免副会长/撤销（仅会长；目标不能是会长；无变化不推送）
 func (m *GuildManager) SetPosition(ctx context.Context, rc RoleCtx, target int64, position int32) error {
 	if position != model.PositionVice && position != model.PositionMember {
 		return fmt.Errorf("%w: position must be vice or member", repo.ErrInvalidArgument)
 	}
-	g, err := m.mustGuildByRole(ctx, rc.RoleID, model.PositionLeader)
+	unlockRoles := m.locker.lockRoles(rc.RoleID, target)
+	defer unlockRoles()
+	g0, op, err := m.actorGuild(ctx, rc.RoleID)
 	if err != nil {
 		return err
+	}
+	if op.Position != model.PositionLeader {
+		return repo.ErrNoPermission
 	}
 	if target == rc.RoleID {
 		return fmt.Errorf("%w: cannot change leader position", repo.ErrInvalidArgument)
 	}
-	tgt, ok, err := m.repo.GetGuildMember(ctx, g.ID, target)
+	unlockGuild := m.locker.lockGuild(g0.ID)
+	defer unlockGuild()
+	g, changed, err := m.repo.SetPosition(ctx, g0.ID, rc.RoleID, target, position)
 	if err != nil {
 		return err
 	}
-	if !ok {
-		return repo.ErrNotInGuild
+	if changed {
+		m.notifyEvent(target, model.EventPosition, g, position, rc.RoleID)
 	}
-	if tgt.Position == model.PositionLeader {
-		return fmt.Errorf("%w: cannot change leader position", repo.ErrInvalidArgument)
-	}
-	if tgt.Position == position {
-		return nil
-	}
-	if err := m.repo.SetMemberPosition(ctx, g.ID, target, position); err != nil {
-		return err
-	}
-	m.notifyEvent(target, model.EventPosition, g, position, rc.RoleID)
 	return nil
 }
 
 // Info 公会信息 + 成员列表；guildID=0 表示自己所在公会
 func (m *GuildManager) Info(ctx context.Context, roleID, guildID int64) (*model.Guild, []model.GuildMember, error) {
 	if guildID == 0 {
-		mb, err := m.mustMember(ctx, roleID)
+		g, ok, err := m.repo.GetByRole(ctx, roleID)
 		if err != nil {
 			return nil, nil, err
 		}
-		guildID = mb.GuildID
+		if !ok {
+			return nil, nil, repo.ErrNotInGuild
+		}
+		return g, g.Members, nil
 	}
-	g, err := m.mustGuild(ctx, guildID)
+	g, ok, err := m.repo.Get(ctx, guildID)
 	if err != nil {
 		return nil, nil, err
 	}
-	members, err := m.repo.ListMembers(ctx, guildID)
-	if err != nil {
-		return nil, nil, err
+	if !ok {
+		return nil, nil, repo.ErrGuildNotFound
 	}
-	return g, members, nil
+	return g, g.Members, nil
 }
 
 // List 公会列表

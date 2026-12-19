@@ -39,7 +39,7 @@ registry:
   prefix: ""    # 空 = /mgame
   ttl: 10       # 租约秒数
 
-# MongoDB（guilds/members/invites 唯一持久层）；uri 空 = 启动失败
+# MongoDB（guilds/invites 唯一持久层；旧 guild_members 启动迁移）；uri 空 = 启动失败
 mongo:
   uri: "mongodb://127.0.0.1:27017"
   database: "mgame"
