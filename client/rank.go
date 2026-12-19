@@ -10,7 +10,7 @@ import (
 
 func runRank(conn cellnet.Session, op, board string, offset, limit int, role *pb.RoleInfo,
 	waitFor func(string, time.Duration) (interface{}, bool), exit func(int)) {
-	if op != "list" {
+	if op != "list.md" {
 		log.Errorf("unknown -rank %q", op)
 		exit(1)
 	}
@@ -31,12 +31,12 @@ func runRank(conn cellnet.Session, op, board string, offset, limit int, role *pb
 	})
 	raw, ok := waitFor("ranklistack", 3*time.Second)
 	if !ok {
-		log.Errorf("rank list ack timeout")
+		log.Errorf("rank list.md ack timeout")
 		exit(1)
 	}
 	ack := raw.(*pb.RankListAck)
 	if ack.Code != 0 {
-		log.Errorf("rank list failed code=%d reason=%q", ack.Code, ack.Reason)
+		log.Errorf("rank list.md failed code=%d reason=%q", ack.Code, ack.Reason)
 		exit(1)
 	}
 	log.Infof("rank board=%d total=%d self_rank=%d self_score=%d", ack.Board, ack.Total, ack.SelfRank, ack.SelfScore)

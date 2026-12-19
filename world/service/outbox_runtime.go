@@ -16,7 +16,7 @@ func (m *Manager) flushOutbox(ctx context.Context) {
 	}
 	events, err := m.repo.ListOutbox(ctx, m.opts.WorldID, m.outboxLimit())
 	if err != nil {
-		log.Warnf("world list outbox: %v", err)
+		log.Warnf("world list.md outbox: %v", err)
 		return
 	}
 	outboxPending.Set(float64(len(events)))

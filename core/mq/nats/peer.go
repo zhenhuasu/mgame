@@ -14,7 +14,10 @@ package nats
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -50,8 +53,9 @@ type Options struct {
 // 注意：Open 会立即建立 NATS 连接；Start 仅用于直接通过 peer.NewGenericPeer
 // 创建后的 cellnet 生命周期兼容。
 type Connector struct {
-	peer.SessionManager
+	peer.SessionManager // interface
 
+	//5个struct
 	peer.CorePeerProperty
 	peer.CoreContextSet
 	peer.CoreRunningTag
@@ -69,6 +73,8 @@ type Connector struct {
 	ses    *session
 	subs   map[string]*subscription
 	closed bool
+
+	reconnectHooks []func()
 
 	connected   bool
 	loopStarted bool
@@ -230,6 +236,14 @@ func (c *Connector) connect(ctx context.Context) error {
 	} else if c.cfg.User != "" {
 		opts = append(opts, nats.UserInfo(c.cfg.User, c.cfg.Password))
 	}
+	if c.cfg.TLS.Enabled {
+		tlsCfg, err := c.tlsConfig()
+		if err != nil {
+			mqConnectTotal.WithLabelValues(c.Address(), "error").Inc()
+			return err
+		}
+		opts = append(opts, nats.Secure(tlsCfg))
+	}
 
 	nc, err := nats.Connect(strings.Join(c.cfg.Addrs, ","), opts...)
 	if err != nil {
@@ -302,6 +316,53 @@ func (c *Connector) onReconnect(_ *nats.Conn) {
 	mqReconnectTotal.WithLabelValues(c.Address()).Inc()
 	mqUp.WithLabelValues(c.Address()).Set(1)
 	c.emitConnected()
+	c.mu.Lock()
+	hooks := append([]func(){}, c.reconnectHooks...)
+	closed := c.closed
+	c.mu.Unlock()
+	if closed {
+		return
+	}
+	for _, fn := range hooks {
+		go fn()
+	}
+}
+
+// OnReconnect 注册连接恢复回调；回调在独立 goroutine 执行，避免阻塞 NATS 事件处理。
+// 用于重建长时间 Pull 消费循环或补偿离线期间的业务同步。
+func (c *Connector) OnReconnect(fn func()) {
+	if fn == nil {
+		return
+	}
+	c.mu.Lock()
+	c.reconnectHooks = append(c.reconnectHooks, fn)
+	c.mu.Unlock()
+}
+
+func (c *Connector) tlsConfig() (*tls.Config, error) {
+	tlsCfg := &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		ServerName: c.cfg.TLS.ServerName,
+	}
+	if c.cfg.TLS.CAFile != "" {
+		pemData, err := os.ReadFile(c.cfg.TLS.CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("mq/nats: read ca: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pemData) {
+			return nil, fmt.Errorf("mq/nats: invalid ca file %s", c.cfg.TLS.CAFile)
+		}
+		tlsCfg.RootCAs = pool
+	}
+	if c.cfg.TLS.CertFile != "" {
+		cert, err := tls.LoadX509KeyPair(c.cfg.TLS.CertFile, c.cfg.TLS.KeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("mq/nats: load client cert: %w", err)
+		}
+		tlsCfg.Certificates = []tls.Certificate{cert}
+	}
+	return tlsCfg, nil
 }
 
 func (c *Connector) onClosed(_ *nats.Conn) {

@@ -18,6 +18,11 @@ func TestMQApplyDefaults(t *testing.T) {
 	if cfg.StreamReplicas != 1 {
 		t.Fatalf("streamReplicas = %d, want 1", cfg.StreamReplicas)
 	}
+	if cfg.RPCWorkers != 8 || cfg.StreamMaxBytes != 256<<20 ||
+		cfg.PushMaxAgeMs != 3600000 || cfg.GuildMaxAgeMs != 86400000 {
+		t.Fatalf("mq runtime defaults = workers:%d bytes:%d pushAge:%d guildAge:%d",
+			cfg.RPCWorkers, cfg.StreamMaxBytes, cfg.PushMaxAgeMs, cfg.GuildMaxAgeMs)
+	}
 	if cfg.Consumer.MaxDeliver != 10 || cfg.Consumer.AckWaitMs != 30000 ||
 		cfg.Consumer.Batch != 64 || cfg.Consumer.ClaimIdleMs != 60000 {
 		t.Fatalf("consumer defaults = %+v", cfg.Consumer)
@@ -73,6 +78,15 @@ func TestMQValidate(t *testing.T) {
 				Addrs:   []string{"127.0.0.1:4222"},
 				Token:   "t",
 				User:    "u",
+			},
+			wantErr: true,
+		},
+		{
+			name: "invalid tls pair",
+			cfg: MQ{
+				Enabled: true,
+				Addrs:   []string{"127.0.0.1:4222"},
+				TLS:     MQTLS{Enabled: true, CertFile: "client.crt"},
 			},
 			wantErr: true,
 		},

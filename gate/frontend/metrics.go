@@ -15,7 +15,7 @@ var (
 	)
 	gateRankQueries = metrics.NewCounterVec(
 		"mgame_gate_rank_queries_total",
-		"Total number of rank list queries.",
+		"Total number of rank list.md queries.",
 		"result",
 	)
 	gateBroadcasts = metrics.NewCounterVec(

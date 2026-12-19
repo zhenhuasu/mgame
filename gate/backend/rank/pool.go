@@ -153,7 +153,7 @@ func (g *Pool) Query(req *pb.RankListReq, timeout time.Duration, cb func(*pb.Ran
 	}
 	start := time.Now()
 	rpc.Call(ses, req, timeout, func(raw interface{}) {
-		backendMetrics.ObserveRPC("rank", "list", time.Since(start))
+		backendMetrics.ObserveRPC("rank", "list.md", time.Since(start))
 		if err, ok := raw.(error); ok {
 			cb(nil, err)
 			return

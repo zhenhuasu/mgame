@@ -35,6 +35,10 @@ mq:
   addrs: ["127.0.0.1:4222"]
   prefix: "mgame"
   streamReplicas: 1
+  rpcWorkers: 8
+  streamMaxBytes: 268435456
+  pushMaxAgeMs: 3600000
+  guildMaxAgeMs: 86400000
 
 # 实例标识与对外可达地址（注册到 etcd 用，空 = 自动生成 / 回退 listen）
 chatId: ""

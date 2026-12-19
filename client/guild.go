@@ -72,7 +72,7 @@ func runGuild(conn cellnet.Session, o guildOpts, waitFor func(string, time.Durat
 	case "info":
 		req, kind = &pb.GetGuildInfoReq{GuildId: o.id}, "infoguildack"
 
-	case "list":
+	case "list.md":
 		req, kind = &pb.ListGuildsReq{}, "listguildsack"
 
 	case "invite":

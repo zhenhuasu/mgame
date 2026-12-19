@@ -23,7 +23,7 @@ func (h *Handler) onItemList(ev cellnet.Event, rc svcproc.TransmitContext) {
 
 	items, currencies, err := h.mgr.ListItems(ctx, rc.UID)
 	if err != nil {
-		log.Warnf("list items uid=%d: %v", rc.UID, err)
+		log.Warnf("list.md items uid=%d: %v", rc.UID, err)
 		h.replyForwardS2C(ev.Session(), rc.UID, &pb.ItemListAck{Code: 1, Reason: clientReason(err)})
 		return
 	}

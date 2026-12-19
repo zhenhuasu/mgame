@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+	mongodrv "go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	dbmongo "github.com/zhenhuasu/mgame/core/mongo"
@@ -36,7 +37,7 @@ func (r *mongoRepo) LoadRole(ctx context.Context, account string, roleID int64) 
 	}
 	return &model.Role{
 		ID: doc.RoleID, Account: doc.Account, Name: doc.Name, Level: doc.Level,
-		Avatar: doc.Avatar, Exp: doc.Exp, Power: doc.Power, GuildID: doc.GuildID,
+		Avatar: doc.Avatar, Exp: doc.Exp, Power: doc.Power, GuildID: doc.GuildID, GuildVersion: doc.GuildVersion,
 		Tasks:       toRoleTasks(doc.Tasks),
 		Items:       toRoleItems(doc.Items),
 		Currencies:  toRoleCurrencies(doc.Currencies),
@@ -57,7 +58,7 @@ func (r *mongoRepo) LoadRoleByID(ctx context.Context, roleID int64) (*model.Role
 	}
 	return &model.Role{
 		ID: doc.RoleID, Account: doc.Account, Name: doc.Name, Level: doc.Level,
-		Avatar: doc.Avatar, Exp: doc.Exp, Power: doc.Power, GuildID: doc.GuildID,
+		Avatar: doc.Avatar, Exp: doc.Exp, Power: doc.Power, GuildID: doc.GuildID, GuildVersion: doc.GuildVersion,
 		Tasks:       toRoleTasks(doc.Tasks),
 		Items:       toRoleItems(doc.Items),
 		Currencies:  toRoleCurrencies(doc.Currencies),
@@ -85,20 +86,21 @@ func (r *mongoRepo) LoadRoleByName(ctx context.Context, name string) (*model.Rol
 // 唯一索引冲突映射为 ErrRoleNameExists
 func (r *mongoRepo) CreateRole(ctx context.Context, role *model.Role) error {
 	err := dbmongo.Insert(ctx, r.roles, roleDoc{
-		RoleID:      role.ID,
-		Account:     role.Account,
-		Name:        role.Name,
-		Level:       role.Level,
-		Avatar:      role.Avatar,
-		Exp:         role.Exp,
-		Power:       role.Power,
-		GuildID:     role.GuildID,
-		WorldUnits:  fromRoleWorldUnits(role.WorldUnits),
-		WorldLocks:  fromRoleWorldLocks(role.WorldLocks),
-		WorldEvents: append([]int64(nil), role.WorldEvents...),
-		WorldKills:  role.WorldKills,
-		CreatedAt:   time.Now(),
-		UpdatedAt:   time.Now(),
+		RoleID:       role.ID,
+		Account:      role.Account,
+		Name:         role.Name,
+		Level:        role.Level,
+		Avatar:       role.Avatar,
+		Exp:          role.Exp,
+		Power:        role.Power,
+		GuildID:      role.GuildID,
+		GuildVersion: role.GuildVersion,
+		WorldUnits:   fromRoleWorldUnits(role.WorldUnits),
+		WorldLocks:   fromRoleWorldLocks(role.WorldLocks),
+		WorldEvents:  append([]int64(nil), role.WorldEvents...),
+		WorldKills:   role.WorldKills,
+		CreatedAt:    time.Now(),
+		UpdatedAt:    time.Now(),
 	})
 	if err == nil {
 		return nil
@@ -116,22 +118,23 @@ func (r *mongoRepo) CreateRole(ctx context.Context, role *model.Role) error {
 
 func roleBasicProjection() bson.M {
 	return bson.M{
-		"_id":      0,
-		"role_id":  1,
-		"account":  1,
-		"name":     1,
-		"level":    1,
-		"avatar":   1,
-		"exp":      1,
-		"power":    1,
-		"guild_id": 1,
+		"_id":           0,
+		"role_id":       1,
+		"account":       1,
+		"name":          1,
+		"level":         1,
+		"avatar":        1,
+		"exp":           1,
+		"power":         1,
+		"guild_id":      1,
+		"guild_version": 1,
 	}
 }
 
 func toRoleBasic(rd roleDoc) model.Role {
 	return model.Role{
 		ID: rd.RoleID, Account: rd.Account, Name: rd.Name, Level: rd.Level,
-		Avatar: rd.Avatar, Exp: rd.Exp, Power: rd.Power, GuildID: rd.GuildID,
+		Avatar: rd.Avatar, Exp: rd.Exp, Power: rd.Power, GuildID: rd.GuildID, GuildVersion: rd.GuildVersion,
 	}
 }
 
@@ -155,7 +158,8 @@ func (r *mongoRepo) UpdateRole(ctx context.Context, role *model.Role) error {
 	return nil
 }
 
-// UpdateRoleGuild 仅更新 guild_id（按 role_id，不要求角色在线/加载）
+// UpdateRoleGuild 仅更新 guild_id 并递增成员版本（按 role_id，不要求角色在线/加载）。
+
 // UpdateRoleWorld 仅更新世界部队与出征锁。
 func (r *mongoRepo) UpdateRoleWorld(ctx context.Context, role *model.Role) error {
 	res, err := dbmongo.UpdateOne(ctx, r.roles,
@@ -177,16 +181,23 @@ func (r *mongoRepo) UpdateRoleWorld(ctx context.Context, role *model.Role) error
 	return nil
 }
 
-func (r *mongoRepo) UpdateRoleGuild(ctx context.Context, roleID, guildID int64) error {
-	res, err := dbmongo.UpdateOne(ctx, r.roles,
+func (r *mongoRepo) UpdateRoleGuild(ctx context.Context, roleID, guildID int64) (uint64, error) {
+	var updated struct {
+		GuildVersion uint64 `bson:"guild_version"`
+	}
+	err := r.roles.FindOneAndUpdate(ctx,
 		bson.M{"role_id": roleID},
-		bson.M{"$set": bson.M{"guild_id": guildID, "updated_at": time.Now()}},
-	)
+		bson.M{
+			"$set": bson.M{"guild_id": guildID, "updated_at": time.Now()},
+			"$inc": bson.M{"guild_version": 1},
+		},
+		options.FindOneAndUpdate().SetReturnDocument(options.After),
+	).Decode(&updated)
 	if err != nil {
-		return fmt.Errorf("update role guild %d: %w", roleID, err)
+		if err == mongodrv.ErrNoDocuments {
+			return 0, fmt.Errorf("role %d not found", roleID)
+		}
+		return 0, fmt.Errorf("update role guild %d: %w", roleID, err)
 	}
-	if res.MatchedCount == 0 {
-		return fmt.Errorf("role %d not found", roleID)
-	}
-	return nil
+	return updated.GuildVersion, nil
 }

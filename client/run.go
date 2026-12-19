@@ -182,6 +182,7 @@ func run(o *cliOptions) {
 		runChat(conn, chatOpts{
 			op: o.chatOp, content: o.chatContent, to: o.chatTo,
 			channel: o.chatChannel, after: o.chatAfter, limit: int32(o.chatLimit), seq: o.chatSeq,
+			requestID: o.chatRequestID,
 		}, waitFor, exit)
 	}
 	if o.mailOp != "" {

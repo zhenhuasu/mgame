@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/davyxu/cellnet"
@@ -27,7 +28,12 @@ func (h *Handler) Push(msg *model.Message, d model.Delivery) {
 		Message:       toPBMessage(msg),
 	}
 	if h.mq != nil {
-		h.publishPush(out)
+		select {
+		case h.pushCh <- out:
+		default:
+			chatPushes.WithLabelValues("queue_full").Inc()
+			log.Warnf("drop mq chat push seq=%d: queue full", msg.Seq)
+		}
 		return
 	}
 	for _, ses := range h.sessions {
@@ -35,23 +41,60 @@ func (h *Handler) Push(msg *model.Message, d model.Delivery) {
 	}
 }
 
+// startPushWorker 启动 MQ 推送 worker：按序发布，失败重试且不阻塞 RPC 响应。
+func (h *Handler) startPushWorker(ctx context.Context) {
+	h.pushOnce.Do(func() {
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case out := <-h.pushCh:
+					h.publishPushWithRetry(ctx, out)
+				}
+			}
+		}()
+	})
+}
+
+// publishPushWithRetry 按序重试当前消息；耗尽后丢弃并记录，后续消息及历史接口可补偿。
+func (h *Handler) publishPushWithRetry(ctx context.Context, out *pb.ChatPush) {
+	var lastErr error
+	for attempt := 1; attempt <= 5; attempt++ {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := h.publishPush(ctx, out); err == nil {
+			return
+		} else {
+			lastErr = err
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Duration(attempt) * 200 * time.Millisecond):
+		}
+	}
+	log.Warnf("drop mq chat push seq=%d after retries: %v", out.GetMessage().GetSeq(), lastErr)
+	chatPushes.WithLabelValues("failed").Inc()
+}
+
 // publishPush MQ 模式把推送写入 JetStream；每个 game 实例用临时消费者只接收新消息。
-func (h *Handler) publishPush(out *pb.ChatPush) {
+func (h *Handler) publishPush(ctx context.Context, out *pb.ChatPush) error {
 	data, err := link.EncodePush(out)
 	if err != nil {
-		log.Errorf("encode mq chat push: %v", err)
-		return
+		return fmt.Errorf("encode mq chat push: %w", err)
 	}
 	header, err := h.topo.SignHeaders(time.Now())
 	if err != nil {
-		log.Errorf("sign mq chat push: %v", err)
-		return
+		return fmt.Errorf("sign mq chat push: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if err := h.mq.Publish(ctx, mqMessage(h.topo.PushSubject(), header, data)); err != nil {
-		log.Warnf("publish mq chat push: %v", err)
+	if err := h.mq.Publish(pctx, mqMessage(h.topo.PushSubject(), header, data)); err != nil {
+		return fmt.Errorf("publish mq chat push: %w", err)
 	}
+	return nil
 }
 
 // reply 编码回包并经 ChatS2C 返回给来源 game

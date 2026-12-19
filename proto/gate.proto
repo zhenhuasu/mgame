@@ -440,6 +440,7 @@ message ChatSendReq {
   ChatChannel channel     = 1;
   int64       to_role_id  = 2; // 私聊必填
   string      content     = 3;
+  string      request_id  = 4; // 可选幂等键；同一角色重复提交返回原消息
 }
 message ChatSendAck {
   int32       code   = 1;

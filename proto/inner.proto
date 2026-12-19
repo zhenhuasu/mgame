@@ -184,9 +184,10 @@ message ChatPush {
 
 // 公会房间同步：old!=0 注销旧房间，new!=0 注册新房间
 message ChatGuildSync {
-  int64 role_id      = 1;
-  int64 old_guild_id = 2;
-  int64 new_guild_id = 3;
+  int64  role_id      = 1;
+  int64  old_guild_id = 2; // 兼容旧链路：新语义以当前 chat 映射为准
+  int64  new_guild_id = 3; // 目标公会（0=退出公会）
+  uint64 version      = 4; // 单调成员版本；chat 仅应用更高版本
 }
 
 // ---------- guild → game 公会成员变化通知 ----------

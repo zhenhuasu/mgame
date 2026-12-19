@@ -34,7 +34,7 @@ func (h *Handler) onRankList(ev cellnet.Event) {
 	res, err := h.mgr.List(ctx, board, int(req.Offset), int(req.Limit), req.RoleId)
 	if err != nil {
 		rankQueries.WithLabelValues(boardLabel(board), "failed").Inc()
-		log.Warnf("rank list board=%d: %v", req.Board, err)
+		log.Warnf("rank list.md board=%d: %v", req.Board, err)
 		rpcEv.Reply(&pb.RankListAck{Code: 1, Reason: err.Error()})
 		return
 	}

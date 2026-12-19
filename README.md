@@ -208,22 +208,23 @@ go run ./client -account a -uid 1001 -token t -guild transfer -target-role 29
 go run ./client -account b -uid 1002 -token t -guild disband
 
 # 排行榜（角色须先 EnterGame；power|level）
-go run ./client -account a -uid 1001 -token t -flow enter -role 3 -rank list -rank-board power -rank-limit 10
-go run ./client -account a -uid 1001 -token t -rank list -rank-board level -rank-offset 0 -rank-limit 20
+go run ./client -account a -uid 1001 -token t -flow enter -role 3 -rank list.md -rank-board power -rank-limit 10
+go run ./client -account a -uid 1001 -token t -rank list.md -rank-board level -rank-offset 0 -rank-limit 20
 
 # 聊天 / 邮件（角色须先 EnterGame；邮件发送仅内部 API，客户端只读/领）
 go run ./client -account a -uid 1001 -token t -chat world -chat-content hi
+go run ./client -account a -uid 1001 -token t -chat world -chat-content hi -chat-request-id req-1  # 可用 request_id 幂等重试
 go run ./client -account a -uid 1001 -token t -chat history -chat-channel world -chat-limit 20
-go run ./client -account a -uid 1001 -token t -mail list -mail-limit 20
+go run ./client -account a -uid 1001 -token t -mail list.md -mail-limit 20
 go run ./client -account a -uid 1001 -token t -mail detail -mail-id 1
 go run ./client -account a -uid 1001 -token t -mail claim -mail-id 1
 
 # 活动（角色须先 EnterGame；数据见 data/excel/activities.xlsx → data/generated/activities.pb）
-go run ./client -account a -uid 1001 -token t -activity list
+go run ./client -account a -uid 1001 -token t -activity list.md
 go run ./client -account a -uid 1001 -token t -activity claim -activity-id level_10
 
 # 支付（角色须先 EnterGame；create 仅下单，收据由客户端/商店回调提交）
-go run ./client -account a -uid 1001 -token t -pay list
+go run ./client -account a -uid 1001 -token t -pay list.md
 go run ./client -account a -uid 1001 -token t -pay create -pay-product diamond_60 -pay-client-order demo-1
 go run ./client -account a -uid 1001 -token t -pay query -pay-order 1
 
@@ -349,7 +350,7 @@ make k8s-render
 | `registry.prefix` | etcd 键前缀，空 = `/mgame` |
 | `registry.ttl` | 租约秒数，默认 10s |
 | `chatTransport` | game/chat 的 game↔chat 传输模式：`mq`（默认，NATS）或 `tcp`（降级保留）；两端须一致 |
-| `mq.*` | game/chat 共用的 NATS JetStream 配置（enabled/addrs/prefix/超时/重连/streamReplicas/认证/consumer）；`mq` 模式要求 enabled 且 addrs 非空 |
+| `mq.*` | game/chat 共用的 NATS JetStream 配置（enabled/addrs/prefix/超时/重连/streamReplicas/认证/TLS/consumer/rpcWorkers/streamMaxBytes/pushMaxAgeMs/guildMaxAgeMs；默认 8/256MB/1h/24h）；`mq` 模式要求 enabled 且 addrs 非空 |
 | `mongo.uri` | MongoDB 连接串，**空 = game/guild/chat/mail/world/pay/center 启动失败** |
 | `mongo.database` | 数据库名，空 = `mgame` |
 | `redis.addr` | 各服务共用的 Redis 地址，**空 = game/guild/chat/mail/world/pay/center 启动失败** |
@@ -444,11 +445,11 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 
 ## 聊天服务
 
-1. **拓扑**：默认 `chatTransport: mq`，game 通过 NATS 核心 Request/Reply 发聊天请求/历史/已读（subject `{prefix}.chat.{serverId}.rpc`，queue group `mq.request`），chat 回 `ChatS2C` 经 game `ForwardS2C` 回客户端；`ChatPush` 与 `ChatGuildSync` 走 JetStream stream `MGAME_CHAT_<serverId>`（Push 每 game 实例临时 `DeliverNew` 消费者，GuildSync 共享 durable 按角色有序）。消息带 `Mgame-Server-Id/Ts/Nonce/Hmac` 签名；客户端仍走 `client → gate → game`。配置 `chatTransport: tcp` 时 game/chat 自动回退原 TCP 连接池（默认 8905，`RegisterChat` 握手），两端须同时切换。
-2. **频道**：世界=全服；联盟=按 `guild_id` 房间；私聊 `conv_id=min:max` 且仅接收方可见。世界广播排除发送者。
-3. **存储**：消息在 `chat_messages`，`created_at` TTL 默认 30 天；已读索引 `chat_reads` 每 `(role_id,channel,channel_id)` 只保存最大 seq（`$max`）。Redis 存 `mgame:chat:seq`、`mgame:chat:role_guild`、`mgame:chat:room:guild:<id>`。
-4. **公会同步**：guild 成员变化经 game 发布 `ChatGuildSync`（MQ 走 JetStream 有序发布，TCP 走原链路）；EnterGame/chat 重连会补同步在线角色公会房间。
-5. **失败语义**：chat 不可用不致命，聊天请求回错误 Ack（`code=1` / `chat unavailable`）；MQ 模式 chat/game 启动时 NATS 连接/stream/订阅失败均 fail-fast，不会自动切 TCP；chat 自身 Mongo/Redis 不可用 fail-fast。
+1. **拓扑**：默认 `chatTransport: mq`，game 通过 NATS 核心 Request/Reply 发聊天请求/历史/已读（subject `{prefix}.chat.{serverId}.rpc`，queue group `mq.request`，请求带 `mq.HeaderDeadline`）；chat 回 `ChatS2C` 经 game `ForwardS2C` 回客户端。`ChatPush` 与 `ChatGuildSync` 拆分为两个 JetStream stream：`MGAME_CHAT_<serverId>_PUSH`（实时推送，默认 256MB/1h，每 game 实例临时 `DeliverNew` 消费者）与 `MGAME_CHAT_<serverId>_GUILD`（GuildSync 与死信，默认 256MB/24h，chat 共享 durable Pull 消费）。消息带 `Mgame-Server-Id/Ts/Nonce/Hmac` 签名；客户端仍走 `client → gate → game`。配置 `chatTransport: tcp` 时 game/chat 自动回退原 TCP 连接池（默认 8905，`RegisterChat` 握手），两端须同时切换。
+2. **频道**：世界=全服；联盟=按 `guild_id` 房间；私聊 `conv_id=min:max` 且仅接收方可见。世界广播排除发送者；公会 Push 在 game 侧还会按角色当前 `GuildID` 过滤，避免成员变更后旧成员收到旧公会消息。
+3. **存储**：消息在 `chat_messages`，`created_at` TTL 默认 30 天；非空 `request_id` 建立 `(from_role_id, request_id)` 部分唯一索引，重复 `ChatSendReq` 幂等返回原消息（不重复分配 seq/推送）；已读索引 `chat_reads` 每 `(role_id,channel,channel_id)` 只保存最大 seq（`$max`）。Redis 存 `mgame:chat:seq`、`mgame:chat:role_guild`、`mgame:chat:room:guild:<id>`。
+4. **公会同步**：guild 成员变化经 game 原子更新 `roles.guild_version` 后发布 `ChatGuildSync{role_id, old_guild_id, new_guild_id, version}`（MQ 发往 Guild stream，内存合并队列失败退避重试，TCP 走原链路）；chat 用 Lua 原子校验版本并清理旧房间/加入新房间，旧版本返回 `applied=false`，重试耗尽进死信 subject。EnterGame/chat 重连会补同步在线角色公会房间，作为持久化补偿。Push 在 MQ 模式经后台队列发布并重试，避免阻塞 RPC。
+5. **失败语义**：chat 不可用不致命，聊天请求回错误 Ack（`code=1` / `chat unavailable`）；MQ 模式 chat/game 启动时 NATS 连接/stream/订阅失败均 fail-fast，不会自动切 TCP；chat 自身 Mongo/Redis 不可用 fail-fast。`ChatSendReq.request_id` 可选，测试客户端用 `-chat-request-id` 传入；MQ 指标按 subject 归并低基数并统计 `mgame_mq_dead_letter_total`。
 
 ## 邮件服务
 

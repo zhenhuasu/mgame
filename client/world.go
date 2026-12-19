@@ -136,16 +136,16 @@ func runWorld(conn cellnet.Session, o worldOpts, waitFor func(string, time.Durat
 		}
 		log.Infof("march cancelled id=%d", ack.MarchId)
 
-	case "march-list":
+	case "march-list.md":
 		conn.Send(&pb.MarchListReq{})
 		raw, ok := waitFor("marchlistack", 3*time.Second)
 		if !ok {
-			log.Errorf("march list ack timeout")
+			log.Errorf("march list.md ack timeout")
 			exit(1)
 		}
 		ack := raw.(*pb.MarchListAck)
 		if ack.Code != 0 {
-			log.Errorf("march list failed code=%d reason=%q", ack.Code, ack.Reason)
+			log.Errorf("march list.md failed code=%d reason=%q", ack.Code, ack.Reason)
 			exit(1)
 		}
 		log.Infof("marches total=%d", len(ack.Marches))
@@ -256,7 +256,7 @@ func runWorld(conn cellnet.Session, o worldOpts, waitFor func(string, time.Durat
 		}
 
 	default:
-		log.Errorf("unknown world op %q (want sync|viewport|tile|march-create|march-cancel|march-list|battle-cast|battle-action|battle-snapshot|battle-replay|battle-spectate)", o.op)
+		log.Errorf("unknown world op %q (want sync|viewport|tile|march-create|march-cancel|march-list.md|battle-cast|battle-action|battle-snapshot|battle-replay|battle-spectate)", o.op)
 		exit(1)
 	}
 }

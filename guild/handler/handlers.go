@@ -107,7 +107,7 @@ func (h *Handler) onListGuilds(ev cellnet.Event, rc svcproc.TransmitContext, _ *
 	ctx, cancel, _ := reqContext(rc)
 	defer cancel()
 	gs, err := h.mgr.List(ctx)
-	observeGuild("list", err)
+	observeGuild("list.md", err)
 	ack := &pb.ListGuildsAck{Code: codeOf(err), Reason: reasonOf(err)}
 	for _, g := range gs {
 		ack.Guilds = append(ack.Guilds, toGuildInfo(&g))

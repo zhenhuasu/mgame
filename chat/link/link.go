@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"hash/crc32"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,13 @@ type Topology struct {
 	ServerID string
 	Secret   string
 	Replicas int
+
+	// StreamMaxBytes 单个 stream 容量上限（字节）；<=0 使用 256MB。
+	StreamMaxBytes int64
+	// PushMaxAge Push stream 保留时间；<=0 使用 1h。
+	PushMaxAge time.Duration
+	// GuildMaxAge GuildSync stream 保留时间；<=0 使用 24h。
+	GuildMaxAge time.Duration
 }
 
 // New 创建拓扑；Prefix 空回退 mgame，Replicas <=0 回退 1。
@@ -44,12 +52,44 @@ func New(prefix, serverID, secret string, replicas int) Topology {
 	if replicas <= 0 {
 		replicas = 1
 	}
-	return Topology{Prefix: prefix, ServerID: serverID, Secret: secret, Replicas: replicas}
+	return Topology{
+		Prefix:         prefix,
+		ServerID:       serverID,
+		Secret:         secret,
+		Replicas:       replicas,
+		StreamMaxBytes: 256 << 20,
+		PushMaxAge:     time.Hour,
+		GuildMaxAge:    24 * time.Hour,
+	}
 }
 
-// Stream 返回 chat stream 名称（大写、仅保留 NATS 允许的字符）。
+// WithStreamLimits 注入 stream 容量/保留期配置；非正值保留默认。
+func (t Topology) WithStreamLimits(maxBytes int64, pushAge, guildAge time.Duration) Topology {
+	if maxBytes > 0 {
+		t.StreamMaxBytes = maxBytes
+	}
+	if pushAge > 0 {
+		t.PushMaxAge = pushAge
+	}
+	if guildAge > 0 {
+		t.GuildMaxAge = guildAge
+	}
+	return t
+}
+
+// PushStream 返回 Push stream 名称（大写、仅保留 NATS 允许的字符）。
+func (t Topology) PushStream() string {
+	return "MGAME_CHAT_" + sanitize(t.ServerID) + "_PUSH"
+}
+
+// GuildStream 返回 GuildSync stream 名称；与 Push 拆分管理容量与保留策略。
+func (t Topology) GuildStream() string {
+	return "MGAME_CHAT_" + sanitize(t.ServerID) + "_GUILD"
+}
+
+// Stream 保留旧接口名，返回 Push stream。
 func (t Topology) Stream() string {
-	return "MGAME_CHAT_" + sanitize(t.ServerID)
+	return t.PushStream()
 }
 
 // RPCSubject 聊天请求/历史/已读的 Request/Reply subject（核心 NATS）。
@@ -72,23 +112,47 @@ func (t Topology) GuildSyncWildcard() string {
 	return t.Prefix + ".chat." + t.ServerID + ".guild.>"
 }
 
-// GuildSyncDurable 公会同步共享 durable 名称；多 chat 实例竞争消费，单角色仍有序。
+// GuildDLQSubject 公会同步死信 subject（不落在 guild.> 通配下，避免被消费循环再次处理）。
+func (t Topology) GuildDLQSubject() string {
+	return t.Prefix + ".chat." + t.ServerID + ".guilddlq"
+}
+
+// GuildSyncDurable 公会同步共享 durable 名称；多 chat 实例共享 Pull 消费，单角色由版本保证有序。
 func (t Topology) GuildSyncDurable() string {
 	return sanitize(t.ServerID) + "_chat_guild_sync"
 }
 
-// StreamConfig chat 使用的 JetStream stream：只保存推送与公会同步。
-// RPC 走核心 NATS，不能纳入 stream，否则请求消息会被持久化并重复消费。
-func (t Topology) StreamConfig() mq.StreamConfig {
+// PushStreamConfig Push stream：只保存实时推送，容量上限与较短保留期避免挤压 GuildSync。
+func (t Topology) PushStreamConfig() mq.StreamConfig {
 	return mq.StreamConfig{
-		Name:        t.Stream(),
-		Subjects:    []string{t.PushSubject(), t.GuildSyncWildcard()},
+		Name:        t.PushStream(),
+		Subjects:    []string{t.PushSubject()},
 		Retention:   mq.RetentionLimits,
 		Storage:     mq.StorageFile,
-		MaxAge:      24 * time.Hour,
+		MaxAge:      t.PushMaxAge,
+		MaxBytes:    t.StreamMaxBytes,
 		Replicas:    t.Replicas,
-		Description: "mgame chat push and guild sync",
+		Description: "mgame chat realtime push",
 	}
+}
+
+// GuildStreamConfig GuildSync stream：包含公会同步与死信 subject。
+func (t Topology) GuildStreamConfig() mq.StreamConfig {
+	return mq.StreamConfig{
+		Name:        t.GuildStream(),
+		Subjects:    []string{t.GuildSyncWildcard(), t.GuildDLQSubject()},
+		Retention:   mq.RetentionLimits,
+		Storage:     mq.StorageFile,
+		MaxAge:      t.GuildMaxAge,
+		MaxBytes:    t.StreamMaxBytes,
+		Replicas:    t.Replicas,
+		Description: "mgame chat guild sync and dead letters",
+	}
+}
+
+// StreamConfigs 返回需要创建/校验的两个 stream。
+func (t Topology) StreamConfigs() []mq.StreamConfig {
+	return []mq.StreamConfig{t.PushStreamConfig(), t.GuildStreamConfig()}
 }
 
 // SignHeaders 生成内网签名 header；secret 空时保留 serverId/ts/nonce 但 hmac 为空。
@@ -125,6 +189,17 @@ func (t Topology) VerifyHeaders(header map[string]string, now time.Time) error {
 		return err
 	}
 	return nil
+}
+
+// SetRPCDeadline 在请求头写入绝对截止时间（Unix 毫秒），服务端据此裁剪处理超时。
+func SetRPCDeadline(msg *mq.Message, deadline time.Time) {
+	if msg == nil || deadline.IsZero() {
+		return
+	}
+	if msg.Header == nil {
+		msg.Header = map[string]string{}
+	}
+	msg.Header[mq.HeaderDeadline] = strconv.FormatInt(deadline.UnixMilli(), 10)
 }
 
 // RPCRequest 把已封装的 Transmit 编码为聊天 RPC 请求消息。
@@ -203,18 +278,25 @@ func nonce() (string, error) {
 }
 
 // sanitize 生成 stream/durable 可用的名称片段。
+// 发生字符替换时追加原始值哈希后缀，避免不同 serverId 归一后碰撞；纯合法值保持稳定短名。
 func sanitize(v string) string {
+	upper := strings.ToUpper(v)
 	var b strings.Builder
-	for _, r := range strings.ToUpper(v) {
+	changed := false
+	for _, r := range upper {
 		switch {
 		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
 			b.WriteRune(r)
 		default:
+			changed = true
 			b.WriteByte('_')
 		}
 	}
 	if b.Len() == 0 {
 		return "DEFAULT"
 	}
-	return b.String()
+	if !changed {
+		return b.String()
+	}
+	return b.String() + "_" + fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(v)))
 }

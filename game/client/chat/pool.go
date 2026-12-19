@@ -87,10 +87,11 @@ func (g *Pool) SendChat(t *pb.Transmit, _ func()) bool {
 }
 
 // SyncGuild 发送公会房间同步；无可用连接返回 false
-func (g *Pool) SyncGuild(roleID, oldGuildID, newGuildID int64) bool {
+func (g *Pool) SyncGuild(roleID, oldGuildID, newGuildID int64, version uint64) bool {
 	return g.Pool.Send(&pb.ChatGuildSync{
 		RoleId:     roleID,
 		OldGuildId: oldGuildID,
 		NewGuildId: newGuildID,
+		Version:    version,
 	})
 }

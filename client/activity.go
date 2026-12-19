@@ -16,19 +16,19 @@ type activityOpts struct {
 func runActivity(conn cellnet.Session, o activityOpts,
 	waitFor func(string, time.Duration) (interface{}, bool), exit func(int)) {
 	switch o.op {
-	case "list":
+	case "list.md":
 		conn.Send(&pb.ActivityListReq{})
 		raw, ok := waitFor("activitylistack", 3*time.Second)
 		if !ok {
-			log.Errorf("activity list ack timeout")
+			log.Errorf("activity list.md ack timeout")
 			exit(1)
 		}
 		ack := raw.(*pb.ActivityListAck)
 		if ack.Code != 0 {
-			log.Errorf("activity list failed code=%d reason=%q", ack.Code, ack.Reason)
+			log.Errorf("activity list.md failed code=%d reason=%q", ack.Code, ack.Reason)
 			exit(1)
 		}
-		log.Infof("activity list count=%d", len(ack.Activities))
+		log.Infof("activity list.md count=%d", len(ack.Activities))
 		for _, a := range ack.Activities {
 			printActivityInfo(a)
 		}
@@ -55,7 +55,7 @@ func runActivity(conn cellnet.Session, o activityOpts,
 		}
 
 	default:
-		log.Errorf("unknown -activity %q (list|claim)", o.op)
+		log.Errorf("unknown -activity %q (list.md|claim)", o.op)
 		exit(1)
 	}
 }

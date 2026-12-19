@@ -29,6 +29,7 @@ func (h *Handler) handleSend(parent context.Context, rc svcproc.TransmitContext,
 		FromRoleID: rc.RoleID,
 		FromName:   rc.RoleName,
 		FromLevel:  rc.RoleLevel,
+		RequestID:  req.RequestId,
 	})
 	if err != nil {
 		chatMessages.WithLabelValues(chatChannelLabel(req.Channel), "failed").Inc()
@@ -88,15 +89,22 @@ func (h *Handler) handleRead(parent context.Context, rc svcproc.TransmitContext,
 	return &pb.ChatReadAck{Code: 0, ReadSeq: read}
 }
 
-// handleGuildSync 公会房间同步业务；TCP 与 MQ 共用。
+// handleGuildSync 公会房间同步业务；TCP 与 MQ 共用，版本落后/重复视为成功跳过。
 func (h *Handler) handleGuildSync(parent context.Context, msg *pb.ChatGuildSync) error {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
-	if err := h.mgr.SyncGuild(ctx, msg.RoleId, msg.OldGuildId, msg.NewGuildId); err != nil {
+	applied, err := h.mgr.SyncGuild(ctx, msg.RoleId, msg.OldGuildId, msg.NewGuildId, msg.Version)
+	if err != nil {
 		chatGuildSyncs.WithLabelValues("failed").Inc()
-		log.Warnf("chat guild sync role=%d old=%d new=%d: %v",
-			msg.RoleId, msg.OldGuildId, msg.NewGuildId, err)
+		log.Warnf("chat guild sync role=%d old=%d new=%d version=%d: %v",
+			msg.RoleId, msg.OldGuildId, msg.NewGuildId, msg.Version, err)
 		return err
+	}
+	if !applied {
+		chatGuildSyncs.WithLabelValues("stale").Inc()
+		log.Infof("chat guild sync skipped stale role=%d old=%d new=%d version=%d",
+			msg.RoleId, msg.OldGuildId, msg.NewGuildId, msg.Version)
+		return nil
 	}
 	chatGuildSyncs.WithLabelValues("ok").Inc()
 	return nil

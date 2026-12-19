@@ -46,7 +46,10 @@ func newBackendDeps(ctx context.Context, cfg *config.Game) (handler.BackendDeps,
 		if conn == nil {
 			return handler.BackendDeps{}, nil, fmt.Errorf("chatTransport=mq requires mq.enabled and mq.addrs")
 		}
-		topo := link.New(cfg.MQ.Prefix, cfg.ServerID, cfg.ChatSecret, cfg.MQ.StreamReplicas)
+		topo := link.New(cfg.MQ.Prefix, cfg.ServerID, cfg.ChatSecret, cfg.MQ.StreamReplicas).
+			WithStreamLimits(cfg.MQ.StreamMaxBytes,
+				time.Duration(cfg.MQ.PushMaxAgeMs)*time.Millisecond,
+				time.Duration(cfg.MQ.GuildMaxAgeMs)*time.Millisecond)
 		cpool = chat.NewMQ(conn, topo, time.Duration(cfg.MQ.RequestTimeoutMs)*time.Millisecond)
 		closeChat = func() { _ = conn.Close() }
 	} else {

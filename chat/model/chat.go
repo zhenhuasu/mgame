@@ -23,6 +23,7 @@ type Message struct {
 	ToRoleID   int64     `bson:"to_role_id,omitempty"`
 	ConvID     string    `bson:"conv_id,omitempty"` // 私聊会话 min:max
 	Content    string    `bson:"content"`
+	RequestID  string    `bson:"request_id,omitempty"` // 发送幂等键（同角色内唯一）
 	CreatedAt  time.Time `bson:"created_at"`
 }
 
@@ -34,6 +35,7 @@ type SendInput struct {
 	FromRoleID int64
 	FromName   string
 	FromLevel  int32
+	RequestID  string
 }
 
 // HistoryInput 历史查询

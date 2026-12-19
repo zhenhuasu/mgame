@@ -182,7 +182,7 @@ func (e *etcdRegistry) Watch(ctx context.Context, service string) (<-chan []Inst
 				}
 				cur, err := e.Discover(ctx, service)
 				if err != nil {
-					log.Warnf("registry watch list failed service=%s: %v", service, err)
+					log.Warnf("registry watch list.md failed service=%s: %v", service, err)
 					continue
 				}
 				send(ctx, out, cur)

@@ -9,13 +9,14 @@ import (
 )
 
 type chatOpts struct {
-	op      string
-	content string
-	to      int64
-	channel string
-	after   int64
-	limit   int32
-	seq     int64
+	op        string
+	content   string
+	to        int64
+	channel   string
+	after     int64
+	limit     int32
+	seq       int64
+	requestID string
 }
 
 func runChat(conn cellnet.Session, o chatOpts,
@@ -31,7 +32,7 @@ func runChat(conn cellnet.Session, o chatOpts,
 			log.Errorf("-chat private requires -chat-to")
 			exit(1)
 		}
-		conn.Send(&pb.ChatSendReq{Channel: ch, ToRoleId: o.to, Content: o.content})
+		conn.Send(&pb.ChatSendReq{Channel: ch, ToRoleId: o.to, Content: o.content, RequestId: o.requestID})
 		raw, ok := waitFor("chatsendack", 3*time.Second)
 		if !ok {
 			log.Errorf("chat send ack timeout")

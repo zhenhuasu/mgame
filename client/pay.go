@@ -20,16 +20,16 @@ func runPay(conn cellnet.Session, o payOpts,
 	waitFor func(string, time.Duration) (interface{}, bool), exit func(int)) {
 	platform := payPlatform(o.platform)
 	switch o.op {
-	case "list":
+	case "list.md":
 		conn.Send(&pb.PayProductListReq{Platform: platform})
 		raw, ok := waitFor("payproductlistack", 3*time.Second)
 		if !ok {
-			log.Errorf("pay product list ack timeout")
+			log.Errorf("pay product list.md ack timeout")
 			exit(1)
 		}
 		ack := raw.(*pb.PayProductListAck)
 		if ack.Code != 0 {
-			log.Errorf("pay product list failed code=%d reason=%q", ack.Code, ack.Reason)
+			log.Errorf("pay product list.md failed code=%d reason=%q", ack.Code, ack.Reason)
 			exit(1)
 		}
 		log.Infof("pay products count=%d", len(ack.Products))
@@ -83,7 +83,7 @@ func runPay(conn cellnet.Session, o payOpts,
 			ack.OrderId, ack.ProductId, ack.Status, ack.Delivered, ack.Price, ack.Currency, ack.CreatedAt, ack.PaidAt, ack.DeliveredAt)
 
 	default:
-		log.Errorf("unknown -pay %q (list|create|query)", o.op)
+		log.Errorf("unknown -pay %q (list.md|create|query)", o.op)
 		exit(1)
 	}
 }

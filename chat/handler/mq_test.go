@@ -32,6 +32,7 @@ type mqTestRepo struct {
 
 type guildSyncCall struct {
 	roleID, oldGuild, newGuild int64
+	version                    uint64
 }
 
 func (r *mqTestRepo) EnsureIndexes(context.Context) error { return nil }
@@ -48,6 +49,9 @@ func (r *mqTestRepo) Append(_ context.Context, msg *model.Message) error {
 	r.appendCnt++
 	return nil
 }
+func (r *mqTestRepo) FindByRequestID(context.Context, int64, string) (*model.Message, bool, error) {
+	return nil, false, nil
+}
 func (r *mqTestRepo) History(context.Context, model.Channel, int64, string, int64, int) ([]model.Message, error) {
 	return nil, nil
 }
@@ -57,11 +61,11 @@ func (r *mqTestRepo) ReadSeq(context.Context, int64, model.Channel, int64) (int6
 func (r *mqTestRepo) AdvanceRead(context.Context, int64, model.Channel, int64, int64) error {
 	return nil
 }
-func (r *mqTestRepo) SyncGuild(_ context.Context, roleID, oldGuildID, newGuildID int64) error {
+func (r *mqTestRepo) SyncGuild(_ context.Context, roleID, oldGuildID, newGuildID int64, version uint64) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.synced = append(r.synced, guildSyncCall{roleID: roleID, oldGuild: oldGuildID, newGuild: newGuildID})
-	return r.syncErr
+	r.synced = append(r.synced, guildSyncCall{roleID: roleID, oldGuild: oldGuildID, newGuild: newGuildID, version: version})
+	return r.syncErr == nil, r.syncErr
 }
 func (r *mqTestRepo) GuildOf(context.Context, int64) (int64, error) { return 0, nil }
 func (r *mqTestRepo) RoomMembers(context.Context, int64) ([]int64, error) {
@@ -132,7 +136,7 @@ func TestMQChatRPCAndPushAndGuildSync(t *testing.T) {
 	pushCh := make(chan mq.Message, 1)
 	sub, err := gameConn.Subscribe(ctx, mq.SubscribeOptions{
 		Subject:    topo.PushSubject(),
-		Stream:     topo.Stream(),
+		Stream:     topo.PushStream(),
 		Ephemeral:  true,
 		DeliverNew: true,
 		Handler: func(_ context.Context, msg mq.Message) error {
@@ -198,7 +202,7 @@ func TestMQChatRPCAndPushAndGuildSync(t *testing.T) {
 		t.Fatal("timed out waiting for chat push")
 	}
 
-	syncData, err := link.EncodeGuildSync(&pb.ChatGuildSync{RoleId: 45, OldGuildId: 0, NewGuildId: 9})
+	syncData, err := link.EncodeGuildSync(&pb.ChatGuildSync{RoleId: 45, OldGuildId: 0, NewGuildId: 9, Version: 3})
 	if err != nil {
 		t.Fatalf("encode guild sync: %v", err)
 	}
@@ -217,7 +221,7 @@ func TestMQChatRPCAndPushAndGuildSync(t *testing.T) {
 	for time.Now().Before(deadline) {
 		calls := repo.syncCalls()
 		if len(calls) == 1 {
-			if calls[0] != (guildSyncCall{roleID: 45, oldGuild: 0, newGuild: 9}) {
+			if calls[0] != (guildSyncCall{roleID: 45, oldGuild: 0, newGuild: 9, version: 3}) {
 				t.Fatalf("guild sync call=%+v", calls[0])
 			}
 			return

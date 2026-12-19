@@ -58,7 +58,7 @@ func notExpired(now time.Time) bson.M {
 // List 收件箱分页（列表缓存按角色版本失效）
 func (r *Repo) List(ctx context.Context, roleID int64, in model.ListInput, now time.Time) (*model.ListResult, error) {
 	if in.Limit <= 0 {
-		return nil, fmt.Errorf("mail list limit must be > 0")
+		return nil, fmt.Errorf("mail list.md limit must be > 0")
 	}
 	if in.Offset < 0 {
 		in.Offset = 0

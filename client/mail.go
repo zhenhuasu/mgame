@@ -20,16 +20,16 @@ func runMail(conn cellnet.Session, o mailOpts,
 	waitFor func(string, time.Duration) (interface{}, bool), exit func(int)) {
 
 	switch o.op {
-	case "list":
+	case "list.md":
 		conn.Send(&pb.MailListReq{Offset: o.offset, Limit: o.limit, OnlyUnread: o.onlyUnread})
 		raw, ok := waitFor("maillistack", 3*time.Second)
 		if !ok {
-			log.Errorf("mail list ack timeout")
+			log.Errorf("mail list.md ack timeout")
 			exit(1)
 		}
 		ack := raw.(*pb.MailListAck)
 		if ack.Code != 0 {
-			log.Errorf("mail list failed code=%d reason=%q", ack.Code, ack.Reason)
+			log.Errorf("mail list.md failed code=%d reason=%q", ack.Code, ack.Reason)
 			exit(1)
 		}
 		log.Infof("MailListAck unread=%d total=%d mails=%d", ack.Unread, ack.Total, len(ack.Mails))
@@ -87,7 +87,7 @@ func runMail(conn cellnet.Session, o mailOpts,
 		}
 
 	default:
-		log.Errorf("unknown mail op %q (want list|detail|read|claim)", o.op)
+		log.Errorf("unknown mail op %q (want list.md|detail|read|claim)", o.op)
 		exit(1)
 	}
 }

@@ -62,8 +62,8 @@ func (r *testRepo) UpdateRoleInventory(_ context.Context, role *model.Role) erro
 
 func (r *testRepo) UpdateRoleActivities(_ context.Context, role *model.Role) error { return nil }
 
-func (r *testRepo) UpdateRoleWorld(context.Context, *model.Role) error  { return nil }
-func (r *testRepo) UpdateRoleGuild(context.Context, int64, int64) error { return nil }
+func (r *testRepo) UpdateRoleWorld(context.Context, *model.Role) error            { return nil }
+func (r *testRepo) UpdateRoleGuild(context.Context, int64, int64) (uint64, error) { return 1, nil }
 
 func (r *testRepo) EnsureIndexes(context.Context) error { return nil }
 

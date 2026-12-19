@@ -26,7 +26,7 @@ func (h *Handler) onTaskList(ev cellnet.Event, rc svcproc.TransmitContext) {
 
 	views, err := h.mgr.ListTasks(ctx, rc.UID)
 	if err != nil {
-		log.Warnf("list tasks uid=%d: %v", rc.UID, err)
+		log.Warnf("list.md tasks uid=%d: %v", rc.UID, err)
 		h.replyForwardS2C(ev.Session(), rc.UID, &pb.TaskListAck{Code: 1, Reason: clientReason(err)})
 		return
 	}

@@ -45,10 +45,10 @@ func TestSendListClaimUnclaim(t *testing.T) {
 
 	list, err := m.List(ctx, 1, model.ListInput{})
 	if err != nil {
-		t.Fatalf("list: %v", err)
+		t.Fatalf("list.md: %v", err)
 	}
 	if list.Total != 1 || list.Unread != 1 || len(list.Mails) != 1 {
-		t.Fatalf("list = %+v", list)
+		t.Fatalf("list.md = %+v", list)
 	}
 	if list.Mails[0].ExpireAt == nil {
 		t.Fatal("default expiry not applied")
@@ -132,7 +132,7 @@ func TestDistributionJob(t *testing.T) {
 	for _, roleID := range []int64{10, 20, 30} {
 		list, err := m.List(ctx, roleID, model.ListInput{})
 		if err != nil || list.Total != 1 || list.Mails[0].MailID != res.MailID {
-			t.Fatalf("role %d list=%+v err=%v", roleID, list, err)
+			t.Fatalf("role %d list.md=%+v err=%v", roleID, list, err)
 		}
 	}
 	if len(n.roles) != 3 {

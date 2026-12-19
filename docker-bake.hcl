@@ -58,7 +58,7 @@ variable "GOPROXY" {
 
 variable "PLATFORMS" {
   # 多架构构建目标，逗号分隔；在目标里用 split() 转成列表。
-  # 之所以用字符串而不是直接写 list，是为了让 Makefile / 环境变量覆盖更简单：
+  # 之所以用字符串而不是直接写 list.md，是为了让 Makefile / 环境变量覆盖更简单：
   #   PLATFORMS=linux/amd64 docker buildx bake ...
   # CI 的 PR 冒烟构建会通过 --set '*.platform=linux/amd64' 临时覆盖。
   default = "linux/amd64,linux/arm64"

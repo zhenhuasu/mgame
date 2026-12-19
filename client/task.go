@@ -13,19 +13,19 @@ import (
 func runTask(conn cellnet.Session, op string, taskID int64,
 	waitFor func(string, time.Duration) (interface{}, bool), exit func(int)) {
 	switch op {
-	case "list":
+	case "list.md":
 		conn.Send(&pb.TaskListReq{})
 		raw, ok := waitFor("tasklistack", 3*time.Second)
 		if !ok {
-			log.Errorf("task list ack timeout")
+			log.Errorf("task list.md ack timeout")
 			exit(1)
 		}
 		ack := raw.(*pb.TaskListAck)
 		if ack.Code != 0 {
-			log.Errorf("task list failed code=%d reason=%q", ack.Code, ack.Reason)
+			log.Errorf("task list.md failed code=%d reason=%q", ack.Code, ack.Reason)
 			exit(1)
 		}
-		log.Infof("task list count=%d", len(ack.Tasks))
+		log.Infof("task list.md count=%d", len(ack.Tasks))
 		for _, t := range ack.Tasks {
 			log.Infof("  %d %q progress=%d/%d status=%s rewards=[%s] desc=%q",
 				t.TaskId, t.Name, t.Progress, t.Target, taskStatusName(t.Status), rewardText(t.Rewards), t.Desc)
@@ -50,7 +50,7 @@ func runTask(conn cellnet.Session, op string, taskID int64,
 		log.Infof("claim task ok task=%d rewards=[%s]", taskID, rewardText(ack.Rewards))
 
 	default:
-		log.Errorf("unknown -task %q (list|claim)", op)
+		log.Errorf("unknown -task %q (list.md|claim)", op)
 		exit(1)
 	}
 }

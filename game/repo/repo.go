@@ -76,8 +76,8 @@ type WorldStore interface {
 
 // GuildStore 角色公会归属存储
 type GuildStore interface {
-	// UpdateRoleGuild 仅更新角色公会 ID（按 role_id，离线角色也可更新）
-	UpdateRoleGuild(ctx context.Context, roleID, guildID int64) error
+	// UpdateRoleGuild 仅更新角色公会 ID 并原子递增成员版本（按 role_id，离线角色也可更新）
+	UpdateRoleGuild(ctx context.Context, roleID, guildID int64) (uint64, error)
 }
 
 // RoleWriter 角色写接口组合

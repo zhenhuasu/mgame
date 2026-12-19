@@ -1,6 +1,9 @@
 package config
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // MQ 各服务共用的消息队列连接配置。
 // 阶段 0 只描述 NATS JetStream 连接与消费默认值，不包含业务 stream 定义。
@@ -21,6 +24,16 @@ type MQ struct {
 	MaxReconnects int `yaml:"maxReconnects"`
 	// JetStream 副本数，默认 1；生产建议 3
 	StreamReplicas int `yaml:"streamReplicas"`
+	// RPC 并发处理协程上限，默认 8；避免阻塞事件队列，同时防止无界 goroutine
+	RPCWorkers int `yaml:"rpcWorkers"`
+	// JetStream stream 容量上限（字节），默认 256MB
+	StreamMaxBytes int64 `yaml:"streamMaxBytes"`
+	// Push stream 保留时间（毫秒），默认 1 小时
+	PushMaxAgeMs int `yaml:"pushMaxAgeMs"`
+	// GuildSync stream 保留时间（毫秒），默认 24 小时
+	GuildMaxAgeMs int `yaml:"guildMaxAgeMs"`
+	// TLS 配置（可选）
+	TLS MQTLS `yaml:"tls"`
 	// 用户名（可选）
 	User string `yaml:"user"`
 	// 密码（可选）
@@ -37,10 +50,19 @@ type MQConsumer struct {
 	MaxDeliver int `yaml:"maxDeliver"`
 	// ACK 等待时间（毫秒），默认 30000
 	AckWaitMs int `yaml:"ackWaitMs"`
-	// 批量拉取大小，默认 64
+	// 批量拉取大小，默认 64（Pull 消费者每次 Fetch 条数）
 	Batch int `yaml:"batch"`
-	// pending 消息回收空闲时间（毫秒），默认 60000
+	// pending 消息回收空闲时间（毫秒），默认 60000（Pull Fetch 等待上限）
 	ClaimIdleMs int `yaml:"claimIdleMs"`
+}
+
+// MQTLS NATS 客户端 TLS 配置；启用时不提供跳过校验选项。
+type MQTLS struct {
+	Enabled    bool   `yaml:"enabled"`
+	CAFile     string `yaml:"caFile"`
+	CertFile   string `yaml:"certFile"`
+	KeyFile    string `yaml:"keyFile"`
+	ServerName string `yaml:"serverName"`
 }
 
 // Active 是否配置启用 MQ。
@@ -67,6 +89,18 @@ func (m *MQ) ApplyDefaults() {
 	}
 	if m.StreamReplicas <= 0 {
 		m.StreamReplicas = 1
+	}
+	if m.RPCWorkers <= 0 {
+		m.RPCWorkers = 8
+	}
+	if m.StreamMaxBytes <= 0 {
+		m.StreamMaxBytes = 256 << 20
+	}
+	if m.PushMaxAgeMs <= 0 {
+		m.PushMaxAgeMs = int((1 * time.Hour) / time.Millisecond)
+	}
+	if m.GuildMaxAgeMs <= 0 {
+		m.GuildMaxAgeMs = int((24 * time.Hour) / time.Millisecond)
 	}
 	if m.Consumer.MaxDeliver <= 0 {
 		m.Consumer.MaxDeliver = 10
@@ -111,12 +145,23 @@ func (m *MQ) Validate() error {
 	if m.StreamReplicas <= 0 {
 		return errf("mq.streamReplicas must be > 0")
 	}
+	if m.RPCWorkers <= 0 {
+		return errf("mq.rpcWorkers must be > 0")
+	}
+	if m.StreamMaxBytes <= 0 || m.PushMaxAgeMs <= 0 || m.GuildMaxAgeMs <= 0 {
+		return errf("mq.streamMaxBytes/pushMaxAgeMs/guildMaxAgeMs must be > 0")
+	}
 	if m.Consumer.MaxDeliver <= 0 || m.Consumer.AckWaitMs <= 0 ||
 		m.Consumer.Batch <= 0 || m.Consumer.ClaimIdleMs <= 0 {
 		return errf("mq.consumer maxDeliver/ackWaitMs/batch/claimIdleMs must be > 0")
 	}
 	if m.Token != "" && (m.User != "" || m.Password != "") {
 		return errf("mq.token conflicts with mq.user/mq.password")
+	}
+	if m.TLS.Enabled {
+		if (m.TLS.CertFile == "") != (m.TLS.KeyFile == "") {
+			return errf("mq.tls.certFile and mq.tls.keyFile must be provided together")
+		}
 	}
 	return nil
 }

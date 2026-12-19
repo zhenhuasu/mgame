@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/zhenhuasu/mgame/chat/handler"
 	"github.com/zhenhuasu/mgame/chat/link"
@@ -26,11 +27,19 @@ func Run(ctx context.Context, cfg *config.Chat, h *handler.Handler) error {
 	}
 	defer conn.Close()
 
-	topo := link.New(cfg.MQ.Prefix, cfg.ServerID, cfg.ChatSecret, cfg.MQ.StreamReplicas)
-	if err := h.StartMQ(ctx, conn, topo); err != nil {
+	topo := link.New(cfg.MQ.Prefix, cfg.ServerID, cfg.ChatSecret, cfg.MQ.StreamReplicas).
+		WithStreamLimits(cfg.MQ.StreamMaxBytes,
+			time.Duration(cfg.MQ.PushMaxAgeMs)*time.Millisecond,
+			time.Duration(cfg.MQ.GuildMaxAgeMs)*time.Millisecond)
+	consumer := handler.MQConsumerOptions{
+		Batch:         cfg.MQ.Consumer.Batch,
+		MaxAckPending: cfg.MQ.Consumer.Batch * 8,
+	}
+	if err := h.StartMQ(ctx, conn, topo, consumer); err != nil {
 		return err
 	}
-	log.Infof("chat mq listening rpc=%s stream=%s id=%s", topo.RPCSubject(), topo.Stream(), cfg.ChatID)
+	log.Infof("chat mq listening rpc=%s push_stream=%s guild_stream=%s id=%s",
+		topo.RPCSubject(), topo.PushStream(), topo.GuildStream(), cfg.ChatID)
 	net.RunContext(ctx)
 	return nil
 }

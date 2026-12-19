@@ -81,17 +81,19 @@ func (m *UserManager) OnlineUsers() []*OnlineUser {
 	return m.online.Users()
 }
 
-// UpdateRoleGuild 持久化角色公会 ID；在线角色同时更新内存。返回是否在线。
-func (m *UserManager) UpdateRoleGuild(ctx context.Context, roleID, guildID int64) (bool, error) {
-	if err := m.repos.Guild.UpdateRoleGuild(ctx, roleID, guildID); err != nil {
-		return false, err
+// UpdateRoleGuild 持久化角色公会 ID 并递增成员版本；在线角色同时更新内存。返回是否在线与版本。
+func (m *UserManager) UpdateRoleGuild(ctx context.Context, roleID, guildID int64) (bool, uint64, error) {
+	version, err := m.repos.Guild.UpdateRoleGuild(ctx, roleID, guildID)
+	if err != nil {
+		return false, 0, err
 	}
 	uid, ok := m.online.FindByRole(roleID)
 	if !ok {
-		return false, nil
+		return false, version, nil
 	}
 	if ou, ok := m.online.Get(uid); ok && ou.User.OnlineRole != nil {
 		ou.User.OnlineRole.GuildID = guildID
+		ou.User.OnlineRole.GuildVersion = version
 	}
-	return true, nil
+	return true, version, nil
 }

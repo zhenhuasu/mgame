@@ -53,7 +53,7 @@ func (d *deliveryEngine) recoverStale(ctx context.Context) {
 	now := d.now()
 	orders, err := d.repo.ListStaleDelivering(ctx, now, d.cfg.Order.RetryBatchSize)
 	if err != nil {
-		deliverLog.Warnf("list stale pay orders: %v", err)
+		deliverLog.Warnf("list.md stale pay orders: %v", err)
 		return
 	}
 	for i := range orders {
@@ -91,7 +91,7 @@ func (d *deliveryEngine) retryPaid(ctx context.Context) {
 	now := d.now()
 	orders, err := d.repo.ListRetry(ctx, now, d.cfg.Order.DeliverMaxAttempts, d.cfg.Order.RetryBatchSize)
 	if err != nil {
-		deliverLog.Warnf("list pay retry orders: %v", err)
+		deliverLog.Warnf("list.md pay retry orders: %v", err)
 		return
 	}
 	for i := range orders {

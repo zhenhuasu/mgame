@@ -52,8 +52,17 @@ func NewChatManager(r repo.ChatRepo, maxContentLen, defaultHistory, maxHistory i
 // SetNotifier 注入推送器
 func (m *ChatManager) SetNotifier(n Notifier) { m.notifier = n }
 
-// Send 发送消息：校验 → 分配序号 → 落库 → 推送
+// Send 发送消息：校验 → 幂等检查 → 分配序号 → 落库 → 推送。
+// 带 request_id 的重复请求直接返回已有消息，不重复分配 seq/落库/推送。
 func (m *ChatManager) Send(ctx context.Context, in model.SendInput) (*model.Message, error) {
+	requestID := strings.TrimSpace(in.RequestID)
+	if requestID != "" && in.FromRoleID > 0 {
+		if existing, ok, err := m.repo.FindByRequestID(ctx, in.FromRoleID, requestID); err != nil {
+			return nil, err
+		} else if ok {
+			return existing, nil
+		}
+	}
 	content := strings.TrimSpace(in.Content)
 	if content == "" {
 		return nil, ErrContentEmpty
@@ -71,6 +80,7 @@ func (m *ChatManager) Send(ctx context.Context, in model.SendInput) (*model.Mess
 		FromName:   in.FromName,
 		FromLevel:  in.FromLevel,
 		Content:    content,
+		RequestID:  requestID,
 		CreatedAt:  time.Now(),
 	}
 	delivery := model.Delivery{Exclude: in.FromRoleID}
@@ -109,6 +119,12 @@ func (m *ChatManager) Send(ctx context.Context, in model.SendInput) (*model.Mess
 	}
 	msg.Seq = seq
 	if err := m.repo.Append(ctx, msg); err != nil {
+		// 并发同 request_id：唯一索引冲突后回读先写成功的消息，避免重复推送。
+		if errors.Is(err, repo.ErrDuplicateRequest) && requestID != "" {
+			if existing, ok, ferr := m.repo.FindByRequestID(ctx, in.FromRoleID, requestID); ferr == nil && ok {
+				return existing, nil
+			}
+		}
 		return nil, err
 	}
 	if m.notifier != nil {
@@ -171,23 +187,23 @@ func (m *ChatManager) Read(ctx context.Context, roleID int64, channel model.Chan
 	return m.repo.ReadSeq(ctx, roleID, channel, channelID)
 }
 
-// SyncGuild 同步角色公会房间
-func (m *ChatManager) SyncGuild(ctx context.Context, roleID, oldGuildID, newGuildID int64) error {
+// SyncGuild 同步角色公会房间；version 驱动幂等，旧版本返回 applied=false
+func (m *ChatManager) SyncGuild(ctx context.Context, roleID, oldGuildID, newGuildID int64, version uint64) (bool, error) {
 	if roleID <= 0 {
-		return fmt.Errorf("role_id required")
+		return false, fmt.Errorf("role_id required")
 	}
 	// old=0 常见于登录/chat 重连补同步：以 chat 已知归属作为旧房间清理依据，
 	// 这样 new=0（已退会）也能清掉 chat 侧的陈旧房间成员。
 	if oldGuildID == 0 {
 		cur, err := m.repo.GuildOf(ctx, roleID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if cur != 0 && cur != newGuildID {
 			oldGuildID = cur
 		}
 	}
-	return m.repo.SyncGuild(ctx, roleID, oldGuildID, newGuildID)
+	return m.repo.SyncGuild(ctx, roleID, oldGuildID, newGuildID, version)
 }
 
 // channelScope 解析频道作用域：guildID / 私聊 conv / 读索引 channel_id

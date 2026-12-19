@@ -2,6 +2,8 @@
 package handler
 
 import (
+	"sync"
+
 	"github.com/davyxu/cellnet"
 	logx "github.com/zhenhuasu/mgame/core/log"
 
@@ -28,6 +30,10 @@ type Handler struct {
 	// MQ 模式字段；nil/零值表示 TCP 模式
 	mq   mq.Client
 	topo link.Topology
+
+	// MQ 推送异步队列：避免 Publish 网络抖动阻塞 RPC 确认
+	pushCh   chan *pb.ChatPush
+	pushOnce sync.Once
 }
 
 // New 创建处理单元
@@ -38,6 +44,7 @@ func New(mgr *service.ChatManager, chatSecret, serverID string) *Handler {
 		serverID: serverID,
 		authed:   make(map[int64]bool),
 		sessions: make(map[int64]cellnet.Session),
+		pushCh:   make(chan *pb.ChatPush, 1024),
 	}
 }
 

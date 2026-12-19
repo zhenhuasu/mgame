@@ -103,7 +103,7 @@ func (r *redisRepo) List(ctx context.Context, board model.Board, offset, limit i
 	key := keyPrefix + name
 	zs, err := r.kv.Raw().ZRevRangeWithScores(ctx, key, int64(offset), int64(offset+limit-1)).Result()
 	if err != nil {
-		return model.ListResult{}, fmt.Errorf("list rank %s: %w", name, err)
+		return model.ListResult{}, fmt.Errorf("list.md rank %s: %w", name, err)
 	}
 
 	entries := make([]model.Entry, 0, len(zs))

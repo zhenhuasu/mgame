@@ -25,6 +25,8 @@ type Role struct {
 	Power   int64  `json:"power"`
 	// GuildID 所属公会（guild 成员变化时由 GuildMembershipNotify 实时更新；0=无公会）
 	GuildID int64 `json:"guild_id"`
+	// GuildVersion 公会成员版本（Mongo $inc 单调递增；驱动 chat 房间同步幂等/防乱序）
+	GuildVersion uint64 `json:"guild_version,omitempty"`
 	// Tasks 角色任务进度（内嵌 roles 文档，仅 LoadRole 加载；登录列表不加载）
 	Tasks []RoleTask `json:"tasks,omitempty"`
 	// Items 角色道具（内嵌 roles 文档，仅 LoadRole 加载）

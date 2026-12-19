@@ -10,7 +10,7 @@ var (
 	)
 	mailLists = metrics.NewCounterVec(
 		"mgame_mail_list_total",
-		"Total number of mailbox list requests.",
+		"Total number of mailbox list.md requests.",
 		"result",
 	)
 	mailDetails = metrics.NewCounterVec(

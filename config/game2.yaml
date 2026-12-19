@@ -75,6 +75,10 @@ mq:
   addrs: ["127.0.0.1:4222"]
   prefix: "mgame"
   streamReplicas: 1
+  rpcWorkers: 8
+  streamMaxBytes: 268435456
+  pushMaxAgeMs: 3600000
+  guildMaxAgeMs: 86400000
 
 # mail 服务（收件箱/附件领取）；未启用注册中心时静态连接
 mailServers: ["127.0.0.1:8906"]

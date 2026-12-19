@@ -15,6 +15,7 @@
 # 文档
 /doc/
 /*/doc/
+/sysdoc/
 
 # 本地日志
 /logs/

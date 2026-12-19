@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// HeaderDeadline 请求截止时间（Unix 毫秒）；客户端写入，服务端用于裁剪处理超时。
+const HeaderDeadline = "Mgame-Deadline"
+
 // Message 通用 MQ 消息。
 type Message struct {
 	// ID 全局唯一事件 ID，写入 Nats-Msg-Id 用于 JetStream 去重
@@ -19,6 +22,10 @@ type Message struct {
 	Header map[string]string
 	// Payload 业务负载
 	Payload []byte
+	// Delivered 当前投递次数（JetStream 元数据；0 表示未知）
+	Delivered uint64
+	// StreamSeq stream 内序号（JetStream 元数据；0 表示未知）
+	StreamSeq uint64
 }
 
 // Handler 订阅回调；返回 nil 表示 ACK，返回错误表示 NAK 重试。
@@ -50,6 +57,14 @@ type SubscribeOptions struct {
 	Ephemeral bool
 	// DeliverNew 仅消费订阅之后发布的新消息；默认投递 stream 中已有消息
 	DeliverNew bool
+	// Pull 使用 JetStream Pull 消费者（需 Durable + Stream），适合多实例共享消费
+	Pull bool
+	// Batch Pull 单次拉取条数；<=0 使用连接默认值
+	Batch int
+	// MaxAckPending 最大未 ACK 数；<=0 使用服务端默认值
+	MaxAckPending int
+	// DeadLetterSubject 达到 MaxDeliver 仍失败时的死信 subject；空 = 不发送死信
+	DeadLetterSubject string
 }
 
 // Subscription 可取消的订阅。
@@ -81,4 +96,9 @@ type Client interface {
 	EnsureStream(ctx context.Context, cfg StreamConfig) error
 	Health(ctx context.Context) error
 	Close() error
+}
+
+// ReconnectNotifier 可选扩展：连接恢复后通知业务重建消费/补偿同步。
+type ReconnectNotifier interface {
+	OnReconnect(fn func())
 }

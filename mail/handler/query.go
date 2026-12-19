@@ -21,7 +21,7 @@ func (h *Handler) onList(ev cellnet.Event, rc svcproc.TransmitContext) {
 	})
 	if err != nil {
 		mailLists.WithLabelValues(mailResult(err)).Inc()
-		log.Warnf("mail list uid=%d role=%d: %v", rc.UID, rc.RoleID, err)
+		log.Warnf("mail list.md uid=%d role=%d: %v", rc.UID, rc.RoleID, err)
 		h.reply(ev.Session(), rc.UID, &pb.MailListAck{Code: 1, Reason: err.Error()})
 		return
 	}

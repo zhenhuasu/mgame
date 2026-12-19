@@ -19,10 +19,42 @@ const (
 	msgCollection  = "chat_messages"
 	readCollection = "chat_reads"
 
-	seqKey       = "mgame:chat:seq"
-	roleGuildKey = "mgame:chat:role_guild"
-	roomKeyFmt   = "mgame:chat:room:guild:%d"
+	seqKey          = "mgame:chat:seq"
+	roleGuildKey    = "mgame:chat:role_guild"
+	roleGuildVerKey = "mgame:chat:role_guild_ver"
+	roomKeyPrefix   = "mgame:chat:room:guild:"
+	roomKeyFmt      = "mgame:chat:room:guild:%d"
 )
+
+// syncGuildScript 在同一 Lua 中完成版本检查、旧房间清理、新房间加入与映射更新。
+// 版本 0 兼容旧链路；一旦 Redis 已有版本号，任何 <= 当前版本的请求（含 0）均跳过。
+var syncGuildScript = goredis.NewScript(`
+local role = ARGV[1]
+local oldGuild = tonumber(ARGV[2])
+local newGuild = tonumber(ARGV[3])
+local ver = tonumber(ARGV[4])
+local curVer = tonumber(redis.call('HGET', KEYS[2], role) or '0')
+if curVer > 0 and ver <= curVer then
+  return 0
+end
+local curGuild = tonumber(redis.call('HGET', KEYS[1], role) or '0')
+if curGuild ~= 0 then
+  redis.call('SREM', ARGV[5] .. curGuild, role)
+end
+if oldGuild ~= 0 and oldGuild ~= curGuild then
+  redis.call('SREM', ARGV[5] .. oldGuild, role)
+end
+if newGuild ~= 0 then
+  redis.call('SADD', ARGV[5] .. newGuild, role)
+  redis.call('HSET', KEYS[1], role, newGuild)
+else
+  redis.call('HDEL', KEYS[1], role)
+end
+if ver > 0 then
+  redis.call('HSET', KEYS[2], role, ver)
+end
+return 1
+`)
 
 // Repo Mongo + Redis 实现
 type Repo struct {
@@ -75,6 +107,16 @@ func (r *Repo) EnsureIndexes(ctx context.Context) error {
 	if err := dbmongo.Ensure(ctx, r.msgs, msgModels...); err != nil {
 		return err
 	}
+	// request_id 仅在幂等请求时存在；部分唯一索引避免旧数据/空值冲突。
+	if err := dbmongo.Ensure(ctx, r.msgs, mongodrv.IndexModel{
+		Keys: bson.D{{Key: "from_role_id", Value: 1}, {Key: "request_id", Value: 1}},
+		Options: options.Index().
+			SetName("chat_request_uq").
+			SetUnique(true).
+			SetPartialFilterExpression(bson.M{"request_id": bson.M{"$gt": ""}}),
+	}); err != nil {
+		return err
+	}
 	return dbmongo.Ensure(ctx, r.reads, mongodrv.IndexModel{
 		Keys: bson.D{
 			{Key: "role_id", Value: 1},
@@ -94,12 +136,30 @@ func (r *Repo) NextSeq(ctx context.Context) (int64, error) {
 	return seq, nil
 }
 
-// Append 写入消息
+// Append 写入消息；幂等键冲突映射为 ErrDuplicateRequest 供服务层回读已有消息。
 func (r *Repo) Append(ctx context.Context, msg *model.Message) error {
 	if err := dbmongo.Insert(ctx, r.msgs, msg); err != nil {
+		if msg.RequestID != "" && dbmongo.IsDuplicate(err) {
+			return ErrDuplicateRequest
+		}
 		return err
 	}
 	return nil
+}
+
+// FindByRequestID 按发送者+幂等键查已有消息。
+func (r *Repo) FindByRequestID(ctx context.Context, roleID int64, requestID string) (*model.Message, bool, error) {
+	if roleID <= 0 || requestID == "" {
+		return nil, false, nil
+	}
+	doc, ok, err := dbmongo.Get[model.Message](ctx, r.msgs, bson.M{
+		"from_role_id": roleID,
+		"request_id":   requestID,
+	})
+	if err != nil || !ok {
+		return nil, ok, err
+	}
+	return &doc, true, nil
 }
 
 // History 查询历史
@@ -172,22 +232,21 @@ func (r *Repo) AdvanceRead(ctx context.Context, roleID int64, channel model.Chan
 	return err
 }
 
-// SyncGuild 同步公会房间与 role→guild 映射
-func (r *Repo) SyncGuild(ctx context.Context, roleID, oldGuildID, newGuildID int64) error {
-	pipe := r.kv.Raw().TxPipeline()
-	if oldGuildID != 0 {
-		pipe.SRem(ctx, fmt.Sprintf(roomKeyFmt, oldGuildID), roleID)
+// SyncGuild 原子同步公会房间与 role→guild 映射；旧版本/重复消息不修改 Redis。
+func (r *Repo) SyncGuild(ctx context.Context, roleID, oldGuildID, newGuildID int64, version uint64) (bool, error) {
+	res, err := syncGuildScript.Run(ctx, r.kv.Raw(),
+		[]string{roleGuildKey, roleGuildVerKey},
+		strconv.FormatInt(roleID, 10),
+		strconv.FormatInt(oldGuildID, 10),
+		strconv.FormatInt(newGuildID, 10),
+		strconv.FormatUint(version, 10),
+		roomKeyPrefix,
+	).Int()
+	if err != nil {
+		return false, fmt.Errorf("chat guild sync role=%d old=%d new=%d version=%d: %w",
+			roleID, oldGuildID, newGuildID, version, err)
 	}
-	if newGuildID != 0 {
-		pipe.SAdd(ctx, fmt.Sprintf(roomKeyFmt, newGuildID), roleID)
-		pipe.HSet(ctx, roleGuildKey, strconv.FormatInt(roleID, 10), newGuildID)
-	} else {
-		pipe.HDel(ctx, roleGuildKey, strconv.FormatInt(roleID, 10))
-	}
-	if _, err := pipe.Exec(ctx); err != nil {
-		return fmt.Errorf("chat guild sync role=%d old=%d new=%d: %w", roleID, oldGuildID, newGuildID, err)
-	}
-	return nil
+	return res == 1, nil
 }
 
 // GuildOf 角色当前公会

@@ -40,6 +40,19 @@ func (f *fakeRepo) Append(_ context.Context, msg *model.Message) error {
 	return nil
 }
 
+func (f *fakeRepo) FindByRequestID(_ context.Context, roleID int64, requestID string) (*model.Message, bool, error) {
+	if roleID <= 0 || requestID == "" {
+		return nil, false, nil
+	}
+	for i := range f.msgs {
+		if f.msgs[i].FromRoleID == roleID && f.msgs[i].RequestID == requestID {
+			cp := f.msgs[i]
+			return &cp, true, nil
+		}
+	}
+	return nil, false, nil
+}
+
 func (f *fakeRepo) History(_ context.Context, ch model.Channel, guildID int64, convID string, afterSeq int64, limit int) ([]model.Message, error) {
 	var out []model.Message
 	for _, m := range f.msgs {
@@ -78,7 +91,7 @@ func (f *fakeRepo) AdvanceRead(_ context.Context, roleID int64, ch model.Channel
 	return nil
 }
 
-func (f *fakeRepo) SyncGuild(_ context.Context, roleID, oldGuildID, newGuildID int64) error {
+func (f *fakeRepo) SyncGuild(_ context.Context, roleID, oldGuildID, newGuildID int64, _ uint64) (bool, error) {
 	if oldGuildID != 0 {
 		f.rooms[oldGuildID] = removeID(f.rooms[oldGuildID], roleID)
 	}
@@ -88,7 +101,7 @@ func (f *fakeRepo) SyncGuild(_ context.Context, roleID, oldGuildID, newGuildID i
 	} else {
 		delete(f.guilds, roleID)
 	}
-	return nil
+	return true, nil
 }
 
 func (f *fakeRepo) GuildOf(_ context.Context, roleID int64) (int64, error) {
@@ -181,6 +194,35 @@ func TestSendGuildUsesRoomAndExcludesSender(t *testing.T) {
 	}
 }
 
+func TestSendIdempotentRequest(t *testing.T) {
+	r := newFakeRepo()
+	n := &captureNotifier{}
+	m := NewChatManager(r, 10, 20, 100)
+	m.SetNotifier(n)
+	ctx := context.Background()
+	in := model.SendInput{
+		Channel: model.ChannelWorld, Content: "hi",
+		FromRoleID: 1, FromName: "a", FromLevel: 2, RequestID: " req-1 ",
+	}
+	first, err := m.Send(ctx, in)
+	if err != nil {
+		t.Fatalf("first send: %v", err)
+	}
+	second, err := m.Send(ctx, in)
+	if err != nil {
+		t.Fatalf("second send: %v", err)
+	}
+	if first.Seq != second.Seq || first.RequestID != "req-1" {
+		t.Fatalf("first=%+v second=%+v", first, second)
+	}
+	if len(r.msgs) != 1 {
+		t.Fatalf("append count=%d, want 1", len(r.msgs))
+	}
+	if n.msg == nil || n.msg.Seq != first.Seq {
+		t.Fatalf("notifier should receive original message: %+v", n.msg)
+	}
+}
+
 func TestSendValidation(t *testing.T) {
 	r := newFakeRepo()
 	m := NewChatManager(r, 3, 20, 100)
@@ -244,8 +286,8 @@ func TestSyncGuildRemovesStaleWhenOldUnknown(t *testing.T) {
 	r.rooms[7] = []int64{1}
 	m := NewChatManager(r, 10, 20, 100)
 
-	if err := m.SyncGuild(context.Background(), 1, 0, 0); err != nil {
-		t.Fatalf("sync: %v", err)
+	if applied, err := m.SyncGuild(context.Background(), 1, 0, 0, 1); err != nil || !applied {
+		t.Fatalf("sync: applied=%v err=%v", applied, err)
 	}
 	if got, _ := r.GuildOf(context.Background(), 1); got != 0 {
 		t.Fatalf("guild after leave = %d", got)

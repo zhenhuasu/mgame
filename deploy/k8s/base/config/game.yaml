@@ -51,6 +51,10 @@ mq:
   addrs: ["nats.example.com:4222"]
   prefix: "mgame"
   streamReplicas: 1
+  rpcWorkers: 8
+  streamMaxBytes: 268435456
+  pushMaxAgeMs: 3600000
+  guildMaxAgeMs: 86400000
 mailServers: ["mail:8906"]
 mailSecret: "CHANGE_ME_MAIL_SECRET"
 activityServers: ["activity:8907"]

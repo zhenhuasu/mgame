@@ -30,25 +30,26 @@ type userDoc struct {
 
 // roleDoc roles 集合文档（role_id 全局唯一，name 全局唯一）
 type roleDoc struct {
-	RoleID      int64              `bson:"role_id"`
-	Account     string             `bson:"account"`
-	Name        string             `bson:"name"`
-	Level       int32              `bson:"level"`
-	Avatar      string             `bson:"avatar"`
-	Exp         int64              `bson:"exp"`
-	Power       int64              `bson:"power"`
-	GuildID     int64              `bson:"guild_id"`
-	Tasks       []roleTaskDoc      `bson:"tasks,omitempty"`
-	Items       []roleItemDoc      `bson:"items,omitempty"`
-	Currencies  []roleCurrencyDoc  `bson:"currencies,omitempty"`
-	Activities  []roleActivityDoc  `bson:"activities,omitempty"`
-	PayOrders   []string           `bson:"pay_orders,omitempty"`
-	WorldUnits  []roleWorldUnitDoc `bson:"world_units,omitempty"`
-	WorldLocks  []roleWorldLockDoc `bson:"world_locks,omitempty"`
-	WorldEvents []int64            `bson:"world_events,omitempty"`
-	WorldKills  int64              `bson:"world_kills,omitempty"`
-	CreatedAt   time.Time          `bson:"created_at"`
-	UpdatedAt   time.Time          `bson:"updated_at"`
+	RoleID       int64              `bson:"role_id"`
+	Account      string             `bson:"account"`
+	Name         string             `bson:"name"`
+	Level        int32              `bson:"level"`
+	Avatar       string             `bson:"avatar"`
+	Exp          int64              `bson:"exp"`
+	Power        int64              `bson:"power"`
+	GuildID      int64              `bson:"guild_id"`
+	GuildVersion uint64             `bson:"guild_version,omitempty"`
+	Tasks        []roleTaskDoc      `bson:"tasks,omitempty"`
+	Items        []roleItemDoc      `bson:"items,omitempty"`
+	Currencies   []roleCurrencyDoc  `bson:"currencies,omitempty"`
+	Activities   []roleActivityDoc  `bson:"activities,omitempty"`
+	PayOrders    []string           `bson:"pay_orders,omitempty"`
+	WorldUnits   []roleWorldUnitDoc `bson:"world_units,omitempty"`
+	WorldLocks   []roleWorldLockDoc `bson:"world_locks,omitempty"`
+	WorldEvents  []int64            `bson:"world_events,omitempty"`
+	WorldKills   int64              `bson:"world_kills,omitempty"`
+	CreatedAt    time.Time          `bson:"created_at"`
+	UpdatedAt    time.Time          `bson:"updated_at"`
 }
 
 // roleTaskDoc 角色任务进度（内嵌 roles.tasks）

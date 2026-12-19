@@ -25,7 +25,7 @@ func (h *Handler) onActivityList(ev cellnet.Event, rc svcproc.TransmitContext) {
 	defer cancel()
 	views, err := h.mgr.ListActivities(ctx, rc.UID)
 	if err != nil {
-		log.Warnf("activity list uid=%d: %v", rc.UID, err)
+		log.Warnf("activity list.md uid=%d: %v", rc.UID, err)
 		h.replyForwardS2C(ev.Session(), rc.UID, errAckActivityList(clientReason(err)))
 		return
 	}

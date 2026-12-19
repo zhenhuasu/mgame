@@ -15,7 +15,7 @@ var (
 	)
 	rankQueries = metrics.NewCounterVec(
 		"mgame_rank_queries_total",
-		"Total number of rank list queries.",
+		"Total number of rank list.md queries.",
 		"board", "result",
 	)
 	rankChanges = metrics.NewCounterVec(

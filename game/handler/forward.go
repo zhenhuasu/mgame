@@ -66,8 +66,8 @@ func (h *Handler) onEnterGame(ev cellnet.Event, rc svcproc.TransmitContext) {
 	gameEnters.WithLabelValues("ok").Inc()
 	log.Infof("enter game uid=%d role_id=%d name=%q", rc.UID, role.ID, role.Name)
 	h.replyForwardS2C(ev.Session(), rc.UID, &pb.EnterGameAck{Code: 0, Role: toRoleInfo1(role)})
-	if h.chat != nil && !h.chat.SyncGuild(role.ID, 0, role.GuildID) {
-		log.Warnf("chat guild sync on enter role=%d guild=%d: chat unavailable", role.ID, role.GuildID)
+	if h.chat != nil && !h.chat.SyncGuild(role.ID, 0, role.GuildID, role.GuildVersion) {
+		log.Warnf("chat guild sync on enter role=%d guild=%d version=%d: chat unavailable", role.ID, role.GuildID, role.GuildVersion)
 	}
 	if h.world != nil && !h.world.SyncRole(rc.UID, role) {
 		log.Warnf("world sync on enter role=%d: world unavailable", role.ID)

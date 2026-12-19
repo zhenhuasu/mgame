@@ -56,11 +56,13 @@ func (f *fakeUserRepo) UpdateRoleWorld(_ context.Context, role *model.Role) erro
 	f.role = &cp
 	return nil
 }
-func (f *fakeUserRepo) UpdateRoleGuild(_ context.Context, roleID, guildID int64) error {
+func (f *fakeUserRepo) UpdateRoleGuild(_ context.Context, roleID, guildID int64) (uint64, error) {
 	if f.role != nil && f.role.ID == roleID {
 		f.role.GuildID = guildID
+		f.role.GuildVersion++
+		return f.role.GuildVersion, nil
 	}
-	return nil
+	return 1, nil
 }
 func (f *fakeUserRepo) EnsureIndexes(context.Context) error { return nil }
 

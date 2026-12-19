@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 
 	"github.com/nats-io/nats.go"
 
@@ -44,9 +45,13 @@ func (c *Connector) EnsureStream(ctx context.Context, cfg mq.StreamConfig) error
 		sc.Replicas = c.cfg.StreamReplicas
 	}
 
-	_, err := js.StreamInfo(cfg.Name, nats.Context(ctx))
+	info, err := js.StreamInfo(cfg.Name, nats.Context(ctx))
 	switch {
 	case err == nil:
+		// 配置未变化时不 Update，避免每次 game 启动都触发 stream 更新并干扰消费者/元数据。
+		if !streamNeedsUpdate(info.Config, sc) {
+			return nil
+		}
 		_, err = js.UpdateStream(sc, nats.Context(ctx))
 		if err != nil {
 			return fmt.Errorf("mq/nats: update stream %s: %w", cfg.Name, err)
@@ -58,8 +63,15 @@ func (c *Connector) EnsureStream(ctx context.Context, cfg mq.StreamConfig) error
 			return nil
 		}
 		// 多服务实例同时启动时可能都观察到 not found 后并发创建；
-		// 竞争失败的一方改为更新同一配置，避免启动竞态导致 fail-fast。
+		// 竞争失败的一方改为比较配置后按需更新，避免启动竞态导致 fail-fast。
 		if errors.Is(err, nats.ErrStreamNameAlreadyInUse) {
+			cur, ierr := js.StreamInfo(cfg.Name, nats.Context(ctx))
+			if ierr != nil {
+				return fmt.Errorf("mq/nats: stream %s info after race: %w", cfg.Name, ierr)
+			}
+			if !streamNeedsUpdate(cur.Config, sc) {
+				return nil
+			}
 			if _, uerr := js.UpdateStream(sc, nats.Context(ctx)); uerr != nil {
 				return fmt.Errorf("mq/nats: update raced stream %s: %w", cfg.Name, uerr)
 			}
@@ -69,6 +81,34 @@ func (c *Connector) EnsureStream(ctx context.Context, cfg mq.StreamConfig) error
 	default:
 		return fmt.Errorf("mq/nats: stream %s info: %w", cfg.Name, err)
 	}
+}
+
+func streamNeedsUpdate(cur nats.StreamConfig, want *nats.StreamConfig) bool {
+	if cur.Description != want.Description ||
+		cur.Retention != want.Retention ||
+		cur.Storage != want.Storage ||
+		cur.MaxAge != want.MaxAge ||
+		cur.MaxBytes != want.MaxBytes ||
+		cur.Replicas != want.Replicas {
+		return true
+	}
+	return !equalStrings(cur.Subjects, want.Subjects)
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	aa := append([]string(nil), a...)
+	bb := append([]string(nil), b...)
+	sort.Strings(aa)
+	sort.Strings(bb)
+	for i := range aa {
+		if aa[i] != bb[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func retentionOf(v mq.Retention) nats.RetentionPolicy {

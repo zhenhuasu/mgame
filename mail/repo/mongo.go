@@ -13,7 +13,7 @@ const (
 	seqKey        = "mgame:mail:seq"
 	unreadKeyFmt  = "mgame:mail:unread:%d"
 	versionKeyFmt = "mgame:mail:ver:%d"
-	listKeyFmt    = "mgame:mail:list:%d:%d:%d:%d:%t"
+	listKeyFmt    = "mgame:mail:list.md:%d:%d:%d:%d:%t"
 )
 
 type roleIDDoc struct {

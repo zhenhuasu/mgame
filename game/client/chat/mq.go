@@ -25,8 +25,20 @@ type MQPool struct {
 	fwd    Forwarder
 	resync func()
 
-	syncCh   chan mq.Message
 	syncOnce sync.Once
+
+	syncMu      sync.Mutex
+	pendingSync map[int64]*guildSyncJob
+	syncWake    chan struct{}
+}
+
+// guildSyncJob 单个角色的最新公会同步状态；同角色覆盖合并，按版本只升不降。
+type guildSyncJob struct {
+	roleID     int64
+	newGuildID int64
+	version    uint64
+	nextTry    time.Time
+	attempts   int
 }
 
 // NewMQ 创建 MQ chat 后端；timeout<=0 回退 3s。
@@ -35,11 +47,12 @@ func NewMQ(conn mq.Client, topo link.Topology, timeout time.Duration) *MQPool {
 		timeout = 3 * time.Second
 	}
 	return &MQPool{
-		conn:    conn,
-		topo:    topo,
-		timeout: timeout,
-		post:    net.Post,
-		syncCh:  make(chan mq.Message, 1024),
+		conn:        conn,
+		topo:        topo,
+		timeout:     timeout,
+		post:        net.Post,
+		pendingSync: make(map[int64]*guildSyncJob),
+		syncWake:    make(chan struct{}, 1),
 	}
 }
 
@@ -49,12 +62,14 @@ func (g *MQPool) Start(ctx context.Context) error {
 	if g.conn == nil {
 		return fmt.Errorf("chat mq client required")
 	}
-	if err := g.conn.EnsureStream(ctx, g.topo.StreamConfig()); err != nil {
-		return fmt.Errorf("ensure chat stream: %w", err)
+	for _, cfg := range g.topo.StreamConfigs() {
+		if err := g.conn.EnsureStream(ctx, cfg); err != nil {
+			return fmt.Errorf("ensure chat stream %s: %w", cfg.Name, err)
+		}
 	}
 	if _, err := g.conn.Subscribe(ctx, mq.SubscribeOptions{
 		Subject:    g.topo.PushSubject(),
-		Stream:     g.topo.Stream(),
+		Stream:     g.topo.PushStream(),
 		Ephemeral:  true,
 		DeliverNew: true,
 		Handler:    g.onPush,
@@ -62,10 +77,21 @@ func (g *MQPool) Start(ctx context.Context) error {
 		return fmt.Errorf("subscribe chat push: %w", err)
 	}
 	g.syncOnce.Do(func() { go g.syncLoop(ctx) })
+	if rn, ok := g.conn.(interface{ OnReconnect(func()) }); ok {
+		// NATS 自动重连后重新拉取在线角色当前版本，补发断线期间可能失败的 GuildSync。
+		rn.OnReconnect(func() {
+			g.post(func() {
+				if fn := g.resyncFn(); fn != nil {
+					fn()
+				}
+			})
+		})
+	}
 	if fn := g.resyncFn(); fn != nil {
 		fn()
 	}
-	log.Infof("chat mq ready rpc=%s push=%s stream=%s", g.topo.RPCSubject(), g.topo.PushSubject(), g.topo.Stream())
+	log.Infof("chat mq ready rpc=%s push=%s push_stream=%s guild_stream=%s",
+		g.topo.RPCSubject(), g.topo.PushSubject(), g.topo.PushStream(), g.topo.GuildStream())
 	return nil
 }
 
@@ -103,12 +129,14 @@ func (g *MQPool) SendChat(t *pb.Transmit, onFail func()) bool {
 		log.Errorf("encode chat mq request uid=%d: %v", t.GetUid(), err)
 		return false
 	}
+	deadline := time.Now().Add(g.timeout)
+	link.SetRPCDeadline(&req, deadline)
 	if err := g.conn.Health(context.Background()); err != nil {
 		log.Warnf("chat mq unavailable uid=%d: %v", t.GetUid(), err)
 		return false
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), g.timeout)
+		ctx, cancel := context.WithDeadline(context.Background(), deadline)
 		defer cancel()
 		resp, err := g.conn.Request(ctx, req)
 		if err != nil {
@@ -139,53 +167,121 @@ func (g *MQPool) fail(onFail func()) {
 	g.post(onFail)
 }
 
-// SyncGuild 将公会同步写入 JetStream；单 worker 顺序发布，避免事件队列等待网络。
-func (g *MQPool) SyncGuild(roleID, oldGuildID, newGuildID int64) bool {
+// SyncGuild 记录/合并角色公会同步并异步发布到 JetStream；失败自动重试，不会丢失最新状态。
+// oldGuildID 仅兼容旧签名，chat Lua 以 Redis 当前映射为准清理旧房间。
+func (g *MQPool) SyncGuild(roleID, _ int64, newGuildID int64, version uint64) bool {
 	if roleID <= 0 {
 		return false
 	}
-	data, err := link.EncodeGuildSync(&pb.ChatGuildSync{
-		RoleId:     roleID,
-		OldGuildId: oldGuildID,
-		NewGuildId: newGuildID,
-	})
-	if err != nil {
-		log.Errorf("encode chat guild sync role=%d: %v", roleID, err)
-		return false
-	}
-	header, err := g.topo.SignHeaders(time.Now())
-	if err != nil {
-		log.Errorf("sign chat guild sync role=%d: %v", roleID, err)
-		return false
-	}
-	msg := mq.Message{
-		Subject: g.topo.GuildSyncSubject(roleID),
-		Header:  header,
-		Payload: data,
-	}
-	select {
-	case g.syncCh <- msg:
+	g.syncMu.Lock()
+	if cur, ok := g.pendingSync[roleID]; ok && cur.version > version {
+		// 已有更新版本待发，旧版本直接忽略。
+		g.syncMu.Unlock()
 		return true
-	default:
-		log.Warnf("chat guild sync queue full role=%d", roleID)
-		return false
+	} else if ok {
+		cur.newGuildID = newGuildID
+		cur.version = version
+	} else {
+		g.pendingSync[roleID] = &guildSyncJob{
+			roleID:     roleID,
+			newGuildID: newGuildID,
+			version:    version,
+		}
 	}
+	g.syncMu.Unlock()
+	select {
+	case g.syncWake <- struct{}{}:
+	default:
+	}
+	return true
 }
 
+// syncLoop 单 worker 顺序发布待同步角色；版本由 chat 侧原子校验，重复/乱序消息安全跳过。
 func (g *MQPool) syncLoop(ctx context.Context) {
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case msg := <-g.syncCh:
-			pctx, cancel := context.WithTimeout(context.Background(), g.timeout)
-			err := g.conn.Publish(pctx, msg)
-			cancel()
-			if err != nil {
-				log.Warnf("publish chat guild sync subject=%s: %v", msg.Subject, err)
+		case <-g.syncWake:
+		case <-ticker.C:
+		}
+		for _, job := range g.snapshotDueSync(time.Now()) {
+			if ctx.Err() != nil {
+				return
 			}
+			if err := g.publishGuildSync(ctx, job); err != nil {
+				g.retryGuildSync(job, err)
+				continue
+			}
+			g.completeGuildSync(job)
 		}
 	}
+}
+
+func (g *MQPool) snapshotDueSync(now time.Time) []guildSyncJob {
+	g.syncMu.Lock()
+	defer g.syncMu.Unlock()
+	out := make([]guildSyncJob, 0, len(g.pendingSync))
+	for _, job := range g.pendingSync {
+		if job.nextTry.IsZero() || !now.Before(job.nextTry) {
+			out = append(out, *job)
+		}
+	}
+	return out
+}
+
+func (g *MQPool) publishGuildSync(ctx context.Context, job guildSyncJob) error {
+	data, err := link.EncodeGuildSync(&pb.ChatGuildSync{
+		RoleId:     job.roleID,
+		OldGuildId: 0,
+		NewGuildId: job.newGuildID,
+		Version:    job.version,
+	})
+	if err != nil {
+		return fmt.Errorf("encode role=%d: %w", job.roleID, err)
+	}
+	header, err := g.topo.SignHeaders(time.Now())
+	if err != nil {
+		return fmt.Errorf("sign role=%d: %w", job.roleID, err)
+	}
+	pctx, cancel := context.WithTimeout(ctx, g.timeout)
+	defer cancel()
+	msg := mq.Message{
+		Subject: g.topo.GuildSyncSubject(job.roleID),
+		Header:  header,
+		Payload: data,
+	}
+	if err := g.conn.Publish(pctx, msg); err != nil {
+		return fmt.Errorf("publish role=%d guild=%d version=%d: %w", job.roleID, job.newGuildID, job.version, err)
+	}
+	return nil
+}
+
+func (g *MQPool) retryGuildSync(job guildSyncJob, err error) {
+	g.syncMu.Lock()
+	cur, ok := g.pendingSync[job.roleID]
+	if ok && cur.version == job.version {
+		cur.attempts++
+		backoff := time.Duration(cur.attempts) * 500 * time.Millisecond
+		if backoff > 5*time.Second {
+			backoff = 5 * time.Second
+		}
+		cur.nextTry = time.Now().Add(backoff)
+		job.attempts = cur.attempts
+	}
+	g.syncMu.Unlock()
+	log.Warnf("chat guild sync retry role=%d guild=%d version=%d attempt=%d: %v",
+		job.roleID, job.newGuildID, job.version, job.attempts, err)
+}
+
+func (g *MQPool) completeGuildSync(job guildSyncJob) {
+	g.syncMu.Lock()
+	if cur, ok := g.pendingSync[job.roleID]; ok && cur.version == job.version {
+		delete(g.pendingSync, job.roleID)
+	}
+	g.syncMu.Unlock()
 }
 
 // onPush 由 NATS connector 的事件队列回调，直接投递给 game handler。

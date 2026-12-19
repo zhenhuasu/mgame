@@ -13,7 +13,7 @@ import (
 )
 
 type fakeMQ struct {
-	streamCfg mq.StreamConfig
+	streams   []mq.StreamConfig
 	subOpt    mq.SubscribeOptions
 	published chan mq.Message
 	requestFn func(context.Context, mq.Message) (mq.Message, error)
@@ -41,7 +41,7 @@ func (f *fakeMQ) ServeRequests(context.Context, string, mq.RequestHandler) (mq.S
 	return fakeSub{}, nil
 }
 func (f *fakeMQ) EnsureStream(_ context.Context, cfg mq.StreamConfig) error {
-	f.streamCfg = cfg
+	f.streams = append(f.streams, cfg)
 	return nil
 }
 func (f *fakeMQ) Health(context.Context) error { return nil }
@@ -137,8 +137,9 @@ func TestMQPoolStartSubscribesPushAndPublishesGuildSync(t *testing.T) {
 	if err := g.Start(ctx); err != nil {
 		t.Fatalf("start mq pool: %v", err)
 	}
-	if f.streamCfg.Name != topo.Stream() || len(f.streamCfg.Subjects) != 2 {
-		t.Fatalf("stream config=%+v", f.streamCfg)
+	if len(f.streams) != 2 || f.streams[0].Name != topo.PushStream() || len(f.streams[0].Subjects) != 1 ||
+		f.streams[1].Name != topo.GuildStream() || len(f.streams[1].Subjects) != 2 {
+		t.Fatalf("stream configs=%+v", f.streams)
 	}
 	if f.subOpt.Subject != topo.PushSubject() || !f.subOpt.Ephemeral || !f.subOpt.DeliverNew || f.subOpt.Durable != "" {
 		t.Fatalf("push subscribe options=%+v", f.subOpt)
@@ -182,7 +183,7 @@ func TestMQPoolStartSubscribesPushAndPublishesGuildSync(t *testing.T) {
 		t.Fatal("bad push was forwarded")
 	}
 
-	if !g.SyncGuild(45, 0, 9) {
+	if !g.SyncGuild(45, 0, 9, 7) {
 		t.Fatal("SyncGuild queue rejected message")
 	}
 	select {
@@ -197,7 +198,7 @@ func TestMQPoolStartSubscribesPushAndPublishesGuildSync(t *testing.T) {
 		if err != nil {
 			t.Fatalf("decode guild sync: %v", err)
 		}
-		if out.RoleId != 45 || out.OldGuildId != 0 || out.NewGuildId != 9 {
+		if out.RoleId != 45 || out.OldGuildId != 0 || out.NewGuildId != 9 || out.Version != 7 {
 			t.Fatalf("guild sync=%+v", out)
 		}
 	case <-time.After(time.Second):
