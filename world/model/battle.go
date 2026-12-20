@@ -71,33 +71,50 @@ type BattleEvent struct {
 	Reason     string `bson:"reason,omitempty" json:"reason,omitempty"`
 }
 
+// BattleParticipant 是战斗中的参战角色；一场战斗可有多个攻守角色，
+// 指令权限、结算与奖励都按参与者维度计算。
+type BattleParticipant struct {
+	RoleID        int64      `bson:"role_id" json:"role_id"`
+	GuildID       int64      `bson:"guild_id,omitempty" json:"guild_id,omitempty"`
+	Side          BattleSide `bson:"side" json:"side"`
+	LockID        string     `bson:"lock_id,omitempty" json:"lock_id,omitempty"`
+	ClientSeq     int64      `bson:"client_seq,omitempty" json:"client_seq,omitempty"`
+	SourceMarchID int64      `bson:"source_march_id,omitempty" json:"source_march_id,omitempty"`
+	OriginTileID  int64      `bson:"origin_tile_id,omitempty" json:"origin_tile_id,omitempty"`
+	NPC           bool       `bson:"npc,omitempty" json:"npc,omitempty"`
+	Contribution  int64      `bson:"contribution,omitempty" json:"contribution,omitempty"`
+	Kills         int64      `bson:"kills,omitempty" json:"kills,omitempty"`
+}
+
 // Battle 是一场实时战斗。
 type Battle struct {
-	BattleID           int64              `bson:"battle_id" json:"battle_id"`
-	WorldID            int64              `bson:"world_id" json:"world_id"`
-	TileID             int64              `bson:"tile_id" json:"tile_id"`
-	MapVersion         int32              `bson:"map_version" json:"map_version"`
-	ConfigVersion      int32              `bson:"config_version" json:"config_version"`
-	State              BattleState        `bson:"state" json:"state"`
-	Seed               int64              `bson:"seed" json:"seed"`
-	ServerTick         int32              `bson:"server_tick" json:"server_tick"`
-	StartAtMS          int64              `bson:"start_at_ms" json:"start_at_ms"`
-	NextTickAtMS       int64              `bson:"next_tick_at_ms" json:"next_tick_at_ms"`
-	MaxEndAtMS         int64              `bson:"max_end_at_ms" json:"max_end_at_ms"`
-	AttackerRoleID     int64              `bson:"attacker_role_id" json:"attacker_role_id"`
-	AttackerGuildID    int64              `bson:"attacker_guild_id" json:"attacker_guild_id"`
-	DefenderRoleID     int64              `bson:"defender_role_id" json:"defender_role_id"`
-	DefenderGuildID    int64              `bson:"defender_guild_id" json:"defender_guild_id"`
-	NextUnitID         int64              `bson:"next_unit_id" json:"next_unit_id"`
-	Attacker           []BattleUnit       `bson:"attacker" json:"attacker"`
-	Defender           []BattleUnit       `bson:"defender" json:"defender"`
-	Events             []BattleEvent      `bson:"events,omitempty" json:"events,omitempty"`
-	CastResults        []BattleCastResult `bson:"cast_results,omitempty" json:"cast_results,omitempty"`
-	CommandSeen        map[string]int32   `bson:"command_seen,omitempty" json:"command_seen,omitempty"`
-	Winner             int32              `bson:"winner" json:"winner"`
-	LastCheckpointTick int32              `bson:"last_checkpoint_tick,omitempty" json:"last_checkpoint_tick,omitempty"`
-	LastCheckpointMS   int64              `bson:"last_checkpoint_ms,omitempty" json:"last_checkpoint_ms,omitempty"`
-	Version            uint32             `bson:"version" json:"version"`
+	BattleID           int64               `bson:"battle_id" json:"battle_id"`
+	WorldID            int64               `bson:"world_id" json:"world_id"`
+	TileID             int64               `bson:"tile_id" json:"tile_id"`
+	MapVersion         int32               `bson:"map_version" json:"map_version"`
+	ConfigVersion      int32               `bson:"config_version" json:"config_version"`
+	State              BattleState         `bson:"state" json:"state"`
+	Seed               int64               `bson:"seed" json:"seed"`
+	ServerTick         int32               `bson:"server_tick" json:"server_tick"`
+	StartAtMS          int64               `bson:"start_at_ms" json:"start_at_ms"`
+	NextTickAtMS       int64               `bson:"next_tick_at_ms" json:"next_tick_at_ms"`
+	MaxEndAtMS         int64               `bson:"max_end_at_ms" json:"max_end_at_ms"`
+	AttackerRoleID     int64               `bson:"attacker_role_id" json:"attacker_role_id"`
+	AttackerGuildID    int64               `bson:"attacker_guild_id" json:"attacker_guild_id"`
+	DefenderRoleID     int64               `bson:"defender_role_id" json:"defender_role_id"`
+	DefenderGuildID    int64               `bson:"defender_guild_id" json:"defender_guild_id"`
+	NextUnitID         int64               `bson:"next_unit_id" json:"next_unit_id"`
+	Participants       []BattleParticipant `bson:"participants,omitempty" json:"participants,omitempty"`
+	AttackerMarchID    int64               `bson:"attacker_march_id,omitempty" json:"attacker_march_id,omitempty"`
+	Attacker           []BattleUnit        `bson:"attacker" json:"attacker"`
+	Defender           []BattleUnit        `bson:"defender" json:"defender"`
+	Events             []BattleEvent       `bson:"events,omitempty" json:"events,omitempty"`
+	CastResults        []BattleCastResult  `bson:"cast_results,omitempty" json:"cast_results,omitempty"`
+	CommandSeen        map[string]int32    `bson:"command_seen,omitempty" json:"command_seen,omitempty"`
+	Winner             int32               `bson:"winner" json:"winner"`
+	LastCheckpointTick int32               `bson:"last_checkpoint_tick,omitempty" json:"last_checkpoint_tick,omitempty"`
+	LastCheckpointMS   int64               `bson:"last_checkpoint_ms,omitempty" json:"last_checkpoint_ms,omitempty"`
+	Version            uint32              `bson:"version" json:"version"`
 }
 
 // BattleCommand 是持久化的战斗指令日志，用于幂等、回放与客服核查。
@@ -151,4 +168,19 @@ type BattleResult struct {
 	AttackerKills     int64
 	DefenderKills     int64
 	Report            string
+	Participants      []BattleParticipantResult
+}
+
+// BattleParticipantResult 是单个参战角色的结算结果。
+type BattleParticipantResult struct {
+	RoleID        int64
+	Side          BattleSide
+	NPC           bool
+	Survivors     []UnitStack
+	Losses        []UnitStack
+	Kills         int64
+	Contribution  int64
+	OriginTileID  int64
+	SourceMarchID int64
+	LockID        string
 }

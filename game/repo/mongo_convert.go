@@ -83,7 +83,10 @@ func toRoleWorldLocks(docs []roleWorldLockDoc) []model.RoleWorldLock {
 	}
 	out := make([]model.RoleWorldLock, 0, len(docs))
 	for _, d := range docs {
-		out = append(out, model.RoleWorldLock{ClientSeq: d.ClientSeq, Units: toRoleWorldUnits(d.Units)})
+		out = append(out, model.RoleWorldLock{
+			ClientSeq: d.ClientSeq, LockID: d.LockID, RallyID: d.RallyID,
+			Units: toRoleWorldUnits(d.Units),
+		})
 	}
 	return out
 }
@@ -94,7 +97,10 @@ func fromRoleWorldLocks(locks []model.RoleWorldLock) []roleWorldLockDoc {
 	}
 	out := make([]roleWorldLockDoc, 0, len(locks))
 	for _, l := range locks {
-		out = append(out, roleWorldLockDoc{ClientSeq: l.ClientSeq, Units: fromRoleWorldUnits(l.Units)})
+		out = append(out, roleWorldLockDoc{
+			ClientSeq: l.ClientSeq, LockID: l.LockID, RallyID: l.RallyID,
+			Units: fromRoleWorldUnits(l.Units),
+		})
 	}
 	return out
 }

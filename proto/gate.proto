@@ -630,6 +630,15 @@ enum WorldStructure {
   WORLD_STRUCTURE_NEUTRAL_CITY = 4;
 }
 
+enum WorldTargetType {
+  WORLD_TARGET_UNSPECIFIED     = 0;
+  WORLD_TARGET_RESOURCE        = 1;
+  WORLD_TARGET_PLAYER_CITY     = 2;
+  WORLD_TARGET_GUILD_STRUCTURE = 3;
+  WORLD_TARGET_NEUTRAL_CITY    = 4;
+  WORLD_TARGET_MONSTER         = 5;
+}
+
 message WorldInfo {
   int64  world_id        = 1;
   int32  map_version     = 2;
@@ -666,7 +675,21 @@ message WorldTile {
   int64          garrison_role_id        = 21;
   int64          garrison_guild_id       = 22;
   string         name                    = 23;
+  repeated GarrisonEntryInfo garrisons   = 24;
+  int64          monster_respawn_at_ms   = 25;
+  WorldTargetType target_type            = 26;
 }
+
+message GarrisonEntryInfo {
+  int64  role_id         = 1;
+  int64  guild_id        = 2;
+  int64  source_march_id = 3;
+  repeated UnitStack units = 4;
+  int64  joined_at_ms    = 5;
+  int64  contribution    = 6;
+  bool   npc             = 7;
+}
+
 
 message WorldCity {
   int64  role_id  = 1;
@@ -746,6 +769,40 @@ enum MarchPurpose {
   MARCH_PURPOSE_COLLECT   = 4;
   MARCH_PURPOSE_WITHDRAW  = 5;
   MARCH_PURPOSE_RETURN    = 6;
+  MARCH_PURPOSE_HUNT      = 7;
+}
+
+enum MarchIntent {
+  MARCH_INTENT_UNSPECIFIED = 0;
+  MARCH_INTENT_OCCUPY      = 1;
+  MARCH_INTENT_ATTACK      = 2;
+  MARCH_INTENT_GARRISON    = 3;
+  MARCH_INTENT_COLLECT     = 4;
+  MARCH_INTENT_WITHDRAW    = 5;
+  MARCH_INTENT_RETURN      = 6;
+  MARCH_INTENT_HUNT        = 7;
+}
+
+message MarchMemberInfo {
+  int64  role_id         = 1;
+  int64  guild_id        = 2;
+  repeated UnitStack units = 3;
+  string lock_id         = 4;
+  int64  client_seq      = 5;
+  int64  origin_tile_id  = 6;
+  int64  joined_at_ms    = 7;
+  int64  contribution    = 8;
+}
+
+message WorldTargetSnapshot {
+  int64           tile_id       = 1;
+  WorldTargetType target_type   = 2;
+  int64           object_id     = 3;
+  int64           owner_role_id = 4;
+  int64           owner_guild_id = 5;
+  int32           level         = 6;
+  uint32          tile_version  = 7;
+  int64           captured_at_ms = 8;
 }
 
 enum MarchState {
@@ -775,6 +832,12 @@ message MarchInfo {
   uint32       version        = 12;
   repeated int32 path         = 13;
   int64        collect_end_ms = 14;
+  MarchIntent  intent         = 15;
+  repeated MarchMemberInfo members = 16;
+  WorldTargetSnapshot target  = 17;
+  int64        next_action_at_ms = 18;
+  int64        rally_id       = 19;
+  int64        leader_role_id = 20;
 }
 
 message MarchCreateReq {
@@ -784,6 +847,8 @@ message MarchCreateReq {
   repeated UnitStack units  = 4;
   MarchPurpose purpose      = 5;
   int64        client_seq   = 6;
+  MarchIntent  intent       = 7;
+  string       lock_id      = 8;
 }
 message MarchCreateAck {
   int32      code          = 1;
@@ -868,6 +933,17 @@ message BattleUnitInfo {
   repeated BattleStatus statuses    = 15;
 }
 
+message BattleParticipantInfo {
+  int64  role_id      = 1;
+  int64  guild_id     = 2;
+  int32  side         = 3;
+  repeated UnitStack survivors = 4;
+  repeated UnitStack losses    = 5;
+  int64  kills        = 6;
+  int64  contribution = 7;
+  bool   npc          = 8;
+}
+
 message BattleInfo {
   int64       battle_id      = 1;
   int64       world_id       = 2;
@@ -880,6 +956,7 @@ message BattleInfo {
   int64       defender_role_id = 9;
   int64       defender_guild_id = 10;
   uint32      version        = 11;
+  repeated BattleParticipantInfo participants = 12;
 }
 
 message BattleEvent {
@@ -1003,6 +1080,97 @@ message BattleSpectateAck {
   string reason    = 2;
   int64  battle_id = 3;
 }
+enum RallyState {
+  RALLY_STATE_UNSPECIFIED = 0;
+  RALLY_STATE_RECRUITING  = 1;
+  RALLY_STATE_LAUNCHED    = 2;
+  RALLY_STATE_CANCELLED   = 3;
+  RALLY_STATE_EXPIRED     = 4;
+}
+
+message RallyMemberInfo {
+  int64  role_id         = 1;
+  int64  guild_id        = 2;
+  repeated UnitStack units = 3;
+  int64  origin_tile_id  = 4;
+  int64  joined_at_ms    = 5;
+  int64  contribution    = 6;
+}
+
+message RallyInfo {
+  int64  rally_id       = 1;
+  int64  leader_role_id = 2;
+  int64  leader_guild_id = 3;
+  int64  target_tile_id = 4;
+  MarchIntent intent    = 5;
+  RallyState state      = 6;
+  repeated RallyMemberInfo members = 7;
+  int64  created_at_ms  = 8;
+  int64  expire_at_ms   = 9;
+  int64  march_id       = 10;
+  uint32 version        = 11;
+}
+
+message RallyCreateReq {
+  int64  target_tile_id = 1;
+  MarchIntent intent    = 2;
+  repeated UnitStack units = 3;
+  int64  client_seq     = 4;
+  string lock_id        = 5;
+}
+message RallyCreateAck {
+  int32  code   = 1;
+  string reason = 2;
+  RallyInfo rally = 3;
+}
+message RallyJoinReq {
+  int64  rally_id   = 1;
+  repeated UnitStack units = 2;
+  int64  client_seq = 3;
+  string lock_id    = 4;
+}
+message RallyJoinAck {
+  int32  code   = 1;
+  string reason = 2;
+  RallyInfo rally = 3;
+}
+message RallyLeaveReq {
+  int64  rally_id   = 1;
+  int64  client_seq = 2;
+}
+message RallyLeaveAck {
+  int32  code   = 1;
+  string reason = 2;
+  int64  rally_id = 3;
+}
+message RallyLaunchReq {
+  int64  rally_id   = 1;
+  int64  client_seq = 2;
+}
+message RallyLaunchAck {
+  int32  code   = 1;
+  string reason = 2;
+  RallyInfo rally = 3;
+}
+message RallyCancelReq {
+  int64  rally_id   = 1;
+  int64  client_seq = 2;
+}
+message RallyCancelAck {
+  int32  code   = 1;
+  string reason = 2;
+  int64  rally_id = 3;
+}
+message RallyListReq {}
+message RallyListAck {
+  int32  code   = 1;
+  string reason = 2;
+  repeated RallyInfo rallies = 3;
+}
+message RallyNotify {
+  RallyInfo rally = 1;
+}
+
 message WorldResourceNotify {
   int64  tile_id              = 1;
   int64  currency_id          = 2;

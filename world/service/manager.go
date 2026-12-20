@@ -49,6 +49,7 @@ type Options struct {
 	CheckpointInterval time.Duration
 	ReplayRetention    time.Duration
 	March              WorldMarchOptions
+	Rally              WorldRallyOptions
 	Battle             BattleOptions
 	Outbox             OutboxOptions
 }
@@ -60,6 +61,13 @@ type WorldMarchOptions struct {
 	MaxPathSteps    int32
 	MaxUnitsPerSide int32
 	CollectMaxMs    int64
+}
+
+// WorldRallyOptions 是集结参数。
+type WorldRallyOptions struct {
+	MaxPerRole        int32
+	MaxMembers        int32
+	RecruitTTLSeconds int64
 }
 
 // BattleOptions 是实时战斗参数。
@@ -95,6 +103,15 @@ func (o *Options) applyDefaults() {
 	}
 	if o.March.CollectMaxMs <= 0 {
 		o.March.CollectMaxMs = 6 * 60 * 60 * 1000
+	}
+	if o.Rally.MaxPerRole <= 0 {
+		o.Rally.MaxPerRole = 4
+	}
+	if o.Rally.MaxMembers <= 0 {
+		o.Rally.MaxMembers = 5
+	}
+	if o.Rally.RecruitTTLSeconds <= 0 {
+		o.Rally.RecruitTTLSeconds = 600
 	}
 	if o.Battle.TickMs <= 0 {
 		o.Battle.TickMs = 200
@@ -168,6 +185,8 @@ type Manager struct {
 	marches       map[int64]*model.March
 	marchesByRole map[int64]map[int64]struct{}
 	marchByClient map[string]int64
+	rallies       map[int64]*model.Rally
+	rallyByRole   map[int64]int64
 	battles       map[int64]*model.Battle
 	battleShards  []map[int64]struct{}
 	battleByTile  map[int64]int64
@@ -200,6 +219,8 @@ func New(world *worldpb.World, gen *mapgen.Generator, r repo.Repo, opts Options)
 		marches:       make(map[int64]*model.March),
 		marchesByRole: make(map[int64]map[int64]struct{}),
 		marchByClient: make(map[string]int64),
+		rallies:       make(map[int64]*model.Rally),
+		rallyByRole:   make(map[int64]int64),
 		battles:       make(map[int64]*model.Battle),
 		battleShards:  make([]map[int64]struct{}, opts.BattleShards),
 		battleByTile:  make(map[int64]int64),
@@ -247,8 +268,20 @@ func (m *Manager) Load(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load world cities: %w", err)
 	}
+	now := time.Now().UnixMilli()
+	for i := range tiles {
+		tiles[i].NormalizeGarrison()
+		if tiles[i].TargetType == model.TargetUnspecified {
+			tiles[i].TargetType = m.deriveTargetType(&tiles[i])
+		}
+	}
+	for i := range cities {
+		if tile := tileInSlice(tiles, cities[i].TileID); tile != nil && tile.TargetType == model.TargetUnspecified {
+			tile.TargetType = model.TargetPlayerCity
+		}
+	}
 	m.store.load(tiles, cities)
-	m.seedObjects(time.Now().UnixMilli())
+	m.seedObjects(now)
 
 	marches, err := m.repo.LoadActiveMarches(ctx, m.opts.WorldID)
 	if err != nil {
@@ -258,9 +291,18 @@ func (m *Manager) Load(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load world battles: %w", err)
 	}
+	rallies, err := m.repo.LoadActiveRallies(ctx, m.opts.WorldID)
+	if err != nil {
+		return fmt.Errorf("load world rallies: %w", err)
+	}
 	m.mu.Lock()
 	for i := range marches {
+		normalizeMarch(&marches[i])
 		m.putMarchLocked(&marches[i])
+	}
+	for i := range rallies {
+		normalizeRally(&rallies[i])
+		m.putRallyLocked(&rallies[i])
 	}
 	for i := range battles {
 		if err := m.validateLoadedBattleCheckpoint(ctx, &battles[i]); err != nil {
@@ -310,11 +352,17 @@ func (m *Manager) seedObjects(now int64) {
 			continue
 		}
 		structure := uint8(model.StructureResource)
+		targetType := model.TargetResource
 		switch obj.Kind {
 		case "fort":
 			structure = uint8(model.StructureFort)
+			targetType = model.TargetGuildStructure
 		case "neutral_city":
 			structure = uint8(model.StructureNeutralCity)
+			targetType = model.TargetNeutralCity
+		case "monster":
+			structure = uint8(model.StructureNone)
+			targetType = model.TargetMonster
 		}
 		tile := &model.Tile{
 			WorldID:            m.opts.WorldID,
@@ -325,6 +373,7 @@ func (m *Manager) seedObjects(now int64) {
 			MapVersion:         m.opts.MapVersion,
 			ConfigVersion:      m.opts.WorldConfigVersion,
 			Structure:          structure,
+			TargetType:         targetType,
 			Level:              uint8(obj.Level),
 			ObjectID:           obj.TemplateID,
 			Name:               obj.Name,
@@ -336,11 +385,14 @@ func (m *Manager) seedObjects(now int64) {
 			Version:            1,
 			UpdatedAtMS:        now,
 		}
+		var npc []model.UnitStack
 		for _, u := range obj.NPCUnits {
-			tile.Garrison = append(tile.Garrison, model.UnitStack{UnitID: u.UnitID, Count: u.Count})
+			npc = append(npc, model.UnitStack{UnitID: u.UnitID, Count: u.Count})
 		}
-		if len(tile.Garrison) > 0 {
+		if len(npc) > 0 {
+			tile.Garrisons = []model.GarrisonEntry{{NPC: true, Units: npc}}
 			tile.StateFlags |= 1
+			tile.NormalizeGarrison()
 		}
 		m.store.PutTile(tile)
 	}
@@ -492,6 +544,7 @@ func (m *Manager) createCity(ctx context.Context, roleID int64, roleName string)
 		ConfigVersion: m.opts.WorldConfigVersion,
 		OwnerRoleID:   roleID,
 		Structure:     uint8(model.StructureMainCity),
+		TargetType:    model.TargetPlayerCity,
 		Level:         1,
 		Version:       1,
 		UpdatedAtMS:   now,
@@ -566,6 +619,17 @@ func (m *Manager) tilePB(tile *model.Tile) *pb.WorldTile {
 	for _, u := range tile.Garrison {
 		garrison = append(garrison, &pb.UnitStack{UnitId: u.UnitID, Count: u.Count, Hp: u.HP, Morale: u.Morale})
 	}
+	entries := make([]*pb.GarrisonEntryInfo, 0, len(tile.Garrisons))
+	for _, g := range tile.Garrisons {
+		entries = append(entries, &pb.GarrisonEntryInfo{
+			RoleId: g.RoleID, GuildId: g.GuildID, SourceMarchId: g.SourceMarchID,
+			Units: m.pbUnits(g.Units), JoinedAtMs: g.JoinedAtMS, Contribution: g.Contribution, Npc: g.NPC,
+		})
+	}
+	targetType := tile.TargetType
+	if targetType == model.TargetUnspecified {
+		targetType = m.deriveTargetType(tile)
+	}
 	return &pb.WorldTile{
 		TileId:             tile.TileID,
 		X:                  tile.X,
@@ -590,6 +654,9 @@ func (m *Manager) tilePB(tile *model.Tile) *pb.WorldTile {
 		GarrisonRoleId:     tile.GarrisonRoleID,
 		GarrisonGuildId:    tile.GarrisonGuildID,
 		Name:               tile.Name,
+		Garrisons:          entries,
+		MonsterRespawnAtMs: tile.MonsterRespawnAtMS,
+		TargetType:         pb.WorldTargetType(targetType),
 	}
 }
 
@@ -620,4 +687,89 @@ func minInt32(a, b int32) int32 {
 		return a
 	}
 	return b
+}
+
+func tileInSlice(tiles []model.Tile, tileID int64) *model.Tile {
+	for i := range tiles {
+		if tiles[i].TileID == tileID {
+			return &tiles[i]
+		}
+	}
+	return nil
+}
+
+func normalizeMarch(march *model.March) {
+	if march == nil {
+		return
+	}
+	if march.Intent == model.MarchIntentUnspecified {
+		march.Intent = model.IntentFromPurpose(march.Purpose)
+	}
+	if march.Intent == model.MarchIntentUnspecified {
+		march.Intent = model.MarchIntentAttack
+	}
+	if march.Purpose == model.MarchPurposeNone {
+		march.Purpose = model.PurposeFromIntent(march.Intent)
+	}
+	if len(march.Members) == 0 {
+		units := model.CloneUnits(march.Units)
+		march.Members = []model.MarchMember{{
+			RoleID:       march.RoleID,
+			GuildID:      march.GuildID,
+			LockID:       "",
+			ClientSeq:    march.ClientSeq,
+			OriginTileID: march.FromTileID,
+			Units:        units,
+		}}
+	}
+	for i := range march.Members {
+		march.Members[i].Units = model.CloneUnits(march.Members[i].Units)
+		if march.Members[i].OriginTileID == 0 {
+			march.Members[i].OriginTileID = march.FromTileID
+		}
+	}
+	if march.NextActionAtMS == 0 {
+		march.NextActionAtMS = march.ArriveAtMS
+	}
+}
+
+func normalizeRally(rally *model.Rally) {
+	if rally == nil {
+		return
+	}
+	rally.Normalize()
+}
+
+// deriveTargetType 从旧地块/静态对象推导目标类型，兼容未存 target_type 的存量数据。
+func (m *Manager) deriveTargetType(tile *model.Tile) model.TargetType {
+	if tile == nil {
+		return model.TargetUnspecified
+	}
+	if tile.MonsterRespawnAtMS != 0 {
+		return model.TargetMonster
+	}
+	if obj, ok := genObjectAt(m.gen, tile.TileID); ok {
+		switch obj.Kind {
+		case "resource":
+			return model.TargetResource
+		case "fort":
+			return model.TargetGuildStructure
+		case "neutral_city":
+			return model.TargetNeutralCity
+		case "monster":
+			return model.TargetMonster
+		}
+	}
+	switch model.Structure(tile.Structure) {
+	case model.StructureResource:
+		return model.TargetResource
+	case model.StructureMainCity:
+		return model.TargetPlayerCity
+	case model.StructureFort:
+		return model.TargetGuildStructure
+	case model.StructureNeutralCity:
+		return model.TargetNeutralCity
+	default:
+		return model.TargetUnspecified
+	}
 }

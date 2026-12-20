@@ -88,6 +88,8 @@ type roleWorldUnitDoc struct {
 
 type roleWorldLockDoc struct {
 	ClientSeq int64              `bson:"client_seq"`
+	LockID    string             `bson:"lock_id,omitempty"`
+	RallyID   int64              `bson:"rally_id,omitempty"`
 	Units     []roleWorldUnitDoc `bson:"units,omitempty"`
 }
 

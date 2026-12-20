@@ -55,6 +55,12 @@ func (h *Handler) Register() {
 	h.registerAuthed(&pb.BattleSnapshotReq{}, h.onBattleSnapshot)
 	h.registerAuthed(&pb.BattleReplayReq{}, h.onBattleReplay)
 	h.registerAuthed(&pb.BattleSpectateReq{}, h.onBattleSpectate)
+	h.registerAuthed(&pb.RallyCreateReq{}, h.onRallyCreate)
+	h.registerAuthed(&pb.RallyJoinReq{}, h.onRallyJoin)
+	h.registerAuthed(&pb.RallyLeaveReq{}, h.onRallyLeave)
+	h.registerAuthed(&pb.RallyLaunchReq{}, h.onRallyLaunch)
+	h.registerAuthed(&pb.RallyCancelReq{}, h.onRallyCancel)
+	h.registerAuthed(&pb.RallyListReq{}, h.onRallyList)
 	net.Register(&pb.WorldEventAck{}, h.onWorldEventAck)
 }
 

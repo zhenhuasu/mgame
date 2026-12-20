@@ -67,8 +67,13 @@ func ValidateWorldData(world *pb.World, units *pb.UnitTable, skills *pb.SkillTab
 		unitSet[u.Id] = true
 	}
 	for _, o := range objects.WorldObjects {
-		if o.Kind != "resource" && o.Kind != "fort" && o.Kind != "neutral_city" {
+		switch o.Kind {
+		case "resource", "fort", "neutral_city", "monster":
+		default:
 			return fmt.Errorf("world object %d has unknown kind %q", o.Id, o.Kind)
+		}
+		if o.Kind == "monster" && o.RespawnMs <= 0 {
+			return fmt.Errorf("monster object %d requires respawn_ms", o.Id)
 		}
 		if o.Kind == "resource" && o.ResourceCurrencyId <= 0 {
 			return fmt.Errorf("resource object %d requires resource_currency_id", o.Id)
@@ -83,6 +88,18 @@ func ValidateWorldData(world *pb.World, units *pb.UnitTable, skills *pb.SkillTab
 		}
 		if o.ProtectMs < 0 || o.ResourceRegenPerHour < 0 || o.ResourceStockMax < 0 {
 			return fmt.Errorf("object %d has negative resource/protect field", o.Id)
+		}
+	}
+	if world.MonsterCount > 0 {
+		found := false
+		for _, o := range objects.WorldObjects {
+			if o.Kind == "monster" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return fmt.Errorf("monster_count requires monster object templates")
 		}
 	}
 	if world.ResourceNodeCount > 0 {

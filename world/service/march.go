@@ -24,7 +24,32 @@ func marchClientKey(roleID, seq int64) string {
 	return fmt.Sprintf("%d:%d", roleID, seq)
 }
 
-// CreateMarch 创建一次行军并写入持久层。
+func marchMemberIndex(march *model.March, roleID int64) int {
+	if march == nil {
+		return -1
+	}
+	for i := range march.Members {
+		if march.Members[i].RoleID == roleID {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m *Manager) activeMarchCountLocked(roleID int64) int {
+	count := 0
+	for _, march := range m.marches {
+		if march == nil {
+			continue
+		}
+		if march.RoleID == roleID || marchMemberIndex(march, roleID) >= 0 {
+			count++
+		}
+	}
+	return count
+}
+
+// CreateMarch 创建一次通用行军并写入持久层。Intent 决定到达后的处理器。
 func (m *Manager) CreateMarch(ctx context.Context, roleID, guildID int64, req *pb.MarchCreateReq) (*model.March, error) {
 	if req == nil {
 		return nil, ErrMarchInvalid
@@ -47,6 +72,16 @@ func (m *Manager) CreateMarch(ctx context.Context, roleID, guildID int64, req *p
 		}
 		m.mu.Unlock()
 	}
+	intent := model.MarchIntent(req.Intent)
+	if intent == model.MarchIntentUnspecified {
+		intent = model.IntentFromPurpose(model.MarchPurpose(req.Purpose))
+	}
+	if intent == model.MarchIntentUnspecified {
+		intent = model.MarchIntentAttack
+	}
+	if intent == model.MarchIntentReturn {
+		return nil, fmt.Errorf("unsupported intent")
+	}
 	units, speed, err := m.normalizeUnits(req.Units)
 	if err != nil {
 		return nil, err
@@ -63,26 +98,18 @@ func (m *Manager) CreateMarch(ctx context.Context, roleID, guildID int64, req *p
 		return nil, fmt.Errorf("target is departure city")
 	}
 	target := m.store.Tile(targetID)
-	purpose := model.MarchPurpose(req.Purpose)
-	switch purpose {
-	case model.MarchPurposeNone:
-		purpose = model.MarchPurposeAttack
-	case model.MarchPurposeOccupy, model.MarchPurposeAttack, model.MarchPurposeCollect:
-		if target == nil {
-			return nil, fmt.Errorf("target tile has no object")
-		}
-	case model.MarchPurposeReinforce, model.MarchPurposeWithdraw:
-		if target == nil || (target.OwnerRoleID != roleID && target.OwnerGuildID != guildID) {
-			return nil, fmt.Errorf("target not owned")
-		}
-	default:
-		return nil, fmt.Errorf("unsupported purpose")
+	now := time.Now().UnixMilli()
+	handler := m.intentHandler(intent)
+	if err := handler.ValidateCreate(m, &intentCreateInput{
+		RoleID: roleID, GuildID: guildID, City: city, TargetTileID: targetID, Tile: target, Now: now,
+	}); err != nil {
+		return nil, err
 	}
-	if target != nil && target.BattleID != 0 && purpose != model.MarchPurposeReinforce {
+	if target != nil && target.BattleID != 0 && intent != model.MarchIntentGarrison {
 		return nil, ErrMarchBusy
 	}
 	m.mu.Lock()
-	if int32(len(m.marchesByRole[roleID])) >= m.opts.March.MaxPerRole {
+	if int32(m.activeMarchCountLocked(roleID)) >= m.opts.March.MaxPerRole {
 		m.mu.Unlock()
 		return nil, ErrMarchLimit
 	}
@@ -92,31 +119,42 @@ func (m *Manager) CreateMarch(ctx context.Context, roleID, guildID int64, req *p
 	if err != nil {
 		return nil, fmt.Errorf("find path: %w", err)
 	}
-	now := time.Now().UnixMilli()
 	marchID, err := m.repo.NextID(ctx, m.opts.WorldID, "march")
 	if err != nil {
 		return nil, fmt.Errorf("allocate march id: %w", err)
 	}
 	travel := m.travelMS(steps, speed)
+	member := model.MarchMember{
+		RoleID: roleID, GuildID: guildID, LockID: req.LockId, ClientSeq: req.ClientSeq,
+		OriginTileID: city.TileID, Units: model.CloneUnits(units), JoinedAtMS: now,
+	}
 	march := &model.March{
-		MarchID:     marchID,
-		WorldID:     m.opts.WorldID,
-		RoleID:      roleID,
-		GuildID:     guildID,
-		FromTileID:  city.TileID,
-		ToTileID:    targetID,
-		Path:        steps,
-		PathVersion: m.opts.MapVersion,
-		Purpose:     purpose,
-		Units:       units,
-		Speed:       speed,
-		DepartAtMS:  now,
-		ArriveAtMS:  now + travel,
-		State:       model.MarchMarching,
-		ClientSeq:   req.ClientSeq,
-		Version:     1,
-		CreatedAtMS: now,
-		UpdatedAtMS: now,
+		MarchID:        marchID,
+		WorldID:        m.opts.WorldID,
+		RoleID:         roleID,
+		GuildID:        guildID,
+		FromTileID:     city.TileID,
+		ToTileID:       targetID,
+		Path:           steps,
+		PathVersion:    m.opts.MapVersion,
+		Purpose:        model.PurposeFromIntent(intent),
+		Intent:         intent,
+		Members:        []model.MarchMember{member},
+		Units:          units,
+		Speed:          speed,
+		DepartAtMS:     now,
+		ArriveAtMS:     now + travel,
+		NextActionAtMS: now + travel,
+		State:          model.MarchMarching,
+		ClientSeq:      req.ClientSeq,
+		Version:        1,
+		CreatedAtMS:    now,
+		UpdatedAtMS:    now,
+	}
+	if target != nil {
+		march.Target = m.targetSnapshot(march, target, now)
+	} else {
+		march.Target = model.TargetSnapshot{TileID: targetID, CapturedAtMS: now}
 	}
 	if err := m.repo.SaveMarch(ctx, march); err != nil {
 		return nil, fmt.Errorf("save march: %w", err)
@@ -128,11 +166,11 @@ func (m *Manager) CreateMarch(ctx context.Context, roleID, guildID int64, req *p
 	return march, nil
 }
 
-// CancelMarch 取消行军/采集并立即生成返程事件。
+// CancelMarch 取消行军/采集；多成员时普通成员只撤回自己，队长取消整支行军。
 func (m *Manager) CancelMarch(ctx context.Context, roleID, marchID int64) (*model.March, error) {
 	m.mu.Lock()
 	march := m.marches[marchID]
-	if march == nil || march.RoleID != roleID {
+	if march == nil || (march.RoleID != roleID && marchMemberIndex(march, roleID) < 0) {
 		m.mu.Unlock()
 		return nil, ErrMarchNotFound
 	}
@@ -140,6 +178,24 @@ func (m *Manager) CancelMarch(ctx context.Context, roleID, marchID int64) (*mode
 		m.mu.Unlock()
 		return nil, fmt.Errorf("march cannot be cancelled in state %d", march.State)
 	}
+	normalizeMarch(march)
+	if march.RoleID != roleID && len(march.Members) > 1 {
+		idx := marchMemberIndex(march, roleID)
+		member := march.Members[idx]
+		march.Members = append(march.Members[:idx], march.Members[idx+1:]...)
+		march.Units = aggregateMemberUnits(march.Members)
+		march.Version++
+		march.UpdatedAtMS = time.Now().UnixMilli()
+		m.mu.Unlock()
+		if err := m.repo.SaveMarch(ctx, march); err != nil {
+			log.Warnf("save march after member leave=%d: %v", march.MarchID, err)
+		}
+		m.emitMemberReturn(march, member, member.Units, nil, "cancelled")
+		m.push(marchRoles(march), &pb.MarchUpdateNotify{March: m.marchPB(march)})
+		m.push([]int64{roleID}, &pb.MarchUpdateNotify{March: m.marchPB(march)})
+		return march, nil
+	}
+	members := append([]model.MarchMember(nil), march.Members...)
 	march.State = model.MarchCancelled
 	march.Loot = nil
 	march.UpdatedAtMS = time.Now().UnixMilli()
@@ -149,19 +205,23 @@ func (m *Manager) CancelMarch(ctx context.Context, roleID, marchID int64) (*mode
 	if err := m.repo.SaveMarch(ctx, march); err != nil {
 		log.Warnf("save cancelled march=%d: %v", march.MarchID, err)
 	}
-	m.emitReturn(roleID, march, march.Units, nil, "cancelled")
-	m.push([]int64{roleID}, &pb.MarchUpdateNotify{March: m.marchPB(march)})
+	for _, member := range members {
+		m.emitMemberReturn(march, member, member.Units, nil, "cancelled")
+	}
+	m.push(marchRoles(march), &pb.MarchUpdateNotify{March: m.marchPB(march)})
 	return march, nil
 }
 
-// Marches 返回角色当前行军快照。
+// Marches 返回角色当前行军快照（包括作为集结成员被带上的队长 March）。
 func (m *Manager) Marches(roleID int64) []*pb.MarchInfo {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	set := m.marchesByRole[roleID]
-	out := make([]*pb.MarchInfo, 0, len(set))
-	for id := range set {
-		if march := m.marches[id]; march != nil {
+	out := make([]*pb.MarchInfo, 0)
+	for _, march := range m.marches {
+		if march == nil {
+			continue
+		}
+		if march.RoleID == roleID || marchMemberIndex(march, roleID) >= 0 {
 			out = append(out, m.marchPB(march))
 		}
 	}
@@ -219,30 +279,104 @@ func (m *Manager) marchPB(march *model.March) *pb.MarchInfo {
 	for _, u := range march.Units {
 		units = append(units, &pb.UnitStack{UnitId: u.UnitID, Count: u.Count, Hp: u.HP, Morale: u.Morale})
 	}
+	members := make([]*pb.MarchMemberInfo, 0, len(march.Members))
+	for _, member := range march.Members {
+		members = append(members, &pb.MarchMemberInfo{
+			RoleId: member.RoleID, GuildId: member.GuildID, Units: m.pbUnits(member.Units),
+			OriginTileId: member.OriginTileID, JoinedAtMs: member.JoinedAtMS,
+			Contribution: member.Contribution, LockId: member.LockID, ClientSeq: member.ClientSeq,
+		})
+	}
+	intent := marchIntentOf(march)
+	purpose := march.Purpose
+	if purpose == model.MarchPurposeNone {
+		purpose = model.PurposeFromIntent(intent)
+	}
+	leader := march.RoleID
 	return &pb.MarchInfo{
-		MarchId:      march.MarchID,
-		RoleId:       march.RoleID,
-		FromTileId:   march.FromTileID,
-		ToTileId:     march.ToTileID,
-		Purpose:      pb.MarchPurpose(march.Purpose),
-		State:        pb.MarchState(march.State),
-		Units:        units,
-		DepartAtMs:   march.DepartAtMS,
-		ArriveAtMs:   march.ArriveAtMS,
-		BattleId:     march.BattleID,
-		ClientSeq:    march.ClientSeq,
-		Version:      march.Version,
-		Path:         march.Path,
-		CollectEndMs: march.CollectEndMS,
+		MarchId:        march.MarchID,
+		RoleId:         march.RoleID,
+		FromTileId:     march.FromTileID,
+		ToTileId:       march.ToTileID,
+		Purpose:        pb.MarchPurpose(purpose),
+		Intent:         pb.MarchIntent(intent),
+		State:          pb.MarchState(march.State),
+		Units:          units,
+		Members:        members,
+		DepartAtMs:     march.DepartAtMS,
+		ArriveAtMs:     march.ArriveAtMS,
+		NextActionAtMs: march.NextActionAtMS,
+		BattleId:       march.BattleID,
+		ClientSeq:      march.ClientSeq,
+		Version:        march.Version,
+		Path:           march.Path,
+		CollectEndMs:   march.CollectEndMS,
+		RallyId:        march.RallyID,
+		LeaderRoleId:   leader,
+		Target: &pb.WorldTargetSnapshot{
+			TileId: march.Target.TileID, TargetType: pb.WorldTargetType(march.Target.TargetType),
+			ObjectId: march.Target.ObjectID, OwnerRoleId: march.Target.OwnerRoleID,
+			OwnerGuildId: march.Target.OwnerGuildID, Level: march.Target.Level,
+			TileVersion: march.Target.TileVersion, CapturedAtMs: march.Target.CapturedAtMS,
+		},
 	}
 }
 
-func (m *Manager) emitReturn(roleID int64, march *model.March, survivors, losses []model.UnitStack, reason string) {
-	ev := m.newEvent(roleID, pb.WorldEventType_WORLD_EVENT_RETURN, march.MarchID, 0, march.ToTileID, march.ClientSeq, reason)
-	if ev != nil {
-		ev.Return = &pb.WorldReturnResult{Survivors: m.pbUnits(survivors), Losses: m.pbUnits(losses), Reason: reason}
-		m.dispatchEvent(ev)
+func aggregateMemberUnits(members []model.MarchMember) []model.UnitStack {
+	var out []model.UnitStack
+	for _, member := range members {
+		out = model.MergeUnitStacks(out, member.Units)
 	}
+	return out
+}
+
+func marchRoles(march *model.March) []int64 {
+	if march == nil {
+		return nil
+	}
+	seen := map[int64]bool{}
+	var out []int64
+	if march.RoleID != 0 {
+		out = append(out, march.RoleID)
+		seen[march.RoleID] = true
+	}
+	for _, member := range march.Members {
+		if member.RoleID != 0 && !seen[member.RoleID] {
+			seen[member.RoleID] = true
+			out = append(out, member.RoleID)
+		}
+	}
+	return out
+}
+
+func attachSettlementFields(ev *pb.WorldEvent, march *model.March, member model.MarchMember, kind string) {
+	if ev == nil {
+		return
+	}
+	ev.LockId = member.LockID
+	ev.RallyId = march.RallyID
+	ev.ParticipantId = member.RoleID
+	ev.SettlementKey = fmt.Sprintf("m%d:role%d:%s", march.MarchID, member.RoleID, kind)
+}
+
+func (m *Manager) emitMemberReturn(march *model.March, member model.MarchMember, survivors, losses []model.UnitStack, reason string) {
+	ev := m.newEvent(member.RoleID, pb.WorldEventType_WORLD_EVENT_RETURN, march.MarchID, 0, march.ToTileID, member.ClientSeq, reason)
+	if ev == nil {
+		return
+	}
+	attachSettlementFields(ev, march, member, "return")
+	ev.Return = &pb.WorldReturnResult{Survivors: m.pbUnits(survivors), Losses: m.pbUnits(losses), Reason: reason}
+	m.dispatchEvent(ev)
+}
+
+func (m *Manager) emitMemberReinforce(march *model.March, member model.MarchMember, units []model.UnitStack) {
+	ev := m.newEvent(member.RoleID, pb.WorldEventType_WORLD_EVENT_REINFORCE, march.MarchID, 0, march.ToTileID, member.ClientSeq, "")
+	if ev == nil {
+		return
+	}
+	attachSettlementFields(ev, march, member, "reinforce")
+	ev.Transferred = m.pbUnits(units)
+	m.dispatchEvent(ev)
 }
 
 func (m *Manager) pbUnits(in []model.UnitStack) []*pb.UnitStack {
@@ -253,46 +387,148 @@ func (m *Manager) pbUnits(in []model.UnitStack) []*pb.UnitStack {
 	return out
 }
 
-func (m *Manager) startReturn(ctx context.Context, march *model.March, survivors []model.UnitStack, now int64) {
-	march.Units = survivors
+func memberSurvivors(survivors map[int64][]model.UnitStack, member model.MarchMember) []model.UnitStack {
+	if survivors == nil {
+		return model.CloneUnits(member.Units)
+	}
+	units, ok := survivors[member.RoleID]
+	if !ok {
+		return model.CloneUnits(member.Units)
+	}
+	return model.CloneUnits(units)
+}
+
+// startMarchReturn 单人沿用原 March 返程；集结多人时拆成逐成员返程子 March，
+// 各自按 OriginTileID 路由，战后分别回投 RETURN 事件。
+func (m *Manager) startMarchReturn(ctx context.Context, march *model.March, survivors map[int64][]model.UnitStack, now int64) {
+	if march == nil {
+		return
+	}
+	normalizeMarch(march)
+	if len(march.Members) <= 1 {
+		member := &march.Members[0]
+		unitSurvivors := memberSurvivors(survivors, *member)
+		member.Units = unitSurvivors
+		march.Units = model.CloneUnits(unitSurvivors)
+		m.startSoloReturn(ctx, march, now)
+		return
+	}
+	parentRoles := marchRoles(march)
+	parent := *march
+	parent.State = model.MarchDone
+	parent.UpdatedAtMS = now
+	parent.Version++
+	parent.Loot = nil
+	// 先为每个成员创建独立返程 March，保证各自的到达时间与结算互不影响。
+	for _, member := range march.Members {
+		unitSurvivors := memberSurvivors(survivors, member)
+		member.Units = unitSurvivors
+		childID, err := m.repo.NextID(ctx, m.opts.WorldID, "march")
+		if err != nil {
+			log.Warnf("allocate return march for role=%d: %v", member.RoleID, err)
+			m.emitMemberReturn(&parent, member, unitSurvivors, nil, "return")
+			continue
+		}
+		origin := member.OriginTileID
+		if origin == 0 {
+			origin = march.FromTileID
+		}
+		child := &model.March{
+			MarchID: childID, WorldID: m.opts.WorldID, RoleID: member.RoleID, GuildID: member.GuildID,
+			FromTileID: origin, ToTileID: march.ToTileID, Purpose: model.MarchPurposeReturn,
+			Intent: model.MarchIntentReturn, Members: []model.MarchMember{member},
+			Units: model.CloneUnits(unitSurvivors), Speed: march.Speed, DepartAtMS: now,
+			ArriveAtMS: now, State: model.MarchReturning, RallyID: march.RallyID,
+			ClientSeq: member.ClientSeq, PathVersion: m.opts.MapVersion,
+			Target: march.Target, Version: 1, CreatedAtMS: now, UpdatedAtMS: now,
+		}
+		fx, fz := model.TileCoords(march.ToTileID)
+		tx, tz := model.TileCoords(origin)
+		if p, err := m.findPath(ctx, fx, fz, tx, tz); err == nil {
+			child.Path = p
+			child.ReturnArriveMS = now + m.travelMS(p, child.Speed)
+		} else {
+			child.ReturnArriveMS = now + m.opts.March.MsPerTile
+		}
+		child.ReturnStartMS = now
+		child.NextActionAtMS = child.ReturnArriveMS
+		if err := m.repo.SaveMarch(ctx, child); err != nil {
+			log.Warnf("save returning child march=%d role=%d: %v", child.MarchID, child.RoleID, err)
+		}
+		m.mu.Lock()
+		m.putMarchLocked(child)
+		m.mu.Unlock()
+		m.push([]int64{child.RoleID}, &pb.MarchUpdateNotify{March: m.marchPB(child)})
+	}
+	march.State = parent.State
+	march.UpdatedAtMS = now
+	march.Version = parent.Version
+	march.Loot = nil
+	m.mu.Lock()
+	m.removeMarchLocked(march)
+	m.mu.Unlock()
+	// 集结父 March 结束即视为本轮集结结束，成员返程子 March 各自继续结算。
+	m.retireRallyForMarch(ctx, march.RallyID)
+	if err := m.repo.SaveMarch(ctx, march); err != nil {
+		log.Warnf("save done parent march=%d: %v", march.MarchID, err)
+	}
+	m.push(parentRoles, &pb.MarchUpdateNotify{March: m.marchPB(march)})
+}
+
+func (m *Manager) startSoloReturn(ctx context.Context, march *model.March, now int64) {
 	march.State = model.MarchReturning
 	march.ArriveAtMS = now
+	march.ReturnStartMS = now
+	origin := march.FromTileID
+	if len(march.Members) > 0 && march.Members[0].OriginTileID != 0 {
+		origin = march.Members[0].OriginTileID
+	}
 	fromX, fromZ := model.TileCoords(march.ToTileID)
-	toX, toZ := model.TileCoords(march.FromTileID)
+	toX, toZ := model.TileCoords(origin)
 	if p, err := m.findPath(ctx, fromX, fromZ, toX, toZ); err == nil {
 		march.Path = p
 		march.ReturnArriveMS = now + m.travelMS(p, march.Speed)
 	} else {
 		march.ReturnArriveMS = now + m.opts.March.MsPerTile
 	}
+	march.NextActionAtMS = march.ReturnArriveMS
 	march.UpdatedAtMS = now
 	march.Version++
 	m.scheduleMarchDue(march)
 	if err := m.repo.SaveMarch(ctx, march); err != nil {
 		log.Warnf("save returning march=%d: %v", march.MarchID, err)
 	}
-	m.push([]int64{march.RoleID}, &pb.MarchUpdateNotify{March: m.marchPB(march)})
+	m.push(marchRoles(march), &pb.MarchUpdateNotify{March: m.marchPB(march)})
 }
 
 func (m *Manager) tickMarches(ctx context.Context, now int64) {
 	due := m.due.popDue(now)
 	for _, entry := range due {
-		m.mu.Lock()
-		march := m.marches[entry.marchID]
-		valid := march != nil && march.RoleID == entry.roleID &&
-			march.State == entry.state && march.Version == entry.version
-		m.mu.Unlock()
-		if !valid {
-			continue
-		}
-		marchDueTotal.WithLabelValues(fmt.Sprint(entry.state)).Inc()
-		switch entry.state {
-		case model.MarchMarching:
-			m.arriveMarch(ctx, march, now)
-		case model.MarchCollecting:
-			m.finishCollect(ctx, march, now)
-		case model.MarchReturning:
-			m.finishMarch(ctx, march, now)
+		switch entry.kind {
+		case dueRally:
+			timerDueTotal.WithLabelValues("rally").Inc()
+			m.expireRally(ctx, entry.targetID, now)
+		case dueMonster:
+			timerDueTotal.WithLabelValues("monster").Inc()
+			m.respawnMonster(ctx, entry.targetID, now)
+		default:
+			m.mu.Lock()
+			march := m.marches[entry.marchID]
+			valid := march != nil && march.RoleID == entry.roleID &&
+				march.State == entry.state && march.Version == entry.version
+			m.mu.Unlock()
+			if !valid {
+				continue
+			}
+			marchDueTotal.WithLabelValues(fmt.Sprint(entry.state)).Inc()
+			switch entry.state {
+			case model.MarchMarching:
+				m.arriveMarch(ctx, march, now)
+			case model.MarchCollecting:
+				m.intentHandler(marchIntentOf(march)).OnTimer(ctx, m, march, now)
+			case model.MarchReturning:
+				m.finishMarch(ctx, march, now)
+			}
 		}
 	}
 }
@@ -303,67 +539,11 @@ func (m *Manager) arriveMarch(ctx context.Context, march *model.March, now int64
 		m.failMarch(ctx, march, now, "target gone")
 		return
 	}
-	sameOwner := tile.OwnerRoleID == march.RoleID || (march.GuildID != 0 && tile.OwnerGuildID == march.GuildID)
-	switch march.Purpose {
-	case model.MarchPurposeReinforce:
-		if !sameOwner {
-			m.failMarch(ctx, march, now, "target not owned")
-			return
-		}
-		if tile.BattleID != 0 && m.joinBattleDefender(ctx, march, tile, now) {
-			return
-		}
-		tile.Garrison = append(tile.Garrison, march.Units...)
-		tile.GarrisonRoleID = march.RoleID
-		tile.GarrisonGuildID = march.GuildID
-		tile.StateFlags |= 1
-		tile.Version++
-		tile.UpdatedAtMS = now
-		m.saveTile(ctx, tile)
-		m.finishReinforce(march, now)
-		return
-	case model.MarchPurposeWithdraw:
-		if !sameOwner || len(tile.Garrison) == 0 {
-			m.failMarch(ctx, march, now, "no garrison to withdraw")
-			return
-		}
-		march.Units = append(march.Units, tile.Garrison...)
-		tile.Garrison = nil
-		tile.GarrisonRoleID = 0
-		tile.GarrisonGuildID = 0
-		tile.StateFlags &^= 1
-		tile.Version++
-		tile.UpdatedAtMS = now
-		m.saveTile(ctx, tile)
-		m.startReturn(ctx, march, march.Units, now)
-		return
+	if march.Target.TileID == 0 {
+		march.Target = m.targetSnapshot(march, tile, now)
 	}
-
-	hasDefender := len(tile.Garrison) > 0 && !sameOwner
-	if !hasDefender {
-		if tile.Structure == uint8(model.StructureMainCity) && !sameOwner {
-			m.failMarch(ctx, march, now, "city is protected")
-			return
-		}
-		if sameOwner {
-			if march.Purpose == model.MarchPurposeCollect && tile.Structure == uint8(model.StructureResource) {
-				m.startCollect(ctx, march, tile, now)
-				return
-			}
-			m.failMarch(ctx, march, now, "target already owned")
-			return
-		}
-		m.occupyTile(ctx, march, tile, now)
-		if march.Purpose == model.MarchPurposeCollect && tile.Structure == uint8(model.StructureResource) {
-			m.startCollect(ctx, march, tile, now)
-		} else {
-			m.startReturn(ctx, march, march.Units, now)
-		}
-		return
-	}
-	if err := m.startBattle(ctx, march, tile, now); err != nil {
-		m.failMarch(ctx, march, now, err.Error())
-	}
+	handler := m.intentHandler(marchIntentOf(march))
+	handler.OnArrive(ctx, m, march, tile, now)
 }
 
 // joinBattleDefender 把增援部队并入进行中战斗的防守方；返回 true 表示已并入。
@@ -374,9 +554,21 @@ func (m *Manager) joinBattleDefender(ctx context.Context, march *model.March, ti
 		m.mu.Unlock()
 		return false
 	}
+	normalizeMarch(march)
 	next := battle.NextUnitID
-	units := m.battleUnits(battle.DefenderRoleID, model.SideDefender, march.Units, now, &next)
-	battle.Defender = append(battle.Defender, units...)
+	for _, member := range march.Members {
+		units := model.CloneUnits(member.Units)
+		if len(units) == 0 {
+			continue
+		}
+		def := model.BattleParticipant{
+			RoleID: member.RoleID, GuildID: member.GuildID, Side: model.SideDefender,
+			LockID: member.LockID, ClientSeq: member.ClientSeq, SourceMarchID: march.MarchID,
+			OriginTileID: member.OriginTileID,
+		}
+		m.addBattleParticipantLocked(battle, def)
+		battle.Defender = append(battle.Defender, m.battleUnits(member.RoleID, model.SideDefender, units, now, &next)...)
+	}
 	battle.NextUnitID = next
 	battle.Version++
 	m.mu.Unlock()
@@ -388,21 +580,16 @@ func (m *Manager) joinBattleDefender(ctx context.Context, march *model.March, ti
 	if err := m.repo.SaveMarch(ctx, march); err != nil {
 		log.Warnf("save reinforce march=%d: %v", march.MarchID, err)
 	}
-	m.mu.Lock()
-	m.removeMarchLocked(march)
-	m.mu.Unlock()
-	m.push([]int64{march.RoleID}, &pb.MarchUpdateNotify{March: m.marchPB(march)})
+	m.push(marchRoles(march), &pb.MarchUpdateNotify{March: m.marchPB(march)})
 	return true
 }
 
 func (m *Manager) occupyTile(ctx context.Context, march *model.March, tile *model.Tile, now int64) {
-	if march.Purpose != model.MarchPurposeOccupy && march.Purpose != model.MarchPurposeCollect {
-		return
-	}
 	tile.OwnerRoleID = march.RoleID
 	tile.OwnerGuildID = march.GuildID
 	tile.OccupyRoleID = march.RoleID
 	tile.ProtectUntilMS = now + objectProtectMS(m, tile)
+	tile.Garrisons = nil
 	tile.Garrison = nil
 	tile.GarrisonRoleID = 0
 	tile.GarrisonGuildID = 0
@@ -414,12 +601,22 @@ func (m *Manager) occupyTile(ctx context.Context, march *model.March, tile *mode
 	tile.Version++
 	tile.UpdatedAtMS = now
 	m.saveTile(ctx, tile)
-	ev := m.newEvent(march.RoleID, pb.WorldEventType_WORLD_EVENT_OCCUPY, march.MarchID, 0, tile.TileID, march.ClientSeq, "")
-	if ev != nil {
+	m.markChunkDirty(tile.ChunkID)
+	occs := make([]model.MarchMember, 0, len(march.Members))
+	if len(march.Members) == 0 {
+		normalizeMarch(march)
+	}
+	occs = append(occs, march.Members...)
+	for _, member := range occs {
+		ev := m.newEvent(member.RoleID, pb.WorldEventType_WORLD_EVENT_OCCUPY, march.MarchID, 0, tile.TileID, member.ClientSeq, "")
+		if ev == nil {
+			continue
+		}
+		attachSettlementFields(ev, march, member, "occupy")
 		ev.Occupy = &pb.WorldOccupyResult{TileId: tile.TileID, OwnerRoleId: tile.OwnerRoleID, OwnerGuildId: tile.OwnerGuildID, ProtectUntilMs: tile.ProtectUntilMS}
 		m.dispatchEvent(ev)
 	}
-	m.push([]int64{march.RoleID}, &pb.WorldChunkNotify{World: m.Info(), Chunks: m.chunkForTile(tile.TileID)})
+	m.push(marchRoles(march), &pb.WorldChunkNotify{World: m.Info(), Chunks: m.chunkForTile(tile.TileID)})
 }
 
 func objectProtectMS(m *Manager, tile *model.Tile) int64 {
@@ -450,6 +647,7 @@ func (m *Manager) startCollect(ctx context.Context, march *model.March, tile *mo
 	}
 	march.State = model.MarchCollecting
 	march.CollectEndMS = now + duration
+	march.NextActionAtMS = march.CollectEndMS
 	march.Loot = []model.Loot{{CurrencyID: tile.ResourceCurrencyID, Amount: amount}}
 	march.UpdatedAtMS = now
 	march.Version++
@@ -457,7 +655,7 @@ func (m *Manager) startCollect(ctx context.Context, march *model.March, tile *mo
 	if err := m.repo.SaveMarch(ctx, march); err != nil {
 		log.Warnf("save collecting march=%d: %v", march.MarchID, err)
 	}
-	m.push([]int64{march.RoleID}, &pb.MarchUpdateNotify{March: m.marchPB(march)})
+	m.push(marchRoles(march), &pb.MarchUpdateNotify{March: m.marchPB(march)})
 }
 
 func (m *Manager) finishCollect(ctx context.Context, march *model.March, now int64) {
@@ -479,20 +677,27 @@ func (m *Manager) finishCollect(ctx context.Context, march *model.March, now int
 	tile.Version++
 	tile.UpdatedAtMS = now
 	m.saveTile(ctx, tile)
+	m.markChunkDirty(tile.ChunkID)
 	march.Loot[0].Amount = amount
-	ev := m.newEvent(march.RoleID, pb.WorldEventType_WORLD_EVENT_COLLECT, march.MarchID, 0, tile.TileID, march.ClientSeq, "")
-	if ev != nil {
+	if len(march.Members) == 0 {
+		normalizeMarch(march)
+	}
+	for _, member := range march.Members {
+		ev := m.newEvent(member.RoleID, pb.WorldEventType_WORLD_EVENT_COLLECT, march.MarchID, 0, tile.TileID, member.ClientSeq, "")
+		if ev == nil {
+			continue
+		}
+		attachSettlementFields(ev, march, member, "collect")
 		ev.Collect = &pb.WorldCollectResult{TileId: tile.TileID, CurrencyId: tile.ResourceCurrencyID, Amount: amount, RemainingStock: tile.ResourceStock}
 		m.dispatchEvent(ev)
 	}
-	m.startReturn(ctx, march, march.Units, now)
+	m.startMarchReturn(ctx, march, nil, now)
 }
 
 func (m *Manager) finishMarch(ctx context.Context, march *model.March, now int64) {
-	ev := m.newEvent(march.RoleID, pb.WorldEventType_WORLD_EVENT_RETURN, march.MarchID, 0, march.ToTileID, march.ClientSeq, "arrived")
-	if ev != nil {
-		ev.Return = &pb.WorldReturnResult{Survivors: m.pbUnits(march.Units), Reason: "arrived"}
-		m.dispatchEvent(ev)
+	normalizeMarch(march)
+	for _, member := range march.Members {
+		m.emitMemberReturn(march, member, member.Units, nil, "arrived")
 	}
 	march.State = model.MarchDone
 	march.UpdatedAtMS = now
@@ -503,11 +708,15 @@ func (m *Manager) finishMarch(ctx context.Context, march *model.March, now int64
 	m.mu.Lock()
 	m.removeMarchLocked(march)
 	m.mu.Unlock()
-	m.push([]int64{march.RoleID}, &pb.MarchUpdateNotify{March: m.marchPB(march)})
+	m.retireRallyForMarch(ctx, march.RallyID)
+	m.push(marchRoles(march), &pb.MarchUpdateNotify{March: m.marchPB(march)})
 }
 
 func (m *Manager) failMarch(ctx context.Context, march *model.March, now int64, reason string) {
-	m.emitReturn(march.RoleID, march, march.Units, nil, reason)
+	normalizeMarch(march)
+	for _, member := range march.Members {
+		m.emitMemberReturn(march, member, member.Units, nil, reason)
+	}
 	march.State = model.MarchDone
 	march.UpdatedAtMS = now
 	march.Version++
@@ -517,25 +726,30 @@ func (m *Manager) failMarch(ctx context.Context, march *model.March, now int64, 
 	m.mu.Lock()
 	m.removeMarchLocked(march)
 	m.mu.Unlock()
-	m.push([]int64{march.RoleID}, &pb.MarchUpdateNotify{March: m.marchPB(march)})
+	m.retireRallyForMarch(ctx, march.RallyID)
+	m.push(marchRoles(march), &pb.MarchUpdateNotify{March: m.marchPB(march)})
 }
 
-func (m *Manager) finishReinforce(march *model.March, now int64) {
-	ev := m.newEvent(march.RoleID, pb.WorldEventType_WORLD_EVENT_REINFORCE, march.MarchID, 0, march.ToTileID, march.ClientSeq, "")
-	if ev != nil {
-		ev.Transferred = m.pbUnits(march.Units)
-		m.dispatchEvent(ev)
+// finishReinforce 为每个成员生成 REINFORCE 结算事件并结束 March；transferred 为空时取成员当前部队。
+func (m *Manager) finishReinforce(ctx context.Context, march *model.March, transferred map[int64][]model.UnitStack, now int64) {
+	normalizeMarch(march)
+	for _, member := range march.Members {
+		units := member.Units
+		if transferred != nil {
+			units = memberSurvivors(transferred, member)
+		}
+		m.emitMemberReinforce(march, member, units)
 	}
 	march.State = model.MarchDone
 	march.UpdatedAtMS = now
 	march.Version++
-	if err := m.repo.SaveMarch(context.Background(), march); err != nil {
+	if err := m.repo.SaveMarch(ctx, march); err != nil {
 		log.Warnf("save reinforced march=%d: %v", march.MarchID, err)
 	}
 	m.mu.Lock()
 	m.removeMarchLocked(march)
 	m.mu.Unlock()
-	m.push([]int64{march.RoleID}, &pb.MarchUpdateNotify{March: m.marchPB(march)})
+	m.push(marchRoles(march), &pb.MarchUpdateNotify{March: m.marchPB(march)})
 }
 
 func (m *Manager) collectRates(units []model.UnitStack) (int64, int64) {
@@ -573,6 +787,7 @@ func (m *Manager) saveTile(ctx context.Context, tile *model.Tile) {
 	if tile == nil {
 		return
 	}
+	tile.NormalizeGarrison()
 	m.store.PutTile(tile)
 	if m.persist != nil {
 		if err := m.persist.flushTile(ctx, tile); err != nil {

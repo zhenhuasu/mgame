@@ -33,7 +33,9 @@ func cloneWorldLocks(in []model.RoleWorldLock) []model.RoleWorldLock {
 		for _, u := range l.Units {
 			units = append(units, u)
 		}
-		out = append(out, model.RoleWorldLock{ClientSeq: l.ClientSeq, Units: units})
+		out = append(out, model.RoleWorldLock{
+			ClientSeq: l.ClientSeq, LockID: l.LockID, RallyID: l.RallyID, Units: units,
+		})
 	}
 	return out
 }
@@ -67,8 +69,14 @@ func (m *UserManager) WorldUnits(roleID int64) ([]model.RoleWorldUnit, error) {
 	return out, nil
 }
 
-// LockWorldUnits 校验并锁定出征部队；失败不改动任何状态。
+// LockWorldUnits 兼容旧调用：不带稳定 LockID，仅按 clientSeq 结算。
 func (m *UserManager) LockWorldUnits(ctx context.Context, uid, roleID, clientSeq int64, units []*pb.UnitStack) error {
+	return m.LockWorldUnitsWithID(ctx, uid, roleID, clientSeq, "", 0, units)
+}
+
+// LockWorldUnitsWithID 校验并锁定出征部队；失败不改动任何状态。
+// LockID 是 world 侧结算的稳定键，RallyID 仅用于排查集结来源；同一 LockID 重复请求幂等成功。
+func (m *UserManager) LockWorldUnitsWithID(ctx context.Context, uid, roleID, clientSeq int64, lockID string, rallyID int64, units []*pb.UnitStack) error {
 	role, ok := m.online.OnlineRole(uid)
 	if !ok || role.ID != roleID {
 		return repo.ErrNotOnline
@@ -78,10 +86,15 @@ func (m *UserManager) LockWorldUnits(ctx context.Context, uid, roleID, clientSeq
 	}
 	prev := cloneWorldUnits(role.WorldUnits)
 	prevLocks := cloneWorldLocks(role.WorldLocks)
+	if lockID != "" {
+		if worldLockIndexByID(role.WorldLocks, lockID) >= 0 {
+			return nil
+		}
+	}
 	if clientSeq != 0 && worldLockIndex(role.WorldLocks, clientSeq) >= 0 {
 		return nil
 	}
-	lock := model.RoleWorldLock{ClientSeq: clientSeq}
+	lock := model.RoleWorldLock{ClientSeq: clientSeq, LockID: lockID, RallyID: rallyID}
 	seen := make(map[int64]bool, len(units))
 	for _, stack := range units {
 		if stack == nil || stack.UnitId <= 0 || stack.Count <= 0 {
@@ -189,11 +202,11 @@ func (m *UserManager) applyWorldEvent(ctx context.Context, role *model.Role, ev 
 		return nil
 	case pb.WorldEventType_WORLD_EVENT_RETURN:
 		survivors := unitsFromPB(ev.GetReturn().GetSurvivors())
-		return m.settleWorldLock(ctx, role, ev.ClientSeq, survivors)
+		return m.settleWorldLock(ctx, role, ev.ClientSeq, ev.LockId, survivors)
 	case pb.WorldEventType_WORLD_EVENT_REINFORCE:
-		return m.settleWorldLock(ctx, role, ev.ClientSeq, nil)
+		return m.settleWorldLock(ctx, role, ev.ClientSeq, ev.LockId, nil)
 	case pb.WorldEventType_WORLD_EVENT_MARCH_FAILED:
-		if err := m.releaseWorldLock(ctx, role, ev.ClientSeq); err != nil {
+		if err := m.releaseWorldLock(ctx, role, ev.ClientSeq, ev.LockId); err != nil {
 			return err
 		}
 		return nil
@@ -224,6 +237,9 @@ func (m *UserManager) applyWorldEvent(ctx context.Context, role *model.Role, ev 
 			return err
 		}
 		return nil
+	case pb.WorldEventType_WORLD_EVENT_RALLY_LEFT:
+		// 离开/取消/过期集结后释放对应 LockID；ClientSeq 为空时按 LockID 兜底。
+		return m.releaseWorldLock(ctx, role, ev.ClientSeq, ev.LockId)
 	case pb.WorldEventType_WORLD_EVENT_OCCUPY, pb.WorldEventType_WORLD_EVENT_WITHDRAW:
 		return nil
 	default:
@@ -254,15 +270,14 @@ func worldRewards(in []*pb.TaskReward) []model.TaskReward {
 	return out
 }
 
-func (m *UserManager) releaseWorldLock(ctx context.Context, role *model.Role, clientSeq int64) error {
-	if clientSeq == 0 {
-		return fmt.Errorf("world event missing client_seq")
+func (m *UserManager) releaseWorldLock(ctx context.Context, role *model.Role, clientSeq int64, lockID string) error {
+	idx := worldLockIndexByEvent(role.WorldLocks, clientSeq, lockID)
+	if idx < 0 {
+		return fmt.Errorf("world lock %d/%q not found", clientSeq, lockID)
 	}
 	prevUnits := cloneWorldUnits(role.WorldUnits)
 	prevLocks := cloneWorldLocks(role.WorldLocks)
-	if !removeWorldLock(role, clientSeq) {
-		return fmt.Errorf("world lock %d not found", clientSeq)
-	}
+	removeWorldLockAt(role, idx)
 	if err := m.repos.World.UpdateRoleWorld(ctx, role); err != nil {
 		role.WorldUnits = prevUnits
 		role.WorldLocks = prevLocks
@@ -271,15 +286,12 @@ func (m *UserManager) releaseWorldLock(ctx context.Context, role *model.Role, cl
 	return nil
 }
 
-func (m *UserManager) settleWorldLock(ctx context.Context, role *model.Role, clientSeq int64, survivors []model.RoleWorldUnit) error {
+func (m *UserManager) settleWorldLock(ctx context.Context, role *model.Role, clientSeq int64, lockID string, survivors []model.RoleWorldUnit) error {
 	prevUnits := cloneWorldUnits(role.WorldUnits)
 	prevLocks := cloneWorldLocks(role.WorldLocks)
-	if clientSeq == 0 {
-		return fmt.Errorf("world event missing client_seq")
-	}
-	idx := worldLockIndex(role.WorldLocks, clientSeq)
+	idx := worldLockIndexByEvent(role.WorldLocks, clientSeq, lockID)
 	if idx < 0 {
-		return fmt.Errorf("world lock %d not found", clientSeq)
+		return fmt.Errorf("world lock %d/%q not found", clientSeq, lockID)
 	}
 	lock := role.WorldLocks[idx]
 	for _, u := range lock.Units {
@@ -352,6 +364,30 @@ func worldUnitIndex(list []model.RoleWorldUnit, unitID int64) int {
 	return -1
 }
 
+// worldLockIndexByID 按稳定 LockID 查找锁；旧数据无 LockID 时返回 -1。
+func worldLockIndexByID(list []model.RoleWorldLock, lockID string) int {
+	if lockID == "" {
+		return -1
+	}
+	for i := range list {
+		if list[i].LockID == lockID {
+			return i
+		}
+	}
+	return -1
+}
+
+// worldLockIndexByEvent 优先按 LockID 结算，缺失时回退 clientSeq，兼容旧 world 事件。
+func worldLockIndexByEvent(list []model.RoleWorldLock, seq int64, lockID string) int {
+	if idx := worldLockIndexByID(list, lockID); idx >= 0 {
+		return idx
+	}
+	if seq == 0 {
+		return -1
+	}
+	return worldLockIndex(list, seq)
+}
+
 func worldLockIndex(list []model.RoleWorldLock, seq int64) int {
 	for i := range list {
 		if list[i].ClientSeq == seq {
@@ -361,10 +397,10 @@ func worldLockIndex(list []model.RoleWorldLock, seq int64) int {
 	return -1
 }
 
-func removeWorldLock(role *model.Role, seq int64) bool {
-	idx := worldLockIndex(role.WorldLocks, seq)
-	if idx < 0 {
-		return false
+// removeWorldLockAt 释放指定锁并回退 Locked 计数；调用方负责持久化与失败回滚。
+func removeWorldLockAt(role *model.Role, idx int) {
+	if idx < 0 || idx >= len(role.WorldLocks) {
+		return
 	}
 	for _, u := range role.WorldLocks[idx].Units {
 		i := worldUnitIndex(role.WorldUnits, u.UnitID)
@@ -376,5 +412,14 @@ func removeWorldLock(role *model.Role, seq int64) bool {
 		}
 	}
 	role.WorldLocks = append(role.WorldLocks[:idx], role.WorldLocks[idx+1:]...)
+}
+
+// removeWorldLock 兼容按 clientSeq 释放的旧路径。
+func removeWorldLock(role *model.Role, seq int64) bool {
+	idx := worldLockIndex(role.WorldLocks, seq)
+	if idx < 0 {
+		return false
+	}
+	removeWorldLockAt(role, idx)
 	return true
 }

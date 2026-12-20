@@ -789,6 +789,24 @@
             }
           ],
           "scalar": "int32"
+        },
+        {
+          "kind": "scalar",
+          "name": "monster_count",
+          "number": 17,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
         }
       ]
     },
@@ -821,6 +839,7 @@
             "string": true,
             "values": {
               "fort": "fort",
+              "monster": "monster",
               "neutral_city": "neutral_city",
               "resource": "resource"
             }
@@ -836,7 +855,7 @@
               "name": "string"
             },
             {
-              "args": "fort=fort,resource=resource,neutral_city=neutral_city",
+              "args": "fort=fort,resource=resource,neutral_city=neutral_city,monster=monster",
               "name": "ops"
             },
             {
@@ -984,6 +1003,24 @@
           "repeated": true,
           "required": false,
           "rules": []
+        },
+        {
+          "kind": "scalar",
+          "name": "respawn_ms",
+          "number": 12,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
         }
       ]
     },

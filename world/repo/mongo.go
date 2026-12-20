@@ -21,6 +21,7 @@ const (
 	tileCollection          = "world_tiles"
 	cityCollection          = "world_cities"
 	marchCollection         = "world_marches"
+	rallyCollection         = "world_rallies"
 	battleCollection        = "world_battles"
 	outboxCollection        = "world_outbox"
 	battleCommandCollection = "world_battle_commands"
@@ -34,6 +35,7 @@ type Mongo struct {
 	tiles          *mongodrv.Collection
 	cities         *mongodrv.Collection
 	marches        *mongodrv.Collection
+	rallies        *mongodrv.Collection
 	battles        *mongodrv.Collection
 	outbox         *mongodrv.Collection
 	battleCommands *mongodrv.Collection
@@ -53,6 +55,7 @@ func NewMongo(db *mongodrv.Database, kv *coreredis.Client, retentionDays int32) 
 		tiles:          db.Collection(tileCollection),
 		cities:         db.Collection(cityCollection),
 		marches:        db.Collection(marchCollection),
+		rallies:        db.Collection(rallyCollection),
 		battles:        db.Collection(battleCollection),
 		outbox:         db.Collection(outboxCollection),
 		battleCommands: db.Collection(battleCommandCollection),
@@ -108,6 +111,22 @@ func (r *Mongo) EnsureIndexes(ctx context.Context) error {
 		mongodrv.IndexModel{
 			Keys:    bson.D{{Key: "world_id", Value: 1}, {Key: "state", Value: 1}, {Key: "arrive_at_ms", Value: 1}},
 			Options: options.Index().SetName("world_march_due"),
+		},
+	); err != nil {
+		return err
+	}
+	if err := dbmongo.Ensure(ctx, r.rallies,
+		mongodrv.IndexModel{
+			Keys:    bson.D{{Key: "rally_id", Value: 1}},
+			Options: options.Index().SetName("world_rally_uq").SetUnique(true),
+		},
+		mongodrv.IndexModel{
+			Keys:    bson.D{{Key: "world_id", Value: 1}, {Key: "state", Value: 1}, {Key: "expire_at_ms", Value: 1}},
+			Options: options.Index().SetName("world_rally_state_expire"),
+		},
+		mongodrv.IndexModel{
+			Keys:    bson.D{{Key: "world_id", Value: 1}, {Key: "members.role_id", Value: 1}, {Key: "state", Value: 1}},
+			Options: options.Index().SetName("world_rally_member_state"),
 		},
 	); err != nil {
 		return err
@@ -348,6 +367,38 @@ func (r *Mongo) CacheMarch(ctx context.Context, march *model.March) error {
 // DeleteMarchCache 删除行军快照。
 func (r *Mongo) DeleteMarchCache(ctx context.Context, worldID, marchID int64) error {
 	return r.kv.Del(ctx, fmt.Sprintf("mgame:world:{%d}:march:%d", worldID, marchID))
+}
+
+// LoadActiveRallies 加载招募中/已发起的集结。
+func (r *Mongo) LoadActiveRallies(ctx context.Context, worldID int64) ([]model.Rally, error) {
+	return dbmongo.Find[model.Rally](ctx, r.rallies, bson.M{
+		"world_id": worldID,
+		"state":    bson.M{"$in": []int{int(model.RallyRecruiting), int(model.RallyLaunched)}},
+	})
+}
+
+// GetRally 按 rally_id 读取集结。
+func (r *Mongo) GetRally(ctx context.Context, worldID, rallyID int64) (*model.Rally, bool, error) {
+	rally, ok, err := dbmongo.Get[model.Rally](ctx, r.rallies, bson.M{"world_id": worldID, "rally_id": rallyID})
+	if err != nil || !ok {
+		return nil, ok, err
+	}
+	return &rally, true, nil
+}
+
+// SaveRally 按 rally_id upsert。
+func (r *Mongo) SaveRally(ctx context.Context, rally *model.Rally) error {
+	if rally == nil {
+		return nil
+	}
+	_, err := dbmongo.Upsert(ctx, r.rallies, bson.M{"rally_id": rally.RallyID}, bson.M{"$set": rally})
+	return err
+}
+
+// DeleteRally 删除集结文档。
+func (r *Mongo) DeleteRally(ctx context.Context, worldID, rallyID int64) error {
+	_, err := dbmongo.DeleteOne(ctx, r.rallies, bson.M{"world_id": worldID, "rally_id": rallyID})
+	return err
 }
 
 // LoadActiveBattles 加载运行中战斗。

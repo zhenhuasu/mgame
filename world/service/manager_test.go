@@ -15,6 +15,8 @@ type fakeRepo struct {
 	tiles  map[int64]model.Tile
 	cities map[int64]model.City
 	meta   *model.WorldMeta
+	// nextID 非 0 时按自增返回 ID；为 0 保持旧的固定返回 1 行为兼容既有测试。
+	nextID int64
 }
 
 func newFakeRepo() *fakeRepo {
@@ -178,7 +180,13 @@ func TestViewportAndTileDetail(t *testing.T) {
 	}
 }
 
-func (r *fakeRepo) NextID(context.Context, int64, string) (int64, error) { return 1, nil }
+func (r *fakeRepo) NextID(context.Context, int64, string) (int64, error) {
+	if r.nextID != 0 {
+		r.nextID++
+		return r.nextID, nil
+	}
+	return 1, nil
+}
 func (r *fakeRepo) LoadActiveMarches(context.Context, int64) ([]model.March, error) {
 	return nil, nil
 }
@@ -191,6 +199,14 @@ func (r *fakeRepo) LoadActiveBattles(context.Context, int64) ([]model.Battle, er
 func (r *fakeRepo) GetBattle(context.Context, int64, int64) (*model.Battle, bool, error) {
 	return nil, false, nil
 }
+
+// Rally 仓储方法仅用于满足接口；当前测试不校验集结持久化。
+func (r *fakeRepo) LoadActiveRallies(context.Context, int64) ([]model.Rally, error) { return nil, nil }
+func (r *fakeRepo) GetRally(context.Context, int64, int64) (*model.Rally, bool, error) {
+	return nil, false, nil
+}
+func (r *fakeRepo) SaveRally(context.Context, *model.Rally) error                 { return nil }
+func (r *fakeRepo) DeleteRally(context.Context, int64, int64) error               { return nil }
 func (r *fakeRepo) SaveBattle(context.Context, *model.Battle) error               { return nil }
 func (r *fakeRepo) CacheBattle(context.Context, *model.Battle) error              { return nil }
 func (r *fakeRepo) DeleteBattleCache(context.Context, int64, int64) error         { return nil }

@@ -98,9 +98,27 @@ func (s *store) Tile(tileID int64) *model.Tile {
 	if tile == nil {
 		return nil
 	}
-	copyTile := *tile
-	copyTile.Garrison = append([]model.UnitStack(nil), tile.Garrison...)
+	copyTile := cloneTileValue(tile)
 	return &copyTile
+}
+
+func cloneTileValue(tile *model.Tile) model.Tile {
+	c := *tile
+	c.Garrison = append([]model.UnitStack(nil), tile.Garrison...)
+	c.Garrisons = cloneGarrisons(tile.Garrisons)
+	return c
+}
+
+func cloneGarrisons(in []model.GarrisonEntry) []model.GarrisonEntry {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]model.GarrisonEntry, len(in))
+	for i := range in {
+		out[i] = in[i]
+		out[i].Units = append([]model.UnitStack(nil), in[i].Units...)
+	}
+	return out
 }
 
 // Chunk 返回指定 chunk 的动态地块副本与版本号。
@@ -111,8 +129,7 @@ func (s *store) Chunk(chunkID int64) ([]model.Tile, uint32) {
 	chunk := shard.chunks[chunkID]
 	out := make([]model.Tile, 0, len(chunk))
 	for _, tile := range chunk {
-		copyTile := *tile
-		copyTile.Garrison = append([]model.UnitStack(nil), tile.Garrison...)
+		copyTile := cloneTileValue(tile)
 		out = append(out, copyTile)
 	}
 	return out, shard.chunkVersions[chunkID]
@@ -136,8 +153,7 @@ func (s *store) allTiles() []model.Tile {
 	for _, shard := range s.shards {
 		shard.mu.RLock()
 		for _, t := range shard.tilesByID {
-			copyTile := *t
-			copyTile.Garrison = append([]model.UnitStack(nil), t.Garrison...)
+			copyTile := cloneTileValue(t)
 			out = append(out, copyTile)
 		}
 		shard.mu.RUnlock()
@@ -151,8 +167,7 @@ func (s *store) PutTile(tile *model.Tile) {
 		return
 	}
 	shard := s.shardForChunk(tile.ChunkID)
-	copyTile := *tile
-	copyTile.Garrison = append([]model.UnitStack(nil), tile.Garrison...)
+	copyTile := cloneTileValue(tile)
 	shard.mu.Lock()
 	chunk, ok := shard.chunks[tile.ChunkID]
 	if !ok {

@@ -10,6 +10,7 @@ type Object struct {
 	ResourceStockMax   int64
 	ResourceRegenPerHr int64
 	ProtectMS          int64
+	RespawnMS          int64
 	NPCUnits           []UnitStack
 	X                  int32
 	Z                  int32

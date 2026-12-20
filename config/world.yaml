@@ -70,6 +70,12 @@ march:
   maxUnitsPerSide: 20
   collectMaxMs: 21600000
 
+# 集结（Rally）默认值见 config/world.go
+rally:
+  maxPerRole: 4
+  maxMembers: 5
+  recruitTtlSeconds: 600
+
 battle:
   tickMs: 200
   maxDurationSeconds: 1800

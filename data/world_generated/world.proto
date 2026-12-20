@@ -21,6 +21,7 @@ message World {
   int32 neutral_city_count = 14;
   int32 object_min_spacing = 15;
   int32 object_spawn_clear_radius = 16;
+  int32 monster_count = 17;
 }
 
 message WorldTable {

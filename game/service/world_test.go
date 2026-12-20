@@ -106,3 +106,43 @@ func TestWorldBattleRewardIdempotent(t *testing.T) {
 		t.Fatalf("currencies=%+v", role.Currencies)
 	}
 }
+
+// TestWorldUnitsLockIDAndRallyLeave 验证新 LockID 锁定、结算兜底和集结离开解锁。
+func TestWorldUnitsLockIDAndRallyLeave(t *testing.T) {
+	role := &model.Role{ID: 7, Account: "a", Name: "r", WorldUnits: []model.RoleWorldUnit{
+		{UnitID: 1001, Count: 50},
+	}}
+	m, _ := newWorldTestManager(role)
+	ctx := context.Background()
+	if err := m.LockWorldUnitsWithID(ctx, 1, role.ID, 0, "rally-lock-1", 99, []*pb.UnitStack{{UnitId: 1001, Count: 20}}); err != nil {
+		t.Fatalf("lock by id: %v", err)
+	}
+	// 相同 LockID 重发应幂等，不重复扣减 Locked。
+	if err := m.LockWorldUnitsWithID(ctx, 1, role.ID, 0, "rally-lock-1", 99, []*pb.UnitStack{{UnitId: 1001, Count: 20}}); err != nil {
+		t.Fatalf("idempotent lock: %v", err)
+	}
+	if role.WorldUnits[0].Locked != 20 {
+		t.Fatalf("locked=%d want 20", role.WorldUnits[0].Locked)
+	}
+	ev := &pb.WorldEvent{EventId: 9001, Type: pb.WorldEventType_WORLD_EVENT_RALLY_LEFT,
+		LockId: "rally-lock-1", RallyId: 99}
+	if err := m.ApplyWorldEvent(ctx, role.ID, ev); err != nil {
+		t.Fatalf("apply rally left: %v", err)
+	}
+	if role.WorldUnits[0].Locked != 0 || len(role.WorldLocks) != 0 {
+		t.Fatalf("lock not released: units=%+v locks=%+v", role.WorldUnits, role.WorldLocks)
+	}
+	// 再锁并使用不同 clientSeq 的 RETURN 事件，应回退按 LockID 结算。
+	if err := m.LockWorldUnitsWithID(ctx, 1, role.ID, 555, "march-lock-2", 0, []*pb.UnitStack{{UnitId: 1001, Count: 10}}); err != nil {
+		t.Fatal(err)
+	}
+	ret := &pb.WorldEvent{EventId: 9002, Type: pb.WorldEventType_WORLD_EVENT_RETURN,
+		ClientSeq: 556, LockId: "march-lock-2",
+		Return: &pb.WorldReturnResult{Survivors: []*pb.UnitStack{{UnitId: 1001, Count: 5}}}}
+	if err := m.ApplyWorldEvent(ctx, role.ID, ret); err != nil {
+		t.Fatalf("apply return by lock id: %v", err)
+	}
+	if len(role.WorldLocks) != 0 || role.WorldUnits[0].Count != 45 || role.WorldUnits[0].Locked != 0 {
+		t.Fatalf("bad settle: units=%+v locks=%+v", role.WorldUnits, role.WorldLocks)
+	}
+}

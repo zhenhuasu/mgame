@@ -65,15 +65,32 @@ func (m *Manager) cleanupGuild(ctx context.Context, guildID int64) error {
 	now := time.Now().UnixMilli()
 	for i := range tiles {
 		tile := tiles[i]
-		if tile.OwnerGuildID != guildID && tile.GarrisonGuildID != guildID {
+		m.ensureTileGarrison(&tile)
+		hasGuildGarrison := false
+		for _, g := range tile.Garrisons {
+			if g.GuildID == guildID {
+				hasGuildGarrison = true
+				break
+			}
+		}
+		if tile.OwnerGuildID != guildID && !hasGuildGarrison {
 			continue
 		}
 		isCity := m.store.CityRoleAt(tile.TileID) != 0
-		if tile.GarrisonGuildID == guildID {
-			tile.Garrison = nil
-			tile.GarrisonRoleID = 0
-			tile.GarrisonGuildID = 0
-			tile.StateFlags &^= 1
+		if hasGuildGarrison {
+			// 只移除解散公会的驻军账本项，保留 NPC 与个人驻军，避免误伤其他归属。
+			kept := tile.Garrisons[:0]
+			for _, g := range tile.Garrisons {
+				if g.GuildID != guildID {
+					kept = append(kept, g)
+				}
+			}
+			tile.Garrisons = kept
+			// 先同步旧字段再判断，避免 NormalizeGarrison 把刚清空的旧 Garrison 又迁移回来。
+			tile.SyncLegacyGarrison()
+			if len(tile.Garrisons) == 0 {
+				tile.StateFlags &^= 1
+			}
 		}
 		tile.OwnerGuildID = 0
 		if !isCity {

@@ -432,6 +432,7 @@ func cloneTile(tile *model.Tile) *model.Tile {
 	}
 	c := *tile
 	c.Garrison = append([]model.UnitStack(nil), tile.Garrison...)
+	c.Garrisons = cloneGarrisons(tile.Garrisons)
 	return &c
 }
 

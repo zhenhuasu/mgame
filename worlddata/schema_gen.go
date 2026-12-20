@@ -792,6 +792,24 @@ const generatedSchemaJSON = `{
             }
           ],
           "scalar": "int32"
+        },
+        {
+          "kind": "scalar",
+          "name": "monster_count",
+          "number": 17,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int32"
         }
       ]
     },
@@ -824,6 +842,7 @@ const generatedSchemaJSON = `{
             "string": true,
             "values": {
               "fort": "fort",
+              "monster": "monster",
               "neutral_city": "neutral_city",
               "resource": "resource"
             }
@@ -839,7 +858,7 @@ const generatedSchemaJSON = `{
               "name": "string"
             },
             {
-              "args": "fort=fort,resource=resource,neutral_city=neutral_city",
+              "args": "fort=fort,resource=resource,neutral_city=neutral_city,monster=monster",
               "name": "ops"
             },
             {
@@ -987,6 +1006,24 @@ const generatedSchemaJSON = `{
           "repeated": true,
           "required": false,
           "rules": []
+        },
+        {
+          "kind": "scalar",
+          "name": "respawn_ms",
+          "number": 12,
+          "repeated": false,
+          "required": true,
+          "rules": [
+            {
+              "args": "",
+              "name": "required"
+            },
+            {
+              "args": "0",
+              "name": "min"
+            }
+          ],
+          "scalar": "int64"
         }
       ]
     },
@@ -1312,6 +1349,7 @@ const (
 	WorldObjectKindFort        WorldObjectKind = "fort"
 	WorldObjectKindResource    WorldObjectKind = "resource"
 	WorldObjectKindNeutralCity WorldObjectKind = "neutral_city"
+	WorldObjectKindMonster     WorldObjectKind = "monster"
 )
 
 func WorldObjectKindFrom(v string) (WorldObjectKind, bool) {
@@ -1322,6 +1360,8 @@ func WorldObjectKindFrom(v string) (WorldObjectKind, bool) {
 		return WorldObjectKindResource, true
 	case "neutral_city":
 		return WorldObjectKindNeutralCity, true
+	case "monster":
+		return WorldObjectKindMonster, true
 	}
 	return "", false
 }
@@ -1339,6 +1379,8 @@ func (v WorldObjectKind) String() string {
 		return "resource"
 	case WorldObjectKindNeutralCity:
 		return "neutral_city"
+	case WorldObjectKindMonster:
+		return "monster"
 	}
 	return ""
 }

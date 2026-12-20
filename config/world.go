@@ -52,6 +52,7 @@ type World struct {
 	Data WorldDataConfig `yaml:"data"`
 	// 行军/战斗/采集参数
 	March  WorldMarch  `yaml:"march"`
+	Rally  WorldRally  `yaml:"rally"`
 	Battle WorldBattle `yaml:"battle"`
 	Replay WorldReplay `yaml:"replay"`
 	// world → game 可靠事件 outbox 参数
@@ -65,6 +66,13 @@ type WorldMarch struct {
 	MaxPathSteps    int32 `yaml:"maxPathSteps"`
 	MaxUnitsPerSide int32 `yaml:"maxUnitsPerSide"`
 	CollectMaxMs    int64 `yaml:"collectMaxMs"`
+}
+
+// WorldRally 集结相关参数。
+type WorldRally struct {
+	MaxPerRole        int32 `yaml:"maxPerRole"`
+	MaxMembers        int32 `yaml:"maxMembers"`
+	RecruitTTLSeconds int64 `yaml:"recruitTtlSeconds"`
 }
 
 // WorldBattle 实时战斗参数。
@@ -113,6 +121,18 @@ func (m *WorldMarch) ApplyDefaults() {
 	}
 	if m.CollectMaxMs <= 0 {
 		m.CollectMaxMs = 6 * 60 * 60 * 1000
+	}
+}
+
+func (r *WorldRally) ApplyDefaults() {
+	if r.MaxPerRole <= 0 {
+		r.MaxPerRole = 4
+	}
+	if r.MaxMembers <= 0 {
+		r.MaxMembers = 5
+	}
+	if r.RecruitTTLSeconds <= 0 {
+		r.RecruitTTLSeconds = 600
 	}
 }
 
@@ -198,6 +218,7 @@ func LoadWorld(path string) (*World, error) {
 	cfg.Registry.ApplyDefaults()
 	cfg.Mongo.ApplyDefaults()
 	cfg.March.ApplyDefaults()
+	cfg.Rally.ApplyDefaults()
 	cfg.Battle.ApplyDefaults()
 	cfg.Replay.ApplyDefaults()
 	cfg.Outbox.ApplyDefaults()

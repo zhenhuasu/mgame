@@ -27,6 +27,7 @@ message WorldObject {
   repeated WorldObjectNpcUnits npc_units = 9;
   int32 spawn_weight = 10;
   repeated WorldObjectBattleRewards battle_rewards = 11;
+  int64 respawn_ms = 12;
 }
 
 message WorldObjectTable {

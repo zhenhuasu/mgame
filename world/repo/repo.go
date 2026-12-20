@@ -37,6 +37,10 @@ type Repo interface {
 	SaveMarch(ctx context.Context, march *model.March) error
 	CacheMarch(ctx context.Context, march *model.March) error
 	DeleteMarchCache(ctx context.Context, worldID, marchID int64) error
+	LoadActiveRallies(ctx context.Context, worldID int64) ([]model.Rally, error)
+	GetRally(ctx context.Context, worldID, rallyID int64) (*model.Rally, bool, error)
+	SaveRally(ctx context.Context, rally *model.Rally) error
+	DeleteRally(ctx context.Context, worldID, rallyID int64) error
 	LoadActiveBattles(ctx context.Context, worldID int64) ([]model.Battle, error)
 	GetBattle(ctx context.Context, worldID, battleID int64) (*model.Battle, bool, error)
 	SaveBattle(ctx context.Context, battle *model.Battle) error

@@ -34,6 +34,7 @@ type Object struct {
 	ResourceStockMax   int64
 	ResourceRegenPerHr int64
 	ProtectMS          int64
+	RespawnMS          int64
 	NPCUnits           []NPCUnit
 	X                  int32
 	Z                  int32
@@ -63,7 +64,7 @@ func (g *Generator) placeObjects(world *worldpb.World, templates []*worldpb.Worl
 		g.objectHash = hashObjects(nil)
 		return nil
 	}
-	var resources, forts, cities []*worldpb.WorldObject
+	var resources, forts, cities, monsters []*worldpb.WorldObject
 	for _, tpl := range templates {
 		if tpl == nil {
 			continue
@@ -75,6 +76,8 @@ func (g *Generator) placeObjects(world *worldpb.World, templates []*worldpb.Worl
 			forts = append(forts, tpl)
 		case "neutral_city":
 			cities = append(cities, tpl)
+		case "monster":
+			monsters = append(monsters, tpl)
 		default:
 			return fmt.Errorf("world object %d: unknown kind %q", tpl.Id, tpl.Kind)
 		}
@@ -87,6 +90,9 @@ func (g *Generator) placeObjects(world *worldpb.World, templates []*worldpb.Worl
 	}
 	if len(cities) == 0 && world.NeutralCityCount > 0 {
 		return fmt.Errorf("neutral_city_count=%d but no neutral_city templates", world.NeutralCityCount)
+	}
+	if len(monsters) == 0 && world.MonsterCount > 0 {
+		return fmt.Errorf("monster_count=%d but no monster templates", world.MonsterCount)
 	}
 
 	spacing := world.ObjectMinSpacing
@@ -131,6 +137,7 @@ func (g *Generator) placeObjects(world *worldpb.World, templates []*worldpb.Worl
 	place(world.ResourceNodeCount, resources)
 	place(world.FortCount, forts)
 	place(world.NeutralCityCount, cities)
+	place(world.MonsterCount, monsters)
 
 	sort.Slice(g.objects, func(i, j int) bool { return g.objects[i].TileID < g.objects[j].TileID })
 	g.objectHash = hashObjects(g.objects)
@@ -158,6 +165,7 @@ func objectFromTemplate(tpl *worldpb.WorldObject, x, z, chunkSize int32) Object 
 		ResourceStockMax:   tpl.ResourceStockMax,
 		ResourceRegenPerHr: tpl.ResourceRegenPerHour,
 		ProtectMS:          tpl.ProtectMs,
+		RespawnMS:          tpl.RespawnMs,
 		X:                  x,
 		Z:                  z,
 		TileID:             objectTileID(x, z),

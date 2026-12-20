@@ -122,6 +122,11 @@ func main() {
 			MaxUnitsPerSide: cfg.March.MaxUnitsPerSide,
 			CollectMaxMs:    cfg.March.CollectMaxMs,
 		},
+		Rally: service.WorldRallyOptions{
+			MaxPerRole:        cfg.Rally.MaxPerRole,
+			MaxMembers:        cfg.Rally.MaxMembers,
+			RecruitTTLSeconds: cfg.Rally.RecruitTTLSeconds,
+		},
 		Battle: service.BattleOptions{
 			TickMs:                 cfg.Battle.TickMs,
 			MaxDuration:            time.Duration(cfg.Battle.MaxDurationS) * time.Second,

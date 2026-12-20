@@ -396,6 +396,7 @@ enum WorldEventType {
   WORLD_EVENT_MARCH_FAILED = 5;
   WORLD_EVENT_REINFORCE   = 6;
   WORLD_EVENT_WITHDRAW    = 7;
+  WORLD_EVENT_RALLY_LEFT  = 8;
 }
 
 message WorldBattleResult {
@@ -446,6 +447,10 @@ message WorldEvent {
   WorldReturnResult return        = 14;
   repeated UnitStack transferred  = 15;
   int64             client_seq    = 16;
+  string            lock_id       = 17;
+  int64             rally_id      = 18;
+  int64             participant_id = 19;
+  string            settlement_key = 20;
 }
 
 message WorldEventAck {

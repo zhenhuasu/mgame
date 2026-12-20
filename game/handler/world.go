@@ -30,6 +30,12 @@ func registerWorldHandlers(h *Handler) {
 	h.registerAuthed(&pb.BattleReplayReq{}, h.onBattleReplay)
 	h.registerAuthed(&pb.BattleSpectateReq{}, h.onBattleSpectate)
 	h.registerAuthed(&pb.WorldUnitListReq{}, h.onWorldUnitList)
+	h.registerAuthed(&pb.RallyCreateReq{}, h.onRallyCreate)
+	h.registerAuthed(&pb.RallyJoinReq{}, h.onRallyJoin)
+	h.registerAuthed(&pb.RallyLeaveReq{}, h.onRallyLeave)
+	h.registerAuthed(&pb.RallyLaunchReq{}, h.onRallyLaunch)
+	h.registerAuthed(&pb.RallyCancelReq{}, h.onRallyCancel)
+	h.registerAuthed(&pb.RallyListReq{}, h.onRallyList)
 }
 
 // onWorldUnitList 本地返回角色世界部队（不依赖 world 在线）。
@@ -64,8 +70,12 @@ func (h *Handler) onMarchCreate(ev cellnet.Event, rc svcproc.TransmitContext) {
 	if req.ClientSeq == 0 {
 		req.ClientSeq = nextWorldClientSeq()
 	}
+	if req.LockId == "" {
+		// 稳定 LockID 同时承担旧 client_seq 结算的兜底键；显式传入的由客户端/上层幂等复用。
+		req.LockId = fmt.Sprintf("march:%d:%d", role.ID, req.ClientSeq)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	err := h.mgr.LockWorldUnits(ctx, rc.UID, role.ID, req.ClientSeq, req.Units)
+	err := h.mgr.LockWorldUnitsWithID(ctx, rc.UID, role.ID, req.ClientSeq, req.LockId, 0, req.Units)
 	cancel()
 	if err != nil {
 		log.Warnf("lock world units uid=%d role=%d seq=%d: %v", rc.UID, role.ID, req.ClientSeq, err)
@@ -93,6 +103,110 @@ func (h *Handler) unlockWorldUnits(uid, roleID, clientSeq int64) {
 	if err := h.mgr.UnlockWorldUnits(ctx, uid, roleID, clientSeq); err != nil {
 		log.Warnf("unlock world units uid=%d role=%d seq=%d: %v", uid, roleID, clientSeq, err)
 	}
+}
+
+// onRallyCreate 锁定队长部队并转发创建集结；发送失败立即释放锁。
+func (h *Handler) onRallyCreate(ev cellnet.Event, rc svcproc.TransmitContext) {
+	req := ev.Message().(*pb.RallyCreateReq)
+	role, ok := h.requireRole(ev.Session(), rc, errAckRallyCreate)
+	if !ok {
+		return
+	}
+	if len(req.Units) == 0 {
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckRallyCreate("units required"))
+		return
+	}
+	if req.ClientSeq == 0 {
+		req.ClientSeq = nextWorldClientSeq()
+	}
+	if req.LockId == "" {
+		req.LockId = fmt.Sprintf("rally:%d:%d", role.ID, req.ClientSeq)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	err := h.mgr.LockWorldUnitsWithID(ctx, rc.UID, role.ID, req.ClientSeq, req.LockId, 0, req.Units)
+	cancel()
+	if err != nil {
+		log.Warnf("lock rally create units uid=%d role=%d seq=%d: %v", rc.UID, role.ID, req.ClientSeq, err)
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckRallyCreate(err.Error()))
+		return
+	}
+	data, meta, err := codec.EncodeMessage(req, nil)
+	if err != nil || h.world == nil {
+		h.unlockWorldUnits(rc.UID, role.ID, req.ClientSeq)
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckRallyCreate("world unavailable"))
+		return
+	}
+	if !h.world.Send(&pb.Transmit{
+		Uid: rc.UID, RoleId: role.ID, RoleName: role.Name, RoleLevel: role.Level,
+		MsgId: uint32(meta.ID), Payload: data,
+	}) {
+		h.unlockWorldUnits(rc.UID, role.ID, req.ClientSeq)
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckRallyCreate("world unavailable"))
+	}
+}
+
+// onRallyJoin 锁定成员部队并转发加入集结；失败立即解锁，成功由 world 事件结算解锁。
+func (h *Handler) onRallyJoin(ev cellnet.Event, rc svcproc.TransmitContext) {
+	req := ev.Message().(*pb.RallyJoinReq)
+	role, ok := h.requireRole(ev.Session(), rc, errAckRallyJoin)
+	if !ok {
+		return
+	}
+	if len(req.Units) == 0 {
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckRallyJoin("units required"))
+		return
+	}
+	if req.ClientSeq == 0 {
+		req.ClientSeq = nextWorldClientSeq()
+	}
+	if req.LockId == "" {
+		req.LockId = fmt.Sprintf("rally:%d:%d:%d", req.RallyId, role.ID, req.ClientSeq)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	err := h.mgr.LockWorldUnitsWithID(ctx, rc.UID, role.ID, req.ClientSeq, req.LockId, req.RallyId, req.Units)
+	cancel()
+	if err != nil {
+		log.Warnf("lock rally join units uid=%d role=%d rally=%d seq=%d: %v", rc.UID, role.ID, req.RallyId, req.ClientSeq, err)
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckRallyJoin(err.Error()))
+		return
+	}
+	data, meta, err := codec.EncodeMessage(req, nil)
+	if err != nil || h.world == nil {
+		h.unlockWorldUnits(rc.UID, role.ID, req.ClientSeq)
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckRallyJoin("world unavailable"))
+		return
+	}
+	if !h.world.Send(&pb.Transmit{
+		Uid: rc.UID, RoleId: role.ID, RoleName: role.Name, RoleLevel: role.Level,
+		MsgId: uint32(meta.ID), Payload: data,
+	}) {
+		h.unlockWorldUnits(rc.UID, role.ID, req.ClientSeq)
+		h.replyForwardS2C(ev.Session(), rc.UID, errAckRallyJoin("world unavailable"))
+	}
+}
+
+// onRallyLeave 离开招募中的集结；部队锁由 world RALLY_LEFT 事件释放。
+func (h *Handler) onRallyLeave(ev cellnet.Event, rc svcproc.TransmitContext) {
+	req := ev.Message().(*pb.RallyLeaveReq)
+	h.forwardRoleMessage(ev.Session(), rc, req, errAckRallyLeave, h.worldSender(), "world unavailable")
+}
+
+// onRallyLaunch 发起集结，队伍由已锁定的成员汇总生成队长 March。
+func (h *Handler) onRallyLaunch(ev cellnet.Event, rc svcproc.TransmitContext) {
+	req := ev.Message().(*pb.RallyLaunchReq)
+	h.forwardRoleMessage(ev.Session(), rc, req, errAckRallyLaunch, h.worldSender(), "world unavailable")
+}
+
+// onRallyCancel 取消集结；已发起的由 world 逐成员返程事件解锁。
+func (h *Handler) onRallyCancel(ev cellnet.Event, rc svcproc.TransmitContext) {
+	req := ev.Message().(*pb.RallyCancelReq)
+	h.forwardRoleMessage(ev.Session(), rc, req, errAckRallyCancel, h.worldSender(), "world unavailable")
+}
+
+// onRallyList 返回活跃集结列表。
+func (h *Handler) onRallyList(ev cellnet.Event, rc svcproc.TransmitContext) {
+	req := ev.Message().(*pb.RallyListReq)
+	h.forwardRoleMessage(ev.Session(), rc, req, errAckRallyList, h.worldSender(), "world unavailable")
 }
 
 func nextWorldClientSeq() int64 {
@@ -259,6 +373,30 @@ func (h *Handler) ResyncWorldCities() {
 			return
 		}
 	}
+}
+
+func errAckRallyCreate(reason string) interface{} {
+	return &pb.RallyCreateAck{Code: 1, Reason: reason}
+}
+
+func errAckRallyJoin(reason string) interface{} {
+	return &pb.RallyJoinAck{Code: 1, Reason: reason}
+}
+
+func errAckRallyLeave(reason string) interface{} {
+	return &pb.RallyLeaveAck{Code: 1, Reason: reason}
+}
+
+func errAckRallyLaunch(reason string) interface{} {
+	return &pb.RallyLaunchAck{Code: 1, Reason: reason}
+}
+
+func errAckRallyCancel(reason string) interface{} {
+	return &pb.RallyCancelAck{Code: 1, Reason: reason}
+}
+
+func errAckRallyList(reason string) interface{} {
+	return &pb.RallyListAck{Code: 1, Reason: reason}
 }
 
 func errAckWorldSync(reason string) interface{} {
