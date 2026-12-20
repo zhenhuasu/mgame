@@ -27,6 +27,15 @@ func battleUnit(id, roleID int64, side model.BattleSide, count int64, hp int64) 
 	}
 }
 
+// finishBattleForTest 通过战斗服务完成终结并把结果交给根包异步编排入口。
+func finishBattleForTest(m *Manager, b *model.Battle, winner int32, now int64) {
+	m.mu.Lock()
+	m.battleSvc.PutLocked(b)
+	out := m.battleSvc.FinalizeLocked(context.Background(), b, winner, now)
+	m.mu.Unlock()
+	m.OnBattleFinished(context.Background(), out)
+}
+
 // TestBattleFinishDrawPreservesGarrison 验证平局不按战损清空/改写驻军，且每个参战角色独立结算。
 func TestBattleFinishDrawPreservesGarrison(t *testing.T) {
 	m := newBattleTestManager(t)
@@ -51,11 +60,7 @@ func TestBattleFinishDrawPreservesGarrison(t *testing.T) {
 		},
 		Defender: []model.BattleUnit{battleUnit(3, 0, model.SideDefender, 1, 10)},
 	}
-	m.mu.Lock()
-	m.battles[b.BattleID] = b
-	m.battleShards[m.battleShardIndex(b.BattleID)][b.BattleID] = struct{}{}
-	m.finishBattleLocked(context.Background(), b, nil, 0, 1000)
-	m.mu.Unlock()
+	finishBattleForTest(m, b, 0, 1000)
 
 	got := m.store.Tile(tile.TileID)
 	if len(got.Garrisons) != len(original) {
@@ -81,9 +86,7 @@ func TestBattleFinishDrawPreservesGarrison(t *testing.T) {
 	}
 	// 重复结算必须幂等，不能再次改动驻军或事件。
 	before := len(notifier.events)
-	m.mu.Lock()
-	m.finishBattleLocked(context.Background(), b, nil, 0, 2000)
-	m.mu.Unlock()
+	finishBattleForTest(m, b, 0, 2000)
 	if len(notifier.events) != before {
 		t.Fatalf("duplicate finish dispatched events: %d -> %d", before, len(notifier.events))
 	}
@@ -126,11 +129,7 @@ func TestBattleFinishMultiAttackerRewards(t *testing.T) {
 		Defender: []model.BattleUnit{battleUnit(3, 0, model.SideDefender, 0, 0)},
 	}
 	// 记录初始驻军，验证 NPC 全灭后重建为空。
-	m.mu.Lock()
-	m.battles[b.BattleID] = b
-	m.battleShards[m.battleShardIndex(b.BattleID)][b.BattleID] = struct{}{}
-	m.finishBattleLocked(context.Background(), b, nil, 1, 1000)
-	m.mu.Unlock()
+	finishBattleForTest(m, b, 1, 1000)
 	if got := m.store.Tile(tile.TileID); len(got.Garrisons) != 0 {
 		t.Fatalf("NPC defeated but garrison remains: %+v", got.Garrisons)
 	}
@@ -180,11 +179,7 @@ func TestBattleFinishDefenderRebuildsGarrisons(t *testing.T) {
 			battleUnit(3, 3001, model.SideDefender, 1, 10),
 		},
 	}
-	m.mu.Lock()
-	m.battles[b.BattleID] = b
-	m.battleShards[m.battleShardIndex(b.BattleID)][b.BattleID] = struct{}{}
-	m.finishBattleLocked(context.Background(), b, nil, 2, 1000)
-	m.mu.Unlock()
+	finishBattleForTest(m, b, 2, 1000)
 	got := m.store.Tile(tile.TileID)
 	if len(got.Garrisons) != 2 {
 		t.Fatalf("garrisons=%+v want 2 entries", got.Garrisons)

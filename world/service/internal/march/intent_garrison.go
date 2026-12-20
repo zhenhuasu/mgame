@@ -1,4 +1,4 @@
-package service
+package march
 
 import (
 	"context"
@@ -11,21 +11,21 @@ type garrisonIntent struct {
 	noopIntent
 }
 
-func (garrisonIntent) ValidateCreate(_ *Manager, in *intentCreateInput) error {
-	return validateOwnedTarget(in.Tile, in.RoleID, in.GuildID)
+func (garrisonIntent) ValidateCreate(_ IntentEnv, in *IntentCreateInput) error {
+	return ValidateOwnedTarget(in.Tile, in.RoleID, in.GuildID)
 }
 
-func (garrisonIntent) OnArrive(ctx context.Context, m *Manager, march *model.March, tile *model.Tile, now int64) {
+func (garrisonIntent) OnArrive(ctx context.Context, env IntentEnv, march *model.March, tile *model.Tile, now int64) {
 	if tile == nil {
-		m.failMarch(ctx, march, now, "target gone")
+		env.FailMarch(ctx, march, now, "target gone")
 		return
 	}
-	m.ensureTileGarrison(tile)
-	if !m.targetMatches(march.Target, tile) || !sameTileOwner(tile, march.RoleID, march.GuildID) {
-		m.failMarch(ctx, march, now, "target changed")
+	env.EnsureTileGarrison(tile)
+	if !env.TargetMatches(march.Target, tile) || !SameTileOwner(tile, march.RoleID, march.GuildID) {
+		env.FailMarch(ctx, march, now, "target changed")
 		return
 	}
-	if tile.BattleID != 0 && m.joinBattleDefender(ctx, march, tile, now) {
+	if tile.BattleID != 0 && env.JoinBattleDefender(ctx, march, tile, now) {
 		return
 	}
 	for i := range march.Members {
@@ -34,7 +34,7 @@ func (garrisonIntent) OnArrive(ctx context.Context, m *Manager, march *model.Mar
 		if len(units) == 0 {
 			continue
 		}
-		m.addGarrisonEntry(tile, model.GarrisonEntry{
+		addGarrisonEntry(tile, model.GarrisonEntry{
 			RoleID: member.RoleID, GuildID: member.GuildID,
 			SourceMarchID: march.MarchID, LockID: member.LockID,
 			Units: units, JoinedAtMS: now,
@@ -43,13 +43,13 @@ func (garrisonIntent) OnArrive(ctx context.Context, m *Manager, march *model.Mar
 	tile.Version++
 	tile.UpdatedAtMS = now
 	tile.NormalizeGarrison()
-	m.saveTile(ctx, tile)
-	m.markChunkDirty(tile.ChunkID)
-	m.finishReinforce(ctx, march, nil, now)
+	env.SaveTile(ctx, tile)
+	env.MarkChunkDirty(tile.ChunkID)
+	env.FinishReinforce(ctx, march, nil, now)
 }
 
 // addGarrisonEntry 合并同角色同来源的账本项，避免同一次增援重复产生碎片。
-func (m *Manager) addGarrisonEntry(tile *model.Tile, entry model.GarrisonEntry) {
+func addGarrisonEntry(tile *model.Tile, entry model.GarrisonEntry) {
 	if tile == nil || len(entry.Units) == 0 {
 		return
 	}

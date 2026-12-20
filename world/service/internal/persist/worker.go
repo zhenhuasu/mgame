@@ -1,4 +1,5 @@
-package service
+// Package persist 提供 world 异步批量持久化 worker：合并高频战斗/回放写入并支持关键转换同步 flush。
+package persist
 
 import (
 	"context"
@@ -7,9 +8,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	logx "github.com/zhenhuasu/mgame/core/log"
 	"github.com/zhenhuasu/mgame/world/model"
 	"github.com/zhenhuasu/mgame/world/repo"
+	svcmetrics "github.com/zhenhuasu/mgame/world/service/internal/metrics"
 )
+
+// 保持原日志 logger 名，避免分包后运维查询规则变化。
+var log = logx.New("world.service")
 
 type persistJob struct {
 	tiles   []*model.Tile
@@ -18,8 +24,8 @@ type persistJob struct {
 	done    chan struct{}
 }
 
-// persistWorker 合并高频战斗/回放写入，关键状态仍可同步 flush。
-type persistWorker struct {
+// Worker 合并高频战斗/回放写入，关键状态仍可同步 flush。
+type Worker struct {
 	repo     repo.Repo
 	workers  int
 	batch    int
@@ -42,7 +48,8 @@ type persistWorker struct {
 	wg            sync.WaitGroup
 }
 
-func newPersistWorker(r repo.Repo, workers, batch int, interval time.Duration) *persistWorker {
+// New 创建持久化 worker；参数非法时按默认值兜底。
+func New(r repo.Repo, workers, batch int, interval time.Duration) *Worker {
 	if workers <= 0 {
 		workers = 1
 	}
@@ -52,7 +59,7 @@ func newPersistWorker(r repo.Repo, workers, batch int, interval time.Duration) *
 	if interval <= 0 {
 		interval = time.Second
 	}
-	return &persistWorker{
+	return &Worker{
 		repo:         r,
 		workers:      workers,
 		batch:        batch,
@@ -67,7 +74,8 @@ func newPersistWorker(r repo.Repo, workers, batch int, interval time.Duration) *
 	}
 }
 
-func (p *persistWorker) start(parent context.Context) {
+// Start 启动后台定时 flush 与写 worker；重复调用幂等。
+func (p *Worker) Start(parent context.Context) {
 	if p == nil || p.repo == nil {
 		return
 	}
@@ -83,7 +91,7 @@ func (p *persistWorker) start(parent context.Context) {
 	})
 }
 
-func (p *persistWorker) worker(ctx context.Context) {
+func (p *Worker) worker(ctx context.Context) {
 	defer p.wg.Done()
 	for {
 		select {
@@ -98,7 +106,7 @@ func (p *persistWorker) worker(ctx context.Context) {
 	}
 }
 
-func (p *persistWorker) loop(ctx context.Context) {
+func (p *Worker) loop(ctx context.Context) {
 	defer close(p.runDone)
 	t := time.NewTicker(p.interval)
 	defer t.Stop()
@@ -107,12 +115,13 @@ func (p *persistWorker) loop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			p.flush(ctx)
+			p.Flush(ctx)
 		}
 	}
 }
 
-func (p *persistWorker) markTile(tile *model.Tile) {
+// MarkTile 登记地块最新快照；旧版本不会覆盖队列中的新版本。
+func (p *Worker) MarkTile(tile *model.Tile) {
 	if p == nil || tile == nil {
 		return
 	}
@@ -122,11 +131,12 @@ func (p *persistWorker) markTile(tile *model.Tile) {
 		p.tiles[c.TileID] = c
 		p.latestTile[c.TileID] = c.Version
 	}
-	persistQueueDepth.Set(float64(len(p.tiles) + len(p.battles) + len(p.frames)))
+	svcmetrics.PersistQueueDepth.Set(float64(len(p.tiles) + len(p.battles) + len(p.frames)))
 	p.mu.Unlock()
 }
 
-func (p *persistWorker) markBattle(battle *model.Battle) {
+// MarkBattle 登记战斗最新快照；版本单调更新并压缩高频 tick 写入。
+func (p *Worker) MarkBattle(battle *model.Battle) {
 	if p == nil || battle == nil {
 		return
 	}
@@ -136,11 +146,12 @@ func (p *persistWorker) markBattle(battle *model.Battle) {
 		p.battles[c.BattleID] = c
 		p.latestBattle[c.BattleID] = c.Version
 	}
-	persistQueueDepth.Set(float64(len(p.tiles) + len(p.battles) + len(p.frames)))
+	svcmetrics.PersistQueueDepth.Set(float64(len(p.tiles) + len(p.battles) + len(p.frames)))
 	p.mu.Unlock()
 }
 
-func (p *persistWorker) markFrame(frame *model.BattleReplayFrame) {
+// MarkFrame 登记战斗回放帧；同战斗同 tick 仅保留最新快照。
+func (p *Worker) MarkFrame(frame *model.BattleReplayFrame) {
 	if p == nil || frame == nil {
 		return
 	}
@@ -148,12 +159,13 @@ func (p *persistWorker) markFrame(frame *model.BattleReplayFrame) {
 	c.Snapshot = append([]byte(nil), frame.Snapshot...)
 	p.mu.Lock()
 	p.frames[fmt.Sprintf("%d:%d", c.BattleID, c.Tick)] = &c
-	persistQueueDepth.Set(float64(len(p.tiles) + len(p.battles) + len(p.frames)))
+	svcmetrics.PersistQueueDepth.Set(float64(len(p.tiles) + len(p.battles) + len(p.frames)))
 	p.mu.Unlock()
-	replayFramesTotal.Inc()
+	svcmetrics.ReplayFramesTotal.Inc()
 }
 
-func (p *persistWorker) depth() int {
+// Depth 返回当前待持久化的去重记录数，供测试与运维观测使用。
+func (p *Worker) Depth() int {
 	if p == nil {
 		return 0
 	}
@@ -162,14 +174,15 @@ func (p *persistWorker) depth() int {
 	return len(p.tiles) + len(p.battles) + len(p.frames)
 }
 
-func (p *persistWorker) flush(ctx context.Context) {
+// Flush 将当前 dirty 数据交给后台 worker 异步写库；并发调用串行化快照交换。
+func (p *Worker) Flush(ctx context.Context) {
 	if p == nil || p.repo == nil {
 		return
 	}
 	p.flushMu.Lock()
 	defer p.flushMu.Unlock()
 	start := time.Now()
-	defer func() { persistFlushDuration.WithLabelValues("flush").Observe(time.Since(start).Seconds()) }()
+	defer func() { svcmetrics.PersistFlushDuration.WithLabelValues("flush").Observe(time.Since(start).Seconds()) }()
 
 	p.mu.Lock()
 	tiles := make([]*model.Tile, 0, len(p.tiles))
@@ -187,7 +200,7 @@ func (p *persistWorker) flush(ctx context.Context) {
 	p.tiles = make(map[int64]*model.Tile)
 	p.battles = make(map[int64]*model.Battle)
 	p.frames = make(map[string]*model.BattleReplayFrame)
-	persistQueueDepth.Set(0)
+	svcmetrics.PersistQueueDepth.Set(0)
 	p.mu.Unlock()
 
 	if !p.started.Load() {
@@ -220,11 +233,11 @@ func (p *persistWorker) flush(ctx context.Context) {
 	}
 }
 
-func (p *persistWorker) runJob(ctx context.Context, job persistJob) {
+func (p *Worker) runJob(ctx context.Context, job persistJob) {
 	p.persistAll(ctx, job.tiles, job.battles, job.frames)
 }
 
-func (p *persistWorker) persistAll(ctx context.Context, tiles []*model.Tile, battles []*model.Battle, frames []*model.BattleReplayFrame) {
+func (p *Worker) persistAll(ctx context.Context, tiles []*model.Tile, battles []*model.Battle, frames []*model.BattleReplayFrame) {
 	if len(tiles) > 0 {
 		p.writeTileMu.Lock()
 		p.mu.Lock()
@@ -242,12 +255,12 @@ func (p *persistWorker) persistAll(ctx context.Context, tiles []*model.Tile, bat
 		if len(fresh) > 0 {
 			if err := p.repo.SaveTiles(ctx, fresh); err != nil {
 				log.Warnf("persist tiles: %v", err)
-				persistTotal.WithLabelValues("tile", "error").Add(float64(len(fresh)))
+				svcmetrics.PersistTotal.WithLabelValues("tile", "error").Add(float64(len(fresh)))
 				for _, t := range fresh {
-					p.markTile(t)
+					p.MarkTile(t)
 				}
 			} else {
-				persistTotal.WithLabelValues("tile", "ok").Add(float64(len(fresh)))
+				svcmetrics.PersistTotal.WithLabelValues("tile", "ok").Add(float64(len(fresh)))
 				if err := p.repo.CacheTiles(ctx, fresh); err != nil {
 					log.Warnf("cache tiles: %v", err)
 				}
@@ -258,24 +271,24 @@ func (p *persistWorker) persistAll(ctx context.Context, tiles []*model.Tile, bat
 	for _, b := range battles {
 		if err := p.writeBattle(ctx, b); err != nil {
 			log.Warnf("persist battle=%d: %v", b.BattleID, err)
-			persistTotal.WithLabelValues("battle", "error").Inc()
-			p.markBattle(b)
+			svcmetrics.PersistTotal.WithLabelValues("battle", "error").Inc()
+			p.MarkBattle(b)
 		} else {
-			persistTotal.WithLabelValues("battle", "ok").Inc()
+			svcmetrics.PersistTotal.WithLabelValues("battle", "ok").Inc()
 		}
 	}
 	for _, f := range frames {
 		if err := p.repo.SaveBattleReplayFrame(ctx, f); err != nil {
 			log.Warnf("persist replay battle=%d tick=%d: %v", f.BattleID, f.Tick, err)
-			persistTotal.WithLabelValues("replay", "error").Inc()
-			p.markFrame(f)
+			svcmetrics.PersistTotal.WithLabelValues("replay", "error").Inc()
+			p.MarkFrame(f)
 		} else {
-			persistTotal.WithLabelValues("replay", "ok").Inc()
+			svcmetrics.PersistTotal.WithLabelValues("replay", "ok").Inc()
 		}
 	}
 }
 
-func (p *persistWorker) writeBattle(ctx context.Context, battle *model.Battle) error {
+func (p *Worker) writeBattle(ctx context.Context, battle *model.Battle) error {
 	if p == nil || p.repo == nil || battle == nil {
 		return nil
 	}
@@ -298,20 +311,21 @@ func (p *persistWorker) writeBattle(ctx context.Context, battle *model.Battle) e
 	return nil
 }
 
-// flushBattle 在战斗开始/结束时同步落库，并阻止更旧的异步快照覆盖新状态。
-func (p *persistWorker) flushBattle(ctx context.Context, battle *model.Battle) error {
+// FlushBattle 在战斗开始/结束时同步落库，并阻止更旧的异步快照覆盖新状态。
+func (p *Worker) FlushBattle(ctx context.Context, battle *model.Battle) error {
 	if p == nil || p.repo == nil || battle == nil {
 		return nil
 	}
-	p.markBattle(battle)
+	p.MarkBattle(battle)
 	return p.writeBattle(ctx, battle)
 }
 
-func (p *persistWorker) flushTile(ctx context.Context, tile *model.Tile) error {
+// FlushTile 同步写入单个地块并清理队列，失败由调用方决定告警或重试。
+func (p *Worker) FlushTile(ctx context.Context, tile *model.Tile) error {
 	if p == nil || p.repo == nil || tile == nil {
 		return nil
 	}
-	p.markTile(tile)
+	p.MarkTile(tile)
 	p.writeTileMu.Lock()
 	defer p.writeTileMu.Unlock()
 	p.mu.Lock()
@@ -334,8 +348,8 @@ func (p *persistWorker) flushTile(ctx context.Context, tile *model.Tile) error {
 	return nil
 }
 
-// shutdown 停止后台 worker 并把剩余 dirty 数据同步写完。
-func (p *persistWorker) shutdown(ctx context.Context) {
+// Shutdown 停止后台 worker 并把剩余 dirty 数据同步写完。
+func (p *Worker) Shutdown(ctx context.Context) {
 	if p == nil || p.repo == nil {
 		return
 	}
@@ -347,17 +361,20 @@ func (p *persistWorker) shutdown(ctx context.Context) {
 		p.wg.Wait()
 		p.started.Store(false)
 	}
-	p.flushSync(ctx)
+	p.FlushSync(ctx)
 }
 
-func (p *persistWorker) flushSync(ctx context.Context) {
+// FlushSync 在当前 goroutine 同步写完所有 dirty 数据，用于关停与关键状态落库。
+func (p *Worker) FlushSync(ctx context.Context) {
 	if p == nil || p.repo == nil {
 		return
 	}
 	p.flushMu.Lock()
 	defer p.flushMu.Unlock()
 	start := time.Now()
-	defer func() { persistFlushDuration.WithLabelValues("shutdown").Observe(time.Since(start).Seconds()) }()
+	defer func() {
+		svcmetrics.PersistFlushDuration.WithLabelValues("shutdown").Observe(time.Since(start).Seconds())
+	}()
 	p.mu.Lock()
 	tiles := make([]*model.Tile, 0, len(p.tiles))
 	for _, t := range p.tiles {
@@ -468,6 +485,19 @@ func cloneBattleUnits(in []model.BattleUnit) []model.BattleUnit {
 				out[i].Cooldowns[k] = v
 			}
 		}
+	}
+	return out
+}
+
+// cloneGarrisons 深拷贝驻军账本单位切片，避免持久化快照与主状态共享底层数组。
+func cloneGarrisons(in []model.GarrisonEntry) []model.GarrisonEntry {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]model.GarrisonEntry, len(in))
+	for i := range in {
+		out[i] = in[i]
+		out[i].Units = append([]model.UnitStack(nil), in[i].Units...)
 	}
 	return out
 }

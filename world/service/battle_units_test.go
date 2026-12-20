@@ -36,8 +36,8 @@ func newBattleTestManager(t *testing.T) *Manager {
 func TestBattleUnitsUseGlobalUniqueIDsAndRows(t *testing.T) {
 	m := newBattleTestManager(t)
 	next := int64(0)
-	attacker := m.battleUnits(1, model.SideAttacker, []model.UnitStack{{UnitID: 1, Count: 2}, {UnitID: 1, Count: 3}}, 0, &next)
-	defender := m.battleUnits(2, model.SideDefender, []model.UnitStack{{UnitID: 1, Count: 1}}, 0, &next)
+	attacker := m.battleSvc.BuildUnits(1, model.SideAttacker, []model.UnitStack{{UnitID: 1, Count: 2}, {UnitID: 1, Count: 3}}, 0, &next)
+	defender := m.battleSvc.BuildUnits(2, model.SideDefender, []model.UnitStack{{UnitID: 1, Count: 1}}, 0, &next)
 	if len(attacker) != 2 || len(defender) != 1 {
 		t.Fatalf("units attacker=%d defender=%d", len(attacker), len(defender))
 	}
@@ -59,14 +59,16 @@ func TestCastBattleIdempotent(t *testing.T) {
 		Attacker: []model.BattleUnit{{BattleUnitID: 1, RoleID: 7, Side: model.SideAttacker, UnitID: 1, Count: 1, HP: 10, MaxHP: 10, Energy: 100, Cooldowns: map[int64]int32{}}},
 		Defender: []model.BattleUnit{{BattleUnitID: 2, RoleID: 8, Side: model.SideDefender, UnitID: 1, Count: 1, HP: 10, MaxHP: 10, Cooldowns: map[int64]int32{}}},
 	}
-	m.battles[b.BattleID] = b
+	m.mu.Lock()
+	m.battleSvc.PutLocked(b)
+	m.mu.Unlock()
 	if tick, err := m.CastBattle(7, 1, 1, 10, 2, 99, 3); err != nil || tick != 3 {
 		t.Fatalf("first cast tick=%d err=%v", tick, err)
 	}
 	if _, err := m.CastBattle(7, 1, 1, 10, 2, 99, 3); err != nil {
 		t.Fatalf("duplicate cast: %v", err)
 	}
-	if len(m.casts[1]) != 1 {
-		t.Fatalf("duplicate cast queued: %d", len(m.casts[1]))
+	if got := m.battleSvc.PendingCastCount(1); got != 1 {
+		t.Fatalf("duplicate cast queued: %d", got)
 	}
 }

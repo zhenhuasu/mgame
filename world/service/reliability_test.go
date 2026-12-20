@@ -8,30 +8,35 @@ import (
 	"time"
 
 	"github.com/zhenhuasu/mgame/world/model"
+	"github.com/zhenhuasu/mgame/world/service/internal/battle"
+	"github.com/zhenhuasu/mgame/world/service/internal/outbox"
+	"github.com/zhenhuasu/mgame/world/service/internal/pathpool"
+	"github.com/zhenhuasu/mgame/world/service/internal/persist"
+	"github.com/zhenhuasu/mgame/world/service/internal/timer"
 )
 
 func TestMarchDueIndexOrdersAndPopsDue(t *testing.T) {
-	idx := newMarchDueIndex(4)
-	idx.schedule(&model.March{MarchID: 1, RoleID: 10, State: model.MarchMarching, ArriveAtMS: 200, Version: 1})
-	idx.schedule(&model.March{MarchID: 2, RoleID: 11, State: model.MarchCollecting, CollectEndMS: 100, Version: 2})
-	idx.schedule(&model.March{MarchID: 3, RoleID: 12, State: model.MarchReturning, ReturnArriveMS: 150, Version: 3})
-	idx.schedule(&model.March{MarchID: 4, RoleID: 13, State: model.MarchCancelled})
+	idx := timer.New(4)
+	idx.ScheduleMarch(&model.March{MarchID: 1, RoleID: 10, State: model.MarchMarching, ArriveAtMS: 200, Version: 1})
+	idx.ScheduleMarch(&model.March{MarchID: 2, RoleID: 11, State: model.MarchCollecting, CollectEndMS: 100, Version: 2})
+	idx.ScheduleMarch(&model.March{MarchID: 3, RoleID: 12, State: model.MarchReturning, ReturnArriveMS: 150, Version: 3})
+	idx.ScheduleMarch(&model.March{MarchID: 4, RoleID: 13, State: model.MarchCancelled})
 
-	if got := idx.popDue(99); len(got) != 0 {
+	if got := idx.PopDue(99); len(got) != 0 {
 		t.Fatalf("early pop=%+v", got)
 	}
-	got := idx.popDue(150)
+	got := idx.PopDue(150)
 	if len(got) != 2 {
 		t.Fatalf("pop at 150 = %d, want 2", len(got))
 	}
-	if got[0].marchID != 2 || got[0].dueMS != 100 || got[1].marchID != 3 || got[1].dueMS != 150 {
+	if got[0].TargetID != 2 || got[0].DueMS != 100 || got[1].TargetID != 3 || got[1].DueMS != 150 {
 		t.Fatalf("unexpected due order: %+v", got)
 	}
-	rest := idx.popDue(200)
-	if len(rest) != 1 || rest[0].marchID != 1 || rest[0].state != model.MarchMarching || rest[0].version != 1 {
+	rest := idx.PopDue(200)
+	if len(rest) != 1 || rest[0].TargetID != 1 || rest[0].State != model.MarchMarching || rest[0].Version != 1 {
 		t.Fatalf("unexpected remaining due: %+v", rest)
 	}
-	if again := idx.popDue(1000); len(again) != 0 {
+	if again := idx.PopDue(1000); len(again) != 0 {
 		t.Fatalf("unexpected stale due: %+v", again)
 	}
 }
@@ -46,9 +51,9 @@ func (straightGrid) Blocked(int32, int32) bool  { return false }
 func TestPathPoolRunsOnWorker(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	pool := newPathPool(2)
-	pool.start(ctx)
-	steps, err := pool.find(ctx, straightGrid{}, 0, 0, 3, 0, 32)
+	pool := pathpool.New(2)
+	pool.Start(ctx)
+	steps, err := pool.Find(ctx, straightGrid{}, 0, 0, 3, 0, 32)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,15 +106,15 @@ func TestPersistLatestBattleWinsAcrossFlush(t *testing.T) {
 		block:    make(chan uint32, 1),
 		release:  make(chan struct{}),
 	}
-	p := newPersistWorker(r, 1, 4, time.Hour)
+	p := persist.New(r, 1, 4, time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	p.start(ctx)
+	p.Start(ctx)
 
-	p.markBattle(&model.Battle{BattleID: 1, Version: 1, State: model.BattleRunning})
+	p.MarkBattle(&model.Battle{BattleID: 1, Version: 1, State: model.BattleRunning})
 	done := make(chan struct{})
 	go func() {
-		p.flush(ctx)
+		p.Flush(ctx)
 		close(done)
 	}()
 	select {
@@ -120,17 +125,17 @@ func TestPersistLatestBattleWinsAcrossFlush(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("first flush did not start")
 	}
-	p.markBattle(&model.Battle{BattleID: 1, Version: 2, State: model.BattleRunning})
+	p.MarkBattle(&model.Battle{BattleID: 1, Version: 2, State: model.BattleRunning})
 	close(r.release)
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("flush did not finish")
 	}
-	if got := p.depth(); got == 0 {
+	if got := p.Depth(); got == 0 {
 		t.Fatal("newer battle snapshot was dropped from dirty queue")
 	}
-	p.shutdown(context.Background())
+	p.Shutdown(context.Background())
 	got := r.snapshotVersions()
 	if len(got) != 2 || got[0] != 1 || got[1] != 2 {
 		t.Fatalf("saved versions=%v, want [1 2]", got)
@@ -139,16 +144,16 @@ func TestPersistLatestBattleWinsAcrossFlush(t *testing.T) {
 
 func TestPersistRetriesFailedBattle(t *testing.T) {
 	r := &recordingRepo{fakeRepo: newFakeRepo(), failSaves: 1}
-	p := newPersistWorker(r, 1, 4, time.Hour)
+	p := persist.New(r, 1, 4, time.Hour)
 	ctx := context.Background()
-	p.markBattle(&model.Battle{BattleID: 7, Version: 3, State: model.BattleRunning})
-	p.flush(ctx)
-	if p.depth() != 1 {
-		t.Fatalf("failed battle not requeued: depth=%d", p.depth())
+	p.MarkBattle(&model.Battle{BattleID: 7, Version: 3, State: model.BattleRunning})
+	p.Flush(ctx)
+	if p.Depth() != 1 {
+		t.Fatalf("failed battle not requeued: depth=%d", p.Depth())
 	}
-	p.flush(ctx)
-	if p.depth() != 0 {
-		t.Fatalf("retried battle still dirty: depth=%d", p.depth())
+	p.Flush(ctx)
+	if p.Depth() != 0 {
+		t.Fatalf("retried battle still dirty: depth=%d", p.Depth())
 	}
 	if got := r.snapshotVersions(); len(got) != 1 || got[0] != 3 {
 		t.Fatalf("saved versions=%v, want [3]", got)
@@ -157,17 +162,16 @@ func TestPersistRetriesFailedBattle(t *testing.T) {
 
 func TestCheckpointIsIdempotentPerTickAndSetsExpiry(t *testing.T) {
 	r := &recordingRepo{fakeRepo: newFakeRepo()}
-	m := newTestManager(t)
-	m.repo = r
-	m.opts.Battle.ReplayEnabled = true
-	m.opts.CheckpointTicks = 1
-	m.opts.ReplayRetention = 24 * time.Hour
-	m.persist = newPersistWorker(r, 1, 4, time.Hour)
+	p := persist.New(r, 1, 4, time.Hour)
+	svc := battle.New(&sync.Mutex{}, battle.Options{
+		WorldID: 1, MapVersion: 1, ConfigVersion: 1, Shards: 1,
+		ReplayEnabled: true, CheckpointTicks: 1, ReplayRetention: 24 * time.Hour,
+	}, r, p, battle.Data{}, nil, nil, nil)
 	b := &model.Battle{BattleID: 9, State: model.BattleRunning, ServerTick: 5, Version: 1}
 	now := time.Now().UnixMilli()
-	m.saveCheckpointLocked(context.Background(), b, now)
-	m.saveCheckpointLocked(context.Background(), b, now+1)
-	m.persist.flushSync(context.Background())
+	svc.SaveCheckpointLocked(context.Background(), b, now)
+	svc.SaveCheckpointLocked(context.Background(), b, now+1)
+	p.FlushSync(context.Background())
 	if len(r.frames) != 1 {
 		t.Fatalf("checkpoint frames=%d, want 1", len(r.frames))
 	}
@@ -184,51 +188,50 @@ func TestBattleShardBucketsTrackPutAndRemove(t *testing.T) {
 	m := newTestManager(t)
 	b1 := &model.Battle{BattleID: 1, TileID: 101, State: model.BattleRunning}
 	b2 := &model.Battle{BattleID: 2, TileID: 102, State: model.BattleRunning}
-	m.putBattleLocked(b1)
-	m.putBattleLocked(b2)
-	s1 := m.battleShardIndex(b1.BattleID)
-	s2 := m.battleShardIndex(b2.BattleID)
+	m.battleSvc.PutLocked(b1)
+	m.battleSvc.PutLocked(b2)
+	s1 := m.battleSvc.ShardIndex(b1.BattleID)
+	s2 := m.battleSvc.ShardIndex(b2.BattleID)
 	if s1 == s2 {
 		t.Fatalf("expected different shards for 1 and 2, both %d", s1)
 	}
-	if _, ok := m.battleShards[s1][b1.BattleID]; !ok {
+	if !m.battleSvc.InShardLocked(s1, b1.BattleID) {
 		t.Fatal("battle 1 missing from its shard")
 	}
-	if _, ok := m.battleShards[s2][b2.BattleID]; !ok {
+	if !m.battleSvc.InShardLocked(s2, b2.BattleID) {
 		t.Fatal("battle 2 missing from its shard")
 	}
-	m.removeBattleLocked(b1)
-	if _, ok := m.battleShards[s1][b1.BattleID]; ok {
+	m.battleSvc.RemoveLocked(b1)
+	if m.battleSvc.InShardLocked(s1, b1.BattleID) {
 		t.Fatal("battle 1 still in shard after removal")
 	}
-	if _, ok := m.battles[b1.BattleID]; ok {
+	if m.battleSvc.HasLocked(b1.BattleID) {
 		t.Fatal("battle 1 still in main map after removal")
 	}
 }
 
 func TestPathPoolCacheAndLimit(t *testing.T) {
 	ctx := context.Background()
-	pool := newPathPool(1)
-	if _, err := pool.find(ctx, straightGrid{}, 0, 0, 2, 2, MaxPathSteps+1); !errors.Is(err, ErrPathTooLong) {
-		t.Fatalf("max steps err=%v, want ErrPathTooLong", err)
+	pool := pathpool.New(1)
+	if _, err := pool.Find(ctx, straightGrid{}, 0, 0, 2, 2, pathpool.MaxPathSteps+1); !errors.Is(err, pathpool.ErrPathTooLong) {
+		t.Fatalf("max steps err=%v, want pathpool.ErrPathTooLong", err)
 	}
-	steps, err := pool.find(ctx, straightGrid{}, 0, 0, 2, 2, 8)
+	steps, err := pool.Find(ctx, straightGrid{}, 0, 0, 2, 2, 8)
 	if err != nil || len(steps) == 0 {
 		t.Fatalf("first find steps=%v err=%v", steps, err)
 	}
 	steps[0] = 99
-	again, err := pool.find(ctx, straightGrid{}, 0, 0, 2, 2, 8)
+	again, err := pool.Find(ctx, straightGrid{}, 0, 0, 2, 2, 8)
 	if err != nil || len(again) == 0 || again[0] != 0 {
 		t.Fatalf("cached find steps=%v err=%v", again, err)
 	}
 }
 
 func TestOutboxBackoffGrowsAndCaps(t *testing.T) {
-	m := newBattleTestManager(t)
-	m.opts.Outbox.Retry = 2 * time.Second
+	svc := outbox.New(outbox.Options{Retry: 2 * time.Second}, nil, nil)
 	now := int64(1_000_000)
-	first := m.outboxNextRetryMS(model.OutboxEvent{EventID: 7, Attempts: 0}, now) - now
-	fifth := m.outboxNextRetryMS(model.OutboxEvent{EventID: 7, Attempts: 5}, now) - now
+	first := svc.NextRetryMS(model.OutboxEvent{EventID: 7, Attempts: 0}, now) - now
+	fifth := svc.NextRetryMS(model.OutboxEvent{EventID: 7, Attempts: 5}, now) - now
 	if first < 2000 || fifth <= first || fifth > int64((5*time.Minute).Milliseconds())*2 {
 		t.Fatalf("unexpected backoff first=%d fifth=%d", first, fifth)
 	}
@@ -280,17 +283,19 @@ func TestGuildMembershipCleanupOnlyOnDisband(t *testing.T) {
 		t.Fatalf("city guild not updated: %+v", c)
 	}
 	m.mu.Lock()
-	m.marches[77] = &model.March{MarchID: 77, RoleID: 1001, GuildID: 9, State: model.MarchArriving, Version: 1}
-	m.battles[88] = &model.Battle{BattleID: 88, TileID: objTile, State: model.BattleRunning, AttackerRoleID: 1001, AttackerGuildID: 8, DefenderGuildID: 9, Version: 1}
+	testMarch := &model.March{MarchID: 77, RoleID: 1001, GuildID: 9, State: model.MarchArriving, Version: 1}
+	m.marchSvc.PutLocked(testMarch)
+	testBattle := &model.Battle{BattleID: 88, TileID: objTile, State: model.BattleRunning, AttackerRoleID: 1001, AttackerGuildID: 8, DefenderGuildID: 9, Version: 1}
+	m.battleSvc.PutLocked(testBattle)
 	m.mu.Unlock()
 	if err := m.SyncGuild(ctx, 1001, 9, 0, 2, 0); err != nil {
 		t.Fatal(err)
 	}
-	if m.marches[77].GuildID != 0 {
-		t.Fatalf("active march retained disbanded guild: %+v", m.marches[77])
+	if testMarch.GuildID != 0 {
+		t.Fatalf("active march retained disbanded guild: %+v", testMarch)
 	}
-	if m.battles[88].DefenderGuildID != 0 || m.battles[88].AttackerGuildID != 8 {
-		t.Fatalf("active battle guild not neutralized: %+v", m.battles[88])
+	if testBattle.DefenderGuildID != 0 || testBattle.AttackerGuildID != 8 {
+		t.Fatalf("active battle guild not neutralized: %+v", testBattle)
 	}
 	got := m.store.Tile(objTile)
 	if got.OwnerGuildID != 0 || got.GarrisonGuildID != 0 || len(got.Garrison) != 0 || got.OwnerRoleID != 0 || got.StateFlags != 0 {

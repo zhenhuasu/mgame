@@ -2,11 +2,7 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"time"
-
-	pb "github.com/zhenhuasu/mgame/proto"
-	"github.com/zhenhuasu/mgame/world/model"
 )
 
 // SyncGuild 同步角色公会归属；成员个体离开仅失效角色归属，
@@ -35,33 +31,9 @@ func (m *Manager) cleanupGuild(ctx context.Context, guildID int64) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, march := range m.marches {
-		if march.GuildID != guildID {
-			continue
-		}
-		march.GuildID = 0
-		march.Version++
-		march.UpdatedAtMS = time.Now().UnixMilli()
-		if err := m.repo.SaveMarch(ctx, march); err != nil {
-			log.Warnf("neutralize guild march=%d guild=%d: %v", march.MarchID, guildID, err)
-		}
-	}
-	for _, battle := range m.battles {
-		changed := false
-		if battle.AttackerGuildID == guildID {
-			battle.AttackerGuildID = 0
-			changed = true
-		}
-		if battle.DefenderGuildID == guildID {
-			battle.DefenderGuildID = 0
-			changed = true
-		}
-		if changed {
-			battle.Version++
-			m.saveBattleNow(ctx, battle)
-		}
-	}
-	tiles := m.store.allTiles()
+	m.marchSvc.NeutralizeGuildLocked(ctx, guildID)
+	m.battleSvc.NeutralizeGuildLocked(ctx, guildID)
+	tiles := m.store.AllTiles()
 	now := time.Now().UnixMilli()
 	for i := range tiles {
 		tile := tiles[i]
@@ -103,29 +75,6 @@ func (m *Manager) cleanupGuild(ctx context.Context, guildID int64) error {
 		tile.UpdatedAtMS = now
 		m.saveTile(ctx, &tile)
 		m.markChunkDirty(tile.ChunkID)
-	}
-	return nil
-}
-
-func (m *Manager) validateLoadedBattleCheckpoint(ctx context.Context, b *model.Battle) error {
-	if b == nil || b.State != model.BattleRunning || b.LastCheckpointTick <= 0 {
-		return nil
-	}
-	frames, err := m.repo.LoadBattleReplayFrames(ctx, b.BattleID, b.LastCheckpointTick, 1)
-	if err != nil || len(frames) == 0 {
-		return err
-	}
-	frame := frames[0]
-	if frame.Tick != b.LastCheckpointTick {
-		return nil
-	}
-	snapshot := &pb.BattleSnapshotNotify{}
-	if err := snapshot.Unmarshal(frame.Snapshot); err != nil {
-		return err
-	}
-	if snapshot.GetBattle() == nil || snapshot.GetBattle().GetBattleId() != b.BattleID ||
-		snapshot.GetBattle().GetServerTick() != b.LastCheckpointTick {
-		return fmt.Errorf("checkpoint snapshot mismatch battle=%d tick=%d", b.BattleID, frame.Tick)
 	}
 	return nil
 }

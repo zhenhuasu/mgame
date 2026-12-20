@@ -9,12 +9,21 @@ import (
 	"time"
 
 	logx "github.com/zhenhuasu/mgame/core/log"
+	pb "github.com/zhenhuasu/mgame/proto"
 	"github.com/zhenhuasu/mgame/world/mapgen"
 	"github.com/zhenhuasu/mgame/world/model"
 	"github.com/zhenhuasu/mgame/world/repo"
+	"github.com/zhenhuasu/mgame/world/service/internal/battle"
+	"github.com/zhenhuasu/mgame/world/service/internal/march"
+	"github.com/zhenhuasu/mgame/world/service/internal/outbox"
+	"github.com/zhenhuasu/mgame/world/service/internal/pathpool"
+	"github.com/zhenhuasu/mgame/world/service/internal/persist"
+	"github.com/zhenhuasu/mgame/world/service/internal/rally"
+	"github.com/zhenhuasu/mgame/world/service/internal/store"
+	"github.com/zhenhuasu/mgame/world/service/internal/timer"
+	"github.com/zhenhuasu/mgame/world/service/internal/viewport"
 	"github.com/zhenhuasu/mgame/worlddata"
 
-	pb "github.com/zhenhuasu/mgame/proto"
 	worldpb "github.com/zhenhuasu/mgame/worlddata/pb"
 )
 
@@ -23,12 +32,8 @@ var log = logx.New("world.service")
 var (
 	// ErrWorldNotFound 表示 world.xlsx 中不存在配置的 worldId。
 	ErrWorldNotFound = errors.New("world not found")
-	// ErrViewportOutOfRange 表示视口半径非法。
-	ErrViewportOutOfRange = errors.New("viewport radius out of range")
 	// ErrNoSpawn 表示在 spawnRadius 范围内找不到可放置主城的坐标。
 	ErrNoSpawn = errors.New("no spawn tile available")
-	// ErrTileNotFound 表示 tile_id 越界或格式非法。
-	ErrTileNotFound = errors.New("tile not found")
 )
 
 // Options 是 world 业务不可变配置。
@@ -175,66 +180,65 @@ type Manager struct {
 	world *worldpb.World
 	gen   *mapgen.Generator
 	repo  repo.Repo
-	store *store
+	store *store.Store
 
 	data   *worlddata.DataConfig
 	units  map[int64]*worldpb.Unit
 	skills map[int64]*worldpb.Skill
 
-	mu            sync.Mutex
-	marches       map[int64]*model.March
-	marchesByRole map[int64]map[int64]struct{}
-	marchByClient map[string]int64
-	rallies       map[int64]*model.Rally
-	rallyByRole   map[int64]int64
-	battles       map[int64]*model.Battle
-	battleShards  []map[int64]struct{}
-	battleByTile  map[int64]int64
-	casts         map[int64][]pendingCast
-	notifier      Notifier
-	views         map[int64]map[int64]struct{}
-	outboxSeq     int64
-
-	viewMu      sync.Mutex
-	viewSubs    map[int64]*viewSub
-	dirtyChunks map[int64]struct{}
+	mu       sync.Mutex
+	notifier Notifier
 
 	runtimeOnce sync.Once
-	due         *marchDueIndex
-	paths       *pathPool
-	persist     *persistWorker
+	due         *timer.Index
+	paths       *pathpool.Pool
+	persist     *persist.Worker
+	battleSvc   *battle.Service
+	marchSvc    *march.Service
+	rallySvc    *rally.Service
+	viewSvc     *viewport.Service
+	outboxSvc   *outbox.Service
 }
 
 // New 创建世界管理器。静态地形在构造时一次性生成。
 func New(world *worldpb.World, gen *mapgen.Generator, r repo.Repo, opts Options) *Manager {
 	opts.applyDefaults()
 	m := &Manager{
-		opts:          opts,
-		world:         world,
-		gen:           gen,
-		repo:          r,
-		store:         newStore(gen.ChunkSize(), opts.ChunkShards),
-		units:         make(map[int64]*worldpb.Unit),
-		skills:        make(map[int64]*worldpb.Skill),
-		marches:       make(map[int64]*model.March),
-		marchesByRole: make(map[int64]map[int64]struct{}),
-		marchByClient: make(map[string]int64),
-		rallies:       make(map[int64]*model.Rally),
-		rallyByRole:   make(map[int64]int64),
-		battles:       make(map[int64]*model.Battle),
-		battleShards:  make([]map[int64]struct{}, opts.BattleShards),
-		battleByTile:  make(map[int64]int64),
-		casts:         make(map[int64][]pendingCast),
-		views:         make(map[int64]map[int64]struct{}),
-		viewSubs:      make(map[int64]*viewSub),
-		dirtyChunks:   make(map[int64]struct{}),
-		due:           newMarchDueIndex(opts.RoleShards),
-		paths:         newPathPool(opts.PathWorkers),
-		persist:       newPersistWorker(r, opts.PersistWorkers, opts.PersistBatch, opts.PersistInterval),
+		opts:    opts,
+		world:   world,
+		gen:     gen,
+		repo:    r,
+		store:   store.New(gen.ChunkSize(), opts.ChunkShards),
+		units:   make(map[int64]*worldpb.Unit),
+		skills:  make(map[int64]*worldpb.Skill),
+		due:     timer.New(opts.RoleShards),
+		paths:   pathpool.New(opts.PathWorkers),
+		persist: persist.New(r, opts.PersistWorkers, opts.PersistBatch, opts.PersistInterval),
 	}
-	for i := range m.battleShards {
-		m.battleShards[i] = make(map[int64]struct{})
-	}
+	m.marchSvc = march.New(&m.mu, march.Options{
+		WorldID: opts.WorldID, MapVersion: opts.MapVersion, MsPerTile: opts.March.MsPerTile,
+		MaxPerRole: opts.March.MaxPerRole, MaxUnitsPerSide: opts.March.MaxUnitsPerSide,
+		CollectMaxMs: opts.March.CollectMaxMs,
+	}, r, m.units, m.due, marchHost{m})
+	m.rallySvc = rally.New(&m.mu, rally.Options{
+		WorldID: opts.WorldID, MapVersion: opts.MapVersion,
+		MaxMembers: opts.Rally.MaxMembers, RecruitTTLSeconds: opts.Rally.RecruitTTLSeconds,
+	}, r, rallyDue{m}, rallyHost{m})
+	m.viewSvc = viewport.New(viewport.Options{
+		WorldID: opts.WorldID, MapVersion: opts.MapVersion,
+		WorldConfigVersion: opts.WorldConfigVersion, MaxViewportRadius: opts.MaxViewportRadius,
+	}, gen, m.store, viewportHost{m})
+	m.outboxSvc = outbox.New(outbox.Options{
+		WorldID: opts.WorldID, Retry: opts.Outbox.Retry,
+		Batch: opts.Outbox.Batch, MaxAttempts: opts.Outbox.MaxAttempts,
+	}, r, outboxSink{m})
+	m.battleSvc = battle.New(&m.mu, battle.Options{
+		WorldID: opts.WorldID, MapVersion: opts.MapVersion, ConfigVersion: opts.WorldConfigVersion,
+		Shards: opts.BattleShards, TickMs: opts.Battle.TickMs, MaxDuration: opts.Battle.MaxDuration,
+		MaxCommandsPerTick: opts.Battle.MaxCommandsPerTick, MaxCommandsPerRoleTick: opts.Battle.MaxCommandsPerRoleTick,
+		ReplayEnabled: opts.Battle.ReplayEnabled, KeyframeTicks: opts.Battle.KeyframeTicks,
+		CheckpointTicks: opts.CheckpointTicks, CheckpointInterval: opts.CheckpointInterval, ReplayRetention: opts.ReplayRetention,
+	}, r, m.persist, battle.Data{Units: m.units, Skills: m.skills}, battleSink{m}, m, m.battleRewards)
 	return m
 }
 
@@ -252,8 +256,20 @@ func (m *Manager) SetData(data *worlddata.DataConfig) {
 	}
 }
 
+// Notifier 由 handler 实现：Push 推客户端，Event 推 game 可靠结算事件。
+type Notifier interface {
+	PushWorld(roleIDs []int64, msg interface{})
+	WorldEvent(roleID int64, ev *pb.WorldEvent)
+}
+
 // SetNotifier 注入世界事件/推送回调。
 func (m *Manager) SetNotifier(n Notifier) { m.notifier = n }
+
+func (m *Manager) push(roleIDs []int64, msg interface{}) {
+	if m.notifier != nil {
+		m.notifier.PushWorld(roleIDs, msg)
+	}
+}
 
 // Load 从 Mongo 加载全部动态地块与主城，重建 P1 单进程内存地图。
 func (m *Manager) Load(ctx context.Context) error {
@@ -280,7 +296,7 @@ func (m *Manager) Load(ctx context.Context) error {
 			tile.TargetType = model.TargetPlayerCity
 		}
 	}
-	m.store.load(tiles, cities)
+	m.store.Load(tiles, cities)
 	m.seedObjects(now)
 
 	marches, err := m.repo.LoadActiveMarches(ctx, m.opts.WorldID)
@@ -295,22 +311,9 @@ func (m *Manager) Load(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load world rallies: %w", err)
 	}
-	m.mu.Lock()
-	for i := range marches {
-		normalizeMarch(&marches[i])
-		m.putMarchLocked(&marches[i])
-	}
-	for i := range rallies {
-		normalizeRally(&rallies[i])
-		m.putRallyLocked(&rallies[i])
-	}
-	for i := range battles {
-		if err := m.validateLoadedBattleCheckpoint(ctx, &battles[i]); err != nil {
-			log.Warnf("world battle=%d checkpoint invalid, fallback mongo state: %v", battles[i].BattleID, err)
-		}
-		m.putBattleLocked(&battles[i])
-	}
-	m.mu.Unlock()
+	m.marchSvc.Load(marches)
+	m.rallySvc.Load(rallies)
+	m.battleSvc.Load(ctx, battles)
 	log.Infof("world loaded id=%d map_version=%d tiles=%d cities=%d objects=%d marches=%d battles=%d terrain_hash=%s",
 		m.opts.WorldID, m.opts.MapVersion, len(tiles), len(cities), len(m.gen.Objects()), len(marches), len(battles), m.gen.Hash())
 	return nil
@@ -398,297 +401,6 @@ func (m *Manager) seedObjects(now int64) {
 	}
 }
 
-// Info 返回客户端缓存世界所需的元信息。
-func (m *Manager) Info() *pb.WorldInfo {
-	return &pb.WorldInfo{
-		WorldId:            m.opts.WorldID,
-		MapVersion:         m.opts.MapVersion,
-		WorldConfigVersion: m.opts.WorldConfigVersion,
-		Width:              m.gen.Width(),
-		Height:             m.gen.Height(),
-		ChunkSize:          m.gen.ChunkSize(),
-		TerrainHash:        m.gen.Hash(),
-		ServerTimeMs:       time.Now().UnixMilli(),
-		ObjectHash:         m.gen.ObjectHash(),
-	}
-}
-
-// Sync 返回角色主城；首次同步时在大地图上分配落点并创建主城。
-func (m *Manager) Sync(ctx context.Context, roleID int64, roleName string) (*pb.WorldInfo, *pb.WorldCity, error) {
-	city := m.store.City(roleID)
-	if city == nil {
-		existing, ok, err := m.repo.GetCityByRole(ctx, m.opts.WorldID, roleID)
-		if err != nil {
-			return nil, nil, err
-		}
-		if ok {
-			m.store.PutCity(existing)
-			city = existing
-		}
-	}
-	if city == nil {
-		created, err := m.createCity(ctx, roleID, roleName)
-		if err != nil {
-			return nil, nil, err
-		}
-		city = created
-	}
-	return m.Info(), m.cityPB(city), nil
-}
-
-// Viewport 按中心坐标返回 chunk 半径内的静态 RLE 与动态地块。
-// centerX/centerZ 为 0 且角色已有主城时，自动以主城为中心。
-func (m *Manager) Viewport(ctx context.Context, roleID int64, centerX, centerZ, radius int32) (*pb.WorldInfo, []*pb.WorldChunk, error) {
-	if radius <= 0 {
-		radius = 1
-	}
-	if radius > m.opts.MaxViewportRadius {
-		return nil, nil, ErrViewportOutOfRange
-	}
-	if centerX == 0 && centerZ == 0 {
-		if city := m.store.City(roleID); city != nil {
-			centerX, centerZ = city.X, city.Z
-		}
-	}
-	if centerX < 0 || centerZ < 0 || centerX >= m.gen.Width() || centerZ >= m.gen.Height() {
-		return nil, nil, ErrTileNotFound
-	}
-
-	chunkSize := m.gen.ChunkSize()
-	maxCX := (m.gen.Width() / chunkSize) - 1
-	maxCY := (m.gen.Height() / chunkSize) - 1
-	cx := model.ChunkX(centerX, chunkSize)
-	cy := model.ChunkY(centerZ, chunkSize)
-	fromX := maxInt32(0, cx-radius)
-	toX := minInt32(maxCX, cx+radius)
-	fromY := maxInt32(0, cy-radius)
-	toY := minInt32(maxCY, cy+radius)
-
-	chunks := make([]*pb.WorldChunk, 0, int((toX-fromX+1)*(toY-fromY+1)))
-	for y := fromY; y <= toY; y++ {
-		for x := fromX; x <= toX; x++ {
-			rle, ok := m.gen.ChunkRLE(x, y)
-			if !ok {
-				continue
-			}
-			chunkID := model.ChunkID(x, y)
-			tiles, version := m.store.Chunk(chunkID)
-			changes := make([]*pb.WorldTile, 0, len(tiles))
-			for i := range tiles {
-				changes = append(changes, m.tilePB(&tiles[i]))
-			}
-			chunks = append(chunks, &pb.WorldChunk{
-				ChunkId:    chunkID,
-				ChunkX:     x,
-				ChunkY:     y,
-				TerrainRle: rle,
-				Version:    version,
-				Changes:    changes,
-			})
-		}
-	}
-	m.recordViewSub(roleID, cx, cy, radius)
-	return m.Info(), chunks, nil
-}
-
-// TileDetail 返回单个地块详情。静态地形即使没有动态状态也会返回。
-func (m *Manager) TileDetail(ctx context.Context, tileID int64) (*pb.WorldTile, *pb.WorldCity, error) {
-	x, z := model.TileCoords(tileID)
-	terrain, ok := m.gen.TerrainAt(x, z)
-	if !ok {
-		return nil, nil, ErrTileNotFound
-	}
-	if tile := m.store.Tile(tileID); tile != nil {
-		city := m.store.City(tile.OwnerRoleID)
-		return m.tilePB(tile), m.cityPB(city), nil
-	}
-	tile := &pb.WorldTile{
-		TileId:  tileID,
-		X:       x,
-		Z:       z,
-		Terrain: pb.WorldTerrain(terrain),
-	}
-	return tile, nil, nil
-}
-
-func (m *Manager) createCity(ctx context.Context, roleID int64, roleName string) (*model.City, error) {
-	x, z, ok := m.pickSpawn(roleID)
-	if !ok {
-		return nil, ErrNoSpawn
-	}
-	tileID := model.TileID(x, z)
-	now := time.Now().UnixMilli()
-	if roleName == "" {
-		roleName = fmt.Sprintf("City-%d", roleID)
-	}
-	city := &model.City{
-		WorldID:       m.opts.WorldID,
-		RoleID:        roleID,
-		TileID:        tileID,
-		X:             x,
-		Z:             z,
-		MapVersion:    m.opts.MapVersion,
-		ConfigVersion: m.opts.WorldConfigVersion,
-		Name:          roleName,
-		Level:         1,
-		CreatedAtMS:   now,
-		UpdatedAtMS:   now,
-	}
-	tile := &model.Tile{
-		WorldID:       m.opts.WorldID,
-		TileID:        tileID,
-		X:             x,
-		Z:             z,
-		ChunkID:       model.TileChunkID(x, z, m.gen.ChunkSize()),
-		MapVersion:    m.opts.MapVersion,
-		ConfigVersion: m.opts.WorldConfigVersion,
-		OwnerRoleID:   roleID,
-		Structure:     uint8(model.StructureMainCity),
-		TargetType:    model.TargetPlayerCity,
-		Level:         1,
-		Version:       1,
-		UpdatedAtMS:   now,
-	}
-
-	if err := m.repo.InsertCity(ctx, city); err != nil {
-		// 并发/重试场景：已有主城时回读并直接复用，保证接口幂等。
-		if errors.Is(err, repo.ErrCityExists) {
-			if existing, ok, getErr := m.repo.GetCityByRole(ctx, m.opts.WorldID, roleID); getErr == nil && ok {
-				m.store.PutCity(existing)
-				return existing, nil
-			}
-		}
-		return nil, err
-	}
-	if err := m.repo.SaveTile(ctx, tile); err != nil {
-		_ = m.repo.DeleteCity(ctx, m.opts.WorldID, roleID)
-		return nil, err
-	}
-
-	m.store.PutCity(city)
-	m.store.PutTile(tile)
-	if err := m.repo.CacheTile(ctx, tile); err != nil {
-		// Mongo 已是权威数据，Redis 缓存失败只告警，不回滚主城。
-		log.Warnf("cache world tile role=%d tile=%d: %v", roleID, tileID, err)
-	}
-	log.Infof("world city created role=%d tile=%d x=%d z=%d", roleID, tileID, x, z)
-	return city, nil
-}
-
-// pickSpawn 在中心 spawnRadius 方框内做确定性扫描。
-// 起点由 roleID 哈希决定，既避免所有玩家挤在一起，又保证重试可复现。
-func (m *Manager) pickSpawn(roleID int64) (int32, int32, bool) {
-	radius := m.gen.SpawnRadius()
-	span := radius*2 + 1
-	if span <= 0 {
-		return 0, 0, false
-	}
-	total := int(span) * int(span)
-	centerX := m.gen.Width() / 2
-	centerZ := m.gen.Height() / 2
-	start := int(spawnHash(roleID) % uint64(total))
-	for i := 0; i < total; i++ {
-		idx := (start + i) % total
-		x := centerX - radius + int32(idx%int(span))
-		z := centerZ - radius + int32(idx/int(span))
-		if x < 0 || z < 0 || x >= m.gen.Width() || z >= m.gen.Height() {
-			continue
-		}
-		tileID := model.TileID(x, z)
-		if !m.gen.Passable(x, z) || m.store.CityRoleAt(tileID) != 0 || m.store.Tile(tileID) != nil {
-			continue
-		}
-		return x, z, true
-	}
-	return 0, 0, false
-}
-
-func spawnHash(roleID int64) uint64 {
-	v := uint64(roleID) + 0x9e3779b97f4a7c15
-	v = (v ^ (v >> 30)) * 0xbf58476d1ce4e5b9
-	v = (v ^ (v >> 27)) * 0x94d049bb133111eb
-	return v ^ (v >> 31)
-}
-
-func (m *Manager) tilePB(tile *model.Tile) *pb.WorldTile {
-	terrain := pb.WorldTerrain_WORLD_TERRAIN_PLAIN
-	if t, ok := m.gen.TerrainAt(tile.X, tile.Z); ok {
-		terrain = pb.WorldTerrain(t)
-	}
-	garrison := make([]*pb.UnitStack, 0, len(tile.Garrison))
-	for _, u := range tile.Garrison {
-		garrison = append(garrison, &pb.UnitStack{UnitId: u.UnitID, Count: u.Count, Hp: u.HP, Morale: u.Morale})
-	}
-	entries := make([]*pb.GarrisonEntryInfo, 0, len(tile.Garrisons))
-	for _, g := range tile.Garrisons {
-		entries = append(entries, &pb.GarrisonEntryInfo{
-			RoleId: g.RoleID, GuildId: g.GuildID, SourceMarchId: g.SourceMarchID,
-			Units: m.pbUnits(g.Units), JoinedAtMs: g.JoinedAtMS, Contribution: g.Contribution, Npc: g.NPC,
-		})
-	}
-	targetType := tile.TargetType
-	if targetType == model.TargetUnspecified {
-		targetType = m.deriveTargetType(tile)
-	}
-	return &pb.WorldTile{
-		TileId:             tile.TileID,
-		X:                  tile.X,
-		Z:                  tile.Z,
-		Terrain:            terrain,
-		OwnerRoleId:        tile.OwnerRoleID,
-		OwnerGuildId:       tile.OwnerGuildID,
-		Structure:          pb.WorldStructure(tile.Structure),
-		Level:              int32(tile.Level),
-		OccupyRoleId:       tile.OccupyRoleID,
-		ProtectUntilMs:     tile.ProtectUntilMS,
-		BattleId:           tile.BattleID,
-		StateFlags:         tile.StateFlags,
-		Version:            tile.Version,
-		UpdatedAtMs:        tile.UpdatedAtMS,
-		ObjectId:           tile.ObjectID,
-		ResourceCurrencyId: tile.ResourceCurrencyID,
-		ResourceStock:      m.resourceStockAt(tile, time.Now().UnixMilli()),
-		ResourceStockMax:   tile.ResourceStockMax,
-		ResourceStockAtMs:  tile.ResourceStockAtMS,
-		Garrison:           garrison,
-		GarrisonRoleId:     tile.GarrisonRoleID,
-		GarrisonGuildId:    tile.GarrisonGuildID,
-		Name:               tile.Name,
-		Garrisons:          entries,
-		MonsterRespawnAtMs: tile.MonsterRespawnAtMS,
-		TargetType:         pb.WorldTargetType(targetType),
-	}
-}
-
-func (m *Manager) cityPB(city *model.City) *pb.WorldCity {
-	if city == nil {
-		return nil
-	}
-	return &pb.WorldCity{
-		RoleId:  city.RoleID,
-		TileId:  city.TileID,
-		X:       city.X,
-		Z:       city.Z,
-		Name:    city.Name,
-		Level:   city.Level,
-		GuildId: city.GuildID,
-	}
-}
-
-func maxInt32(a, b int32) int32 {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func minInt32(a, b int32) int32 {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 func tileInSlice(tiles []model.Tile, tileID int64) *model.Tile {
 	for i := range tiles {
 		if tiles[i].TileID == tileID {
@@ -698,47 +410,7 @@ func tileInSlice(tiles []model.Tile, tileID int64) *model.Tile {
 	return nil
 }
 
-func normalizeMarch(march *model.March) {
-	if march == nil {
-		return
-	}
-	if march.Intent == model.MarchIntentUnspecified {
-		march.Intent = model.IntentFromPurpose(march.Purpose)
-	}
-	if march.Intent == model.MarchIntentUnspecified {
-		march.Intent = model.MarchIntentAttack
-	}
-	if march.Purpose == model.MarchPurposeNone {
-		march.Purpose = model.PurposeFromIntent(march.Intent)
-	}
-	if len(march.Members) == 0 {
-		units := model.CloneUnits(march.Units)
-		march.Members = []model.MarchMember{{
-			RoleID:       march.RoleID,
-			GuildID:      march.GuildID,
-			LockID:       "",
-			ClientSeq:    march.ClientSeq,
-			OriginTileID: march.FromTileID,
-			Units:        units,
-		}}
-	}
-	for i := range march.Members {
-		march.Members[i].Units = model.CloneUnits(march.Members[i].Units)
-		if march.Members[i].OriginTileID == 0 {
-			march.Members[i].OriginTileID = march.FromTileID
-		}
-	}
-	if march.NextActionAtMS == 0 {
-		march.NextActionAtMS = march.ArriveAtMS
-	}
-}
-
-func normalizeRally(rally *model.Rally) {
-	if rally == nil {
-		return
-	}
-	rally.Normalize()
-}
+func normalizeMarch(ms *model.March) { march.Normalize(ms) }
 
 // deriveTargetType 从旧地块/静态对象推导目标类型，兼容未存 target_type 的存量数据。
 func (m *Manager) deriveTargetType(tile *model.Tile) model.TargetType {

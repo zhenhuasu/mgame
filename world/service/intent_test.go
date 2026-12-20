@@ -153,7 +153,7 @@ func TestRallyMembersReturnAndSettleByLockID(t *testing.T) {
 	m.startMarchReturn(ctx, march, nil, time.Now().UnixMilli())
 	m.mu.Lock()
 	var children []*model.March
-	for _, mch := range m.marches {
+	for _, mch := range m.marchSvc.AllLocked() {
 		if mch.RallyID == rally.RallyID && mch.MarchID != march.MarchID {
 			children = append(children, mch)
 		}

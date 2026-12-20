@@ -1,67 +1,16 @@
 package service
 
 import (
-	"context"
-	"fmt"
-
 	"github.com/zhenhuasu/mgame/world/model"
+	"github.com/zhenhuasu/mgame/world/service/internal/march"
 )
 
-// intentCreateInput 是创建行军时交给 Intent 校验的只读上下文。
-type intentCreateInput struct {
-	RoleID       int64
-	GuildID      int64
-	City         *model.City
-	TargetTileID int64
-	Tile         *model.Tile
-	Now          int64
+func (m *Manager) intentHandler(intent model.MarchIntent) march.IntentHandler {
+	return march.HandlerFor(intent)
 }
 
-// marchIntentHandler 把不同 March Intent 的到达/计时/取消/战后行为拆开，
-// 避免到达逻辑继续按 Purpose 写死 switch。
-type marchIntentHandler interface {
-	ValidateCreate(m *Manager, in *intentCreateInput) error
-	OnArrive(ctx context.Context, m *Manager, march *model.March, tile *model.Tile, now int64)
-	OnTimer(ctx context.Context, m *Manager, march *model.March, now int64)
-	OnCancel(ctx context.Context, m *Manager, march *model.March, now int64)
-	OnBattleEnd(ctx context.Context, m *Manager, march *model.March, tile *model.Tile, winner int32, survivors map[int64][]model.UnitStack, now int64)
-}
-
-// noopIntent 提供不关心的事件默认实现。
-type noopIntent struct{}
-
-func (noopIntent) ValidateCreate(*Manager, *intentCreateInput) error                    { return nil }
-func (noopIntent) OnArrive(context.Context, *Manager, *model.March, *model.Tile, int64) {}
-func (noopIntent) OnTimer(context.Context, *Manager, *model.March, int64)               {}
-func (noopIntent) OnCancel(context.Context, *Manager, *model.March, int64)              {}
-func (noopIntent) OnBattleEnd(context.Context, *Manager, *model.March, *model.Tile, int32, map[int64][]model.UnitStack, int64) {
-}
-
-var intentHandlers = map[model.MarchIntent]marchIntentHandler{
-	model.MarchIntentAttack:   combatIntent{intent: model.MarchIntentAttack},
-	model.MarchIntentOccupy:   combatIntent{intent: model.MarchIntentOccupy},
-	model.MarchIntentCollect:  collectIntent{},
-	model.MarchIntentHunt:     huntIntent{},
-	model.MarchIntentGarrison: garrisonIntent{},
-	model.MarchIntentWithdraw: withdrawIntent{},
-	model.MarchIntentReturn:   noopIntent{},
-}
-
-func (m *Manager) intentHandler(intent model.MarchIntent) marchIntentHandler {
-	if h, ok := intentHandlers[intent]; ok {
-		return h
-	}
-	return combatIntent{intent: model.MarchIntentAttack}
-}
-
-func marchIntentOf(march *model.March) model.MarchIntent {
-	if march == nil {
-		return model.MarchIntentUnspecified
-	}
-	if march.Intent != model.MarchIntentUnspecified {
-		return march.Intent
-	}
-	return model.IntentFromPurpose(march.Purpose)
+func marchIntentOf(ms *model.March) model.MarchIntent {
+	return march.IntentOf(ms)
 }
 
 func (m *Manager) targetSnapshot(march *model.March, tile *model.Tile, now int64) model.TargetSnapshot {
@@ -130,18 +79,9 @@ func (m *Manager) ensureTileGarrison(tile *model.Tile) {
 }
 
 func sameTileOwner(tile *model.Tile, roleID, guildID int64) bool {
-	if tile == nil {
-		return false
-	}
-	return tile.OwnerRoleID == roleID || (guildID != 0 && tile.OwnerGuildID == guildID)
+	return march.SameTileOwner(tile, roleID, guildID)
 }
 
 func validateOwnedTarget(tile *model.Tile, roleID, guildID int64) error {
-	if tile == nil {
-		return fmt.Errorf("target tile has no object")
-	}
-	if !sameTileOwner(tile, roleID, guildID) {
-		return fmt.Errorf("target not owned")
-	}
-	return nil
+	return march.ValidateOwnedTarget(tile, roleID, guildID)
 }

@@ -1,4 +1,4 @@
-package service
+package march
 
 import (
 	"context"
@@ -12,8 +12,8 @@ type withdrawIntent struct {
 	noopIntent
 }
 
-func (withdrawIntent) ValidateCreate(_ *Manager, in *intentCreateInput) error {
-	return validateOwnedTarget(in.Tile, in.RoleID, in.GuildID)
+func (withdrawIntent) ValidateCreate(_ IntentEnv, in *IntentCreateInput) error {
+	return ValidateOwnedTarget(in.Tile, in.RoleID, in.GuildID)
 }
 
 func withdrawIntentMatches(tile *model.Tile, march *model.March, entry model.GarrisonEntry) bool {
@@ -29,14 +29,14 @@ func withdrawIntentMatches(tile *model.Tile, march *model.March, entry model.Gar
 	return march.GuildID != 0 && tile.OwnerGuildID == march.GuildID && entry.GuildID == march.GuildID
 }
 
-func (withdrawIntent) OnArrive(ctx context.Context, m *Manager, march *model.March, tile *model.Tile, now int64) {
+func (withdrawIntent) OnArrive(ctx context.Context, env IntentEnv, march *model.March, tile *model.Tile, now int64) {
 	if tile == nil {
-		m.failMarch(ctx, march, now, "target gone")
+		env.FailMarch(ctx, march, now, "target gone")
 		return
 	}
-	m.ensureTileGarrison(tile)
-	if !m.targetMatches(march.Target, tile) || !sameTileOwner(tile, march.RoleID, march.GuildID) {
-		m.failMarch(ctx, march, now, "target changed")
+	env.EnsureTileGarrison(tile)
+	if !env.TargetMatches(march.Target, tile) || !SameTileOwner(tile, march.RoleID, march.GuildID) {
+		env.FailMarch(ctx, march, now, "target changed")
 		return
 	}
 	var kept []model.GarrisonEntry
@@ -49,7 +49,7 @@ func (withdrawIntent) OnArrive(ctx context.Context, m *Manager, march *model.Mar
 		kept = append(kept, g)
 	}
 	if len(withdrawn) == 0 {
-		m.failMarch(ctx, march, now, "no garrison to withdraw")
+		env.FailMarch(ctx, march, now, "no garrison to withdraw")
 		return
 	}
 	tile.Garrisons = kept
@@ -59,17 +59,17 @@ func (withdrawIntent) OnArrive(ctx context.Context, m *Manager, march *model.Mar
 	tile.Version++
 	tile.UpdatedAtMS = now
 	tile.NormalizeGarrison()
-	m.saveTile(ctx, tile)
-	m.markChunkDirty(tile.ChunkID)
+	env.SaveTile(ctx, tile)
+	env.MarkChunkDirty(tile.ChunkID)
 
 	// 撤退部队并入发起者返程部队；game 侧 request 锁在 RETURN 事件中统一结算。
 	if len(march.Members) == 0 {
-		normalizeMarch(march)
+		Normalize(march)
 	}
 	member := &march.Members[0]
 	member.Units = model.MergeUnitStacks(member.Units, withdrawn)
 	march.Units = model.MergeUnitStacks(march.Units, withdrawn)
-	m.startMarchReturn(ctx, march, map[int64][]model.UnitStack{member.RoleID: member.Units}, now)
+	env.StartMarchReturn(ctx, march, map[int64][]model.UnitStack{member.RoleID: member.Units}, now)
 }
 
 func (withdrawIntent) ValidateWithdrawTarget(tile *model.Tile, march *model.March) error {

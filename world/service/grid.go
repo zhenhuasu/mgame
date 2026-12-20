@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+
 	"github.com/zhenhuasu/mgame/world/mapgen"
 	"github.com/zhenhuasu/mgame/world/model"
 )
@@ -37,4 +39,9 @@ func structureForObject(kind string) uint8 {
 func genObjectAt(g *mapgen.Generator, tileID int64) (mapgen.Object, bool) {
 	x, z := model.TileCoords(tileID)
 	return g.ObjectAt(x, z)
+}
+
+// findPath 通过寻路 worker 池查找路径；grid 适配 Manager 的静态地形与动态阻挡。
+func (m *Manager) findPath(ctx context.Context, sx, sz, tx, tz int32) ([]int32, error) {
+	return m.paths.Find(ctx, worldGrid{m: m}, sx, sz, tx, tz, int(m.opts.March.MaxPathSteps))
 }

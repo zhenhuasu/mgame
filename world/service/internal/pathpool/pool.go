@@ -1,4 +1,5 @@
-package service
+// Package pathpool 提供 world 寻路的 worker 池、短时 LRU 缓存与并发限流。
+package pathpool
 
 import (
 	"container/list"
@@ -9,8 +10,10 @@ import (
 	"time"
 
 	pathpkg "github.com/zhenhuasu/mgame/world/path"
+	svcmetrics "github.com/zhenhuasu/mgame/world/service/internal/metrics"
 )
 
+// MaxPathSteps 是单次寻路允许的最大步数，超过直接返回 ErrPathTooLong。
 const (
 	MaxPathSteps        = 2048
 	pathCacheMaxEntries = 2048
@@ -18,9 +21,14 @@ const (
 )
 
 var (
-	ErrPathBusy    = errors.New("world path queue busy")
+	// ErrPathBusy 表示寻路 worker 队列已满，调用方应快速失败而非阻塞事件队列。
+	ErrPathBusy = errors.New("world path queue busy")
+	// ErrPathTooLong 表示请求步数上限超过 MaxPathSteps。
 	ErrPathTooLong = errors.New("world path max steps exceeds limit")
 )
+
+// Grid 是寻路算法依赖的只读地图视图。
+type Grid = pathpkg.Grid
 
 type pathRequest struct {
 	grid     pathpkg.Grid
@@ -48,8 +56,8 @@ type pathCacheEntry struct {
 	elem      *list.Element
 }
 
-// pathPool 把 A* 计算移出事件队列；寻路只读地图快照，可安全并发。
-type pathPool struct {
+// Pool 把 A* 计算移出事件队列；寻路只读地图快照，可安全并发。
+type Pool struct {
 	workers int
 	jobs    chan pathRequest
 	started atomic.Bool
@@ -61,11 +69,12 @@ type pathPool struct {
 	lru     *list.List
 }
 
-func newPathPool(workers int) *pathPool {
+// New 创建寻路 worker 池；workers 非法时回退为 1。
+func New(workers int) *Pool {
 	if workers <= 0 {
 		workers = 1
 	}
-	return &pathPool{
+	return &Pool{
 		workers: workers,
 		jobs:    make(chan pathRequest, workers*64),
 		cache:   make(map[pathCacheKey]*pathCacheEntry),
@@ -73,7 +82,8 @@ func newPathPool(workers int) *pathPool {
 	}
 }
 
-func (p *pathPool) start(ctx context.Context) {
+// Start 启动寻路 worker；重复调用幂等。
+func (p *Pool) Start(ctx context.Context) {
 	if p == nil {
 		return
 	}
@@ -86,7 +96,7 @@ func (p *pathPool) start(ctx context.Context) {
 	})
 }
 
-func (p *pathPool) worker(ctx context.Context) {
+func (p *Pool) worker(ctx context.Context) {
 	defer p.wg.Done()
 	for {
 		select {
@@ -105,7 +115,7 @@ func (p *pathPool) worker(ctx context.Context) {
 	}
 }
 
-func (p *pathPool) cacheGet(key pathCacheKey) ([]int32, error, bool) {
+func (p *Pool) cacheGet(key pathCacheKey) ([]int32, error, bool) {
 	p.cacheMu.Lock()
 	defer p.cacheMu.Unlock()
 	entry, ok := p.cache[key]
@@ -120,7 +130,7 @@ func (p *pathPool) cacheGet(key pathCacheKey) ([]int32, error, bool) {
 	return append([]int32(nil), entry.steps...), entry.err, true
 }
 
-func (p *pathPool) cachePut(key pathCacheKey, steps []int32, err error) {
+func (p *Pool) cachePut(key pathCacheKey, steps []int32, err error) {
 	p.cacheMu.Lock()
 	defer p.cacheMu.Unlock()
 	if entry, ok := p.cache[key]; ok {
@@ -141,7 +151,7 @@ func (p *pathPool) cachePut(key pathCacheKey, steps []int32, err error) {
 	}
 }
 
-func (p *pathPool) removeCacheEntryLocked(entry *pathCacheEntry) {
+func (p *Pool) removeCacheEntryLocked(entry *pathCacheEntry) {
 	delete(p.cache, entry.key)
 	if entry.elem != nil {
 		p.lru.Remove(entry.elem)
@@ -149,15 +159,16 @@ func (p *pathPool) removeCacheEntryLocked(entry *pathCacheEntry) {
 	}
 }
 
-func (p *pathPool) find(ctx context.Context, grid pathpkg.Grid, sx, sz, tx, tz int32, maxSteps int) (steps []int32, err error) {
+// Find 在缓存未命中时把寻路任务投递到 worker 池；队列满返回 ErrPathBusy。
+func (p *Pool) Find(ctx context.Context, grid Grid, sx, sz, tx, tz int32, maxSteps int) (steps []int32, err error) {
 	start := time.Now()
 	defer func() {
 		result := "ok"
 		if err != nil {
 			result = "error"
 		}
-		pathTotal.WithLabelValues(result).Inc()
-		pathDuration.WithLabelValues(result).Observe(time.Since(start).Seconds())
+		svcmetrics.PathTotal.WithLabelValues(result).Inc()
+		svcmetrics.PathDuration.WithLabelValues(result).Observe(time.Since(start).Seconds())
 	}()
 	if maxSteps > MaxPathSteps {
 		return nil, ErrPathTooLong
@@ -191,8 +202,4 @@ func (p *pathPool) find(ctx context.Context, grid pathpkg.Grid, sx, sz, tx, tz i
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-}
-
-func (m *Manager) findPath(ctx context.Context, sx, sz, tx, tz int32) ([]int32, error) {
-	return m.paths.find(ctx, worldGrid{m: m}, sx, sz, tx, tz, int(m.opts.March.MaxPathSteps))
 }
