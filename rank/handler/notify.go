@@ -1,28 +1,46 @@
 package handler
 
 import (
+	"github.com/davyxu/cellnet"
+
 	"github.com/zhenhuasu/mgame/rank/model"
 
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
-// RankChanged 广播排名变化给全部已握手 game。
-func (h *Handler) RankChanged(roleID int64, board model.Board, oldRank, newRank int32, score int64) {
-	rankChanges.WithLabelValues(boardLabel(board)).Inc()
-	pbBoard, ok := toPBBoard(board)
-	if !ok {
+// BroadcastRankChanges 把合并后的排名变化广播给全部已握手 game。
+// 先取 session 快照再锁外发送，避免通知 worker 与连接生命周期互相阻塞。
+func (h *Handler) BroadcastRankChanges(changes []model.RankChange) {
+	if len(changes) == 0 {
 		return
 	}
+
+	h.mu.RLock()
+	sessions := make([]cellnet.Session, 0, len(h.sessions))
 	for sid, ses := range h.sessions {
-		if h.kinds[sid] != "game" {
+		if h.kinds[sid] == "game" {
+			sessions = append(sessions, ses)
+		}
+	}
+	h.mu.RUnlock()
+
+	if len(sessions) == 0 {
+		return
+	}
+	for _, c := range changes {
+		pbBoard, ok := toPBBoard(c.Board)
+		if !ok {
 			continue
 		}
-		ses.Send(&pb.RankChangeNotify{
-			RoleId:  roleID,
-			Board:   pbBoard,
-			OldRank: oldRank,
-			NewRank: newRank,
-			Score:   score,
-		})
+		rankChanges.WithLabelValues(boardLabel(c.Board)).Inc()
+		for _, ses := range sessions {
+			ses.Send(&pb.RankChangeNotify{
+				RoleId:  c.RoleID,
+				Board:   pbBoard,
+				OldRank: c.OldRank,
+				NewRank: c.NewRank,
+				Score:   c.Score,
+			})
+		}
 	}
 }

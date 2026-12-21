@@ -1,9 +1,6 @@
 package handler
 
 import (
-	"context"
-	"time"
-
 	"github.com/davyxu/cellnet"
 
 	"github.com/zhenhuasu/mgame/core/svcproc"
@@ -14,7 +11,10 @@ import (
 
 func (h *Handler) onRankUpdate(ev cellnet.Event) {
 	ses := ev.Session()
-	if h.kinds[ses.ID()] != "game" {
+	h.mu.RLock()
+	kind := h.kinds[ses.ID()]
+	h.mu.RUnlock()
+	if kind != "game" {
 		rankUpdates.WithLabelValues("unknown", "unauth").Inc()
 		log.Warnf("drop rank update from unauthenticated session=%d", ses.ID())
 		return
@@ -59,15 +59,19 @@ func (h *Handler) onRankUpdate(ev cellnet.Event) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	res, err := h.mgr.Update(ctx, board, profile, mode, msg.Value)
-	if err != nil {
-		rankUpdates.WithLabelValues(boardLabel(board), "failed").Inc()
-		log.Warnf("rank update role=%d board=%d: %v", profile.RoleID, board, err)
-		return
+	// Redis 在 dispatcher worker 内执行；回调可能来自 worker goroutine，
+	// 这里只使用日志与 Prometheus 指标，不访问 session 表。
+	if !h.svc.SubmitUpdate(board, profile, mode, msg.Value, func(res model.UpdateResult, err error) {
+		if err != nil {
+			rankUpdates.WithLabelValues(boardLabel(board), "failed").Inc()
+			log.Warnf("rank update role=%d board=%d: %v", profile.RoleID, board, err)
+			return
+		}
+		rankUpdates.WithLabelValues(boardLabel(board), "ok").Inc()
+		log.Infof("rank update role=%d board=%d score=%d old=%d new=%d",
+			profile.RoleID, board, res.Score, res.OldRank, res.NewRank)
+	}) {
+		rankUpdates.WithLabelValues(boardLabel(board), "rejected").Inc()
+		log.Warnf("rank update dropped role=%d board=%d: dispatcher busy", profile.RoleID, board)
 	}
-	rankUpdates.WithLabelValues(boardLabel(board), "ok").Inc()
-	log.Infof("rank update role=%d board=%d score=%d old=%d new=%d",
-		profile.RoleID, board, res.Score, res.OldRank, res.NewRank)
 }

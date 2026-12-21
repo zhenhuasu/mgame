@@ -54,10 +54,10 @@ mgame/
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
 ├── rank/                # 排行榜服：独立进程，Redis ZSET 唯一存储
 │   ├── main.go          # 入口：配置 + net.Init + Redis/仓储/管理器装配
-│   ├── handler/         # RegisterRank 握手、RankUpdate、RankListReq RPC、RankChanged 广播
-│   ├── repo/            # Redis ZSET + profile Hash + 原子 Lua 更新
-│   ├── service/         # RankManager（分页/校验/排名变化通知）
-│   ├── model/           # Board / Profile / Entry / UpdateMode
+│   ├── handler/         # RegisterRank 握手、RankUpdate、RankListReq RPC、RankChangeNotify 广播
+│   ├── repo/            # Redis ZSET + profile Hash + 原子 Lua 更新、List pipeline
+│   ├── service/         # RankManager（分页/校验）+ Dispatcher（分片更新/查询池/通知合并/背压）
+│   ├── model/           # Board / Profile / Entry / UpdateMode / RankChange
 │   └── network/         # 传输装配（cellnet Listen + 自注册）
 ├── chat/                # 聊天服：独立进程，世界/公会/私聊；Mongo 消息 + Redis 序号/房间
 │   ├── main.go          # 入口：配置 + net.Init + Mongo/Redis/仓储/管理器装配
@@ -344,6 +344,10 @@ make k8s-render
 | `role.expBase` / `role.powerPerLevel` | 升级所需经验基数、每级战力增量，默认 100/100 |
 | `role.maxLevel` | 角色最高等级，默认 100 |
 | `rank.defaultLimit` / `rank.maxLimit` | rank 查询默认/最大条数，默认 20/100 |
+| `rank.workers` / `rank.queueSize` | rank 更新分片 worker 数/每 shard 队列长度，默认 4/1024；同 roleID 保序，连续同榜 overwrite 合并 |
+| `rank.queryWorkers` / `rank.queryQueueSize` | rank 查询 worker 数/队列长度，默认 4/1024；满或超时快速失败 |
+| `rank.notifyIntervalMs` / `rank.notifyMaxPending` | rank 排名变化通知合并窗口/最大待合并 key 数，默认 100ms/1024 |
+| `rank` 更新/查询超时 | 固定内部预算：更新 3s、查询 2s |
 | `advertise` | 注册到 etcd 的对外地址，空 = 回退 `listen` |
 | `registry.endpoints` | etcd 地址，**非空即启用**；仓库默认已启用；空 = 不注册且回退静态，center 无法发现 gate |
 | `registry.prefix` | etcd 键前缀，空 = `/mgame` |
@@ -437,10 +441,11 @@ wss 示例见 `config/gate.wss.yaml`，证书用 `certs/`（已被 gitignore，�
 ## 排行榜服务
 
 1. **拓扑**：gate/game 各自用 `tcp.Connector` 连 rank（默认 8904），发 `RegisterRank{client_id,kind,ts,nonce,hmac}`（`kind=gate|game`）；rank 回 `RegisterRankAck`。客户端查询走 `client → gate → rank`，gate 用 cellnet RPC（`RankListReq/RankListAck`），不经过 game。
-2. **写入**：game 在 `EnterGame`、`SetAvatar`、升级（`GainExp` 触发）后异步 `Transmit` 两条 `RankUpdate`（power/level，覆盖模式）；rank 用 Lua 原子完成旧排名→`ZADD`/`ZINCRBY`→新排名→写 profile。也支持 `RANK_UPDATE_DELTA` 增量模式。
-3. **查询**：`RankListReq{board,offset,limit,role_id}`，limit 默认 20、上限 100；`RankListAck` 返回 1-based 排名、总分、总人数与自身排名。gate 只允许已登录会话查询，rank 不可用时回 `code=1`。
+2. **写入与异步调度**：game 在 `EnterGame`、`SetAvatar`、升级（`GainExp` 触发）后异步 `Transmit` 两条 `RankUpdate`（power/level，覆盖模式）；rank 用 Lua 原子完成旧排名→`ZADD`/`ZINCRBY`→新排名→写 profile。也支持 `RANK_UPDATE_DELTA` 增量模式。更新不再在全局事件队列内同步访问 Redis：按 roleID 哈希分片到有界 worker，同一角色更新串行；尚未执行的连续同 `(roleID,board)` overwrite 合并为最新值，delta 按 FIFO 保序且不与 overwrite 合并；队列满时丢弃并计数。
+3. **查询与背压**：`RankListReq{board,offset,limit,role_id}`，limit 默认 20、上限 100；`RankListAck` 返回 1-based 排名、总分、总人数与自身排名。查询提交到独立有界 worker 池，List 将榜单页/ZCard/自身排名与分数 pipeline 化；队列满或 2s 超时回 `code=1`。gate 只允许已登录会话查询，rank 不可用时回 `code=1`。
 4. **成长**：升到下一级需 `expBase*当前等级` 经验；每次升级 `power += powerPerLevel`；`maxLevel` 封顶后经验清零。角色新增 `avatar/exp/power`，经验增加与头像设置目前仅服务端内部接口，不暴露客户端协议。
-5. **失败语义**：rank 不可用不影响 game/gate 启动；上报失败仅日志，客户端查询快速失败。rank 只依赖 Redis，自身 Redis 不可用 fail-fast。
+5. **通知**：排名变化按 `(roleID, board)` 在 `notifyIntervalMs` 窗口内合并（保留首次 OldRank 与最后 NewRank/Score），最终排名未变化则跳过；广播前对已握手 game session 取快照并锁外发送。
+6. **失败语义**：rank 不可用不影响 game/gate 启动；上报失败仅日志，客户端查询快速失败。rank 只依赖 Redis，自身 Redis 不可用 fail-fast；本阶段不提供 Redis 丢失重建、持久化 outbox 或 game→rank ACK/重试。
 
 ## 聊天服务
 

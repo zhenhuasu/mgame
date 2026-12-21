@@ -50,6 +50,15 @@ type UpdateResult struct {
 	Score   int64
 }
 
+// RankChange 排名变化事件；通知合并器按 (RoleID, Board) 聚合后投递。
+type RankChange struct {
+	RoleID  int64
+	Board   Board
+	OldRank int32
+	NewRank int32
+	Score   int64
+}
+
 type ListResult struct {
 	Entries   []Entry
 	Total     int32

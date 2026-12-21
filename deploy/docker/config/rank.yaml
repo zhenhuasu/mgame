@@ -31,3 +31,9 @@ redis:
 rank:
   defaultLimit: 20
   maxLimit: 100
+  workers: 4
+  queueSize: 1024
+  queryWorkers: 4
+  queryQueueSize: 1024
+  notifyIntervalMs: 100
+  notifyMaxPending: 1024

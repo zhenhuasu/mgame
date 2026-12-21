@@ -1,31 +1,40 @@
 package handler
 
 import (
+	"sync"
+
 	"github.com/davyxu/cellnet"
 	logx "github.com/zhenhuasu/mgame/core/log"
 
 	"github.com/zhenhuasu/mgame/core/net"
-	"github.com/zhenhuasu/mgame/rank/service"
+	"github.com/zhenhuasu/mgame/rank/model"
 
 	pb "github.com/zhenhuasu/mgame/proto"
 )
 
 var log = logx.New("rank.handler")
 
+// RankService rank 异步调度接口；由 service.Dispatcher 实现。
+type RankService interface {
+	SubmitUpdate(board model.Board, profile model.Profile, mode model.UpdateMode, value int64, done func(model.UpdateResult, error)) bool
+	SubmitList(board model.Board, offset, limit int, roleID int64, done func(model.ListResult, error)) bool
+}
+
 // Handler 排行榜消息处理单元。
 type Handler struct {
-	mgr      *service.RankManager
+	svc      RankService
 	secret   string
 	serverID string
 
+	mu       sync.RWMutex
 	kinds    map[int64]string
 	sessions map[int64]cellnet.Session
 }
 
 // New 创建处理单元。
-func New(mgr *service.RankManager, rankSecret, serverID string) *Handler {
+func New(svc RankService, rankSecret, serverID string) *Handler {
 	return &Handler{
-		mgr:      mgr,
+		svc:      svc,
 		secret:   rankSecret,
 		serverID: serverID,
 		kinds:    make(map[int64]string),

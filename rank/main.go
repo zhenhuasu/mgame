@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"time"
 
 	"github.com/zhenhuasu/mgame/config"
 	logx "github.com/zhenhuasu/mgame/core/log"
@@ -49,8 +50,19 @@ func main() {
 	defer rdb.Close()
 
 	mgr := service.NewRankManager(repo.NewRedis(rdb), cfg.RankOptions.DefaultLimit, cfg.RankOptions.MaxLimit)
-	h := handler.New(mgr, cfg.RankSecret, cfg.ServerID)
-	mgr.SetNotifier(h)
+	dispatcher := service.NewDispatcher(mgr, service.DispatcherOptions{
+		Workers:          cfg.RankOptions.Workers,
+		QueueSize:        cfg.RankOptions.QueueSize,
+		QueryWorkers:     cfg.RankOptions.QueryWorkers,
+		QueryQueueSize:   cfg.RankOptions.QueryQueueSize,
+		NotifyInterval:   time.Duration(cfg.RankOptions.NotifyIntervalMs) * time.Millisecond,
+		NotifyMaxPending: cfg.RankOptions.NotifyMaxPending,
+	})
+	h := handler.New(dispatcher, cfg.RankSecret, cfg.ServerID)
+	dispatcher.SetBroadcaster(h)
+	mgr.SetNotifier(dispatcher)
+	dispatcher.Start(ctx)
+	defer dispatcher.Close()
 
 	if err := network.Listen(ctx, cfg, h); err != nil {
 		log.Fatalf("rank: %v", err)

@@ -17,8 +17,10 @@ func (h *Handler) onAccepted(ev cellnet.Event) {
 func (h *Handler) onClosed(ev cellnet.Event) {
 	msg := ev.Message().(*cellnet.SessionClosed)
 	sid := ev.Session().ID()
+	h.mu.Lock()
 	delete(h.kinds, sid)
 	delete(h.sessions, sid)
+	h.mu.Unlock()
 	log.Infof("peer disconnected id=%d reason=%v", sid, msg.Reason)
 }
 
@@ -45,8 +47,10 @@ func (h *Handler) onRegisterRank(ev cellnet.Event) {
 		return
 	}
 
+	h.mu.Lock()
 	h.kinds[ses.ID()] = msg.Kind
 	h.sessions[ses.ID()] = ses
+	h.mu.Unlock()
 	log.Infof("register rank id=%q kind=%q session=%d", msg.ClientId, msg.Kind, ses.ID())
 	ses.Send(&pb.RegisterRankAck{Code: 0})
 }

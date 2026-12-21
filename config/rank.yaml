@@ -45,7 +45,13 @@ redis:
   password: ""
   db: 0
 
-# 榜单查询分页
+# 榜单查询分页与内部异步调度
 rank:
   defaultLimit: 20
   maxLimit: 100
+  workers: 4 # 更新分片 worker 数（同一 roleID 保序）
+  queueSize: 1024 # 每个更新 shard 的最大待处理操作数
+  queryWorkers: 4
+  queryQueueSize: 1024 # 查询队列满时快速失败
+  notifyIntervalMs: 100 # 排名变化通知合并窗口
+  notifyMaxPending: 1024 # 通知合并器最多缓存的 (roleID,board) 数

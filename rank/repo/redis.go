@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -101,11 +102,26 @@ func (r *redisRepo) List(ctx context.Context, board model.Board, offset, limit i
 		return model.ListResult{}, fmt.Errorf("invalid limit %d", limit)
 	}
 	key := keyPrefix + name
-	zs, err := r.kv.Raw().ZRevRangeWithScores(ctx, key, int64(offset), int64(offset+limit-1)).Result()
-	if err != nil {
-		return model.ListResult{}, fmt.Errorf("list.md rank %s: %w", name, err)
+	member := strconv.FormatInt(roleID, 10)
+
+	// 榜单页、总数与个人排名互不依赖，合并到一次 pipeline 减少 Redis RTT。
+	pipe := r.kv.Raw().Pipeline()
+	rangeCmd := pipe.ZRevRangeWithScores(ctx, key, int64(offset), int64(offset+limit-1))
+	totalCmd := pipe.ZCard(ctx, key)
+	var rankCmd *goredis.IntCmd
+	var scoreCmd *goredis.FloatCmd
+	if roleID > 0 {
+		rankCmd = pipe.ZRevRank(ctx, key, member)
+		scoreCmd = pipe.ZScore(ctx, key, member)
+	}
+	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		return model.ListResult{}, fmt.Errorf("list rank %s: %w", name, err)
 	}
 
+	zs, err := rangeCmd.Result()
+	if err != nil {
+		return model.ListResult{}, fmt.Errorf("list rank %s: %w", name, err)
+	}
 	entries := make([]model.Entry, 0, len(zs))
 	ids := make([]string, 0, len(zs))
 	for _, z := range zs {
@@ -147,22 +163,24 @@ func (r *redisRepo) List(ctx context.Context, board model.Board, offset, limit i
 		entries[i].Rank = int32(offset + i + 1)
 	}
 
-	total, err := r.kv.Raw().ZCard(ctx, key).Result()
+	total, err := totalCmd.Result()
 	if err != nil {
 		return model.ListResult{}, fmt.Errorf("rank total %s: %w", name, err)
 	}
 	res := model.ListResult{Entries: entries, Total: int32(total)}
-	if roleID > 0 {
-		rank, err := r.kv.Raw().ZRevRank(ctx, key, strconv.FormatInt(roleID, 10)).Result()
+	if rankCmd != nil {
+		rank, err := rankCmd.Result()
 		if err == nil {
 			res.SelfRank = int32(rank + 1)
-		} else if err != goredis.Nil {
+		} else if !errors.Is(err, goredis.Nil) {
 			return model.ListResult{}, fmt.Errorf("self rank %s role=%d: %w", name, roleID, err)
 		}
-		score, err := r.kv.Raw().ZScore(ctx, key, strconv.FormatInt(roleID, 10)).Result()
+	}
+	if scoreCmd != nil {
+		score, err := scoreCmd.Result()
 		if err == nil {
 			res.SelfScore = int64(score)
-		} else if err != goredis.Nil {
+		} else if !errors.Is(err, goredis.Nil) {
 			return model.ListResult{}, fmt.Errorf("self score %s role=%d: %w", name, roleID, err)
 		}
 	}

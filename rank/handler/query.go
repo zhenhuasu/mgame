@@ -1,11 +1,10 @@
 package handler
 
 import (
-	"context"
-	"time"
-
 	"github.com/davyxu/cellnet"
 	"github.com/davyxu/cellnet/rpc"
+
+	"github.com/zhenhuasu/mgame/rank/model"
 
 	pb "github.com/zhenhuasu/mgame/proto"
 )
@@ -16,7 +15,10 @@ func (h *Handler) onRankList(ev cellnet.Event) {
 		return
 	}
 	ses := ev.Session()
-	if h.kinds[ses.ID()] == "" {
+	h.mu.RLock()
+	kind := h.kinds[ses.ID()]
+	h.mu.RUnlock()
+	if kind == "" {
 		rankQueries.WithLabelValues("unknown", "unauth").Inc()
 		rpcEv.Reply(&pb.RankListAck{Code: 1, Reason: "not registered"})
 		return
@@ -29,34 +31,43 @@ func (h *Handler) onRankList(ev cellnet.Event) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	res, err := h.mgr.List(ctx, board, int(req.Offset), int(req.Limit), req.RoleId)
-	if err != nil {
-		rankQueries.WithLabelValues(boardLabel(board), "failed").Inc()
-		log.Warnf("rank list.md board=%d: %v", req.Board, err)
-		rpcEv.Reply(&pb.RankListAck{Code: 1, Reason: err.Error()})
-		return
-	}
-	rankQueries.WithLabelValues(boardLabel(board), "ok").Inc()
+	boardPB := req.Board
+	offset := int(req.Offset)
+	limit := int(req.Limit)
+	roleID := req.RoleId
 
-	entries := make([]*pb.RankEntry, 0, len(res.Entries))
-	for _, e := range res.Entries {
-		entries = append(entries, &pb.RankEntry{
-			Rank:   e.Rank,
-			RoleId: e.RoleID,
-			Name:   e.Name,
-			Avatar: e.Avatar,
-			Level:  e.Level,
-			Score:  e.Score,
+	// 查询在独立 worker 内执行；回调可能来自 worker goroutine，
+	// rpc.RecvMsgEvent.Reply 只做编码与 session 入队，可安全在此调用。
+	if !h.svc.SubmitList(board, offset, limit, roleID, func(res model.ListResult, err error) {
+		if err != nil {
+			rankQueries.WithLabelValues(boardLabel(board), "failed").Inc()
+			log.Warnf("rank list board=%d: %v", boardPB, err)
+			rpcEv.Reply(&pb.RankListAck{Code: 1, Reason: err.Error()})
+			return
+		}
+		rankQueries.WithLabelValues(boardLabel(board), "ok").Inc()
+
+		entries := make([]*pb.RankEntry, 0, len(res.Entries))
+		for _, e := range res.Entries {
+			entries = append(entries, &pb.RankEntry{
+				Rank:   e.Rank,
+				RoleId: e.RoleID,
+				Name:   e.Name,
+				Avatar: e.Avatar,
+				Level:  e.Level,
+				Score:  e.Score,
+			})
+		}
+		rpcEv.Reply(&pb.RankListAck{
+			Code:      0,
+			Board:     boardPB,
+			Entries:   entries,
+			SelfRank:  res.SelfRank,
+			SelfScore: res.SelfScore,
+			Total:     res.Total,
 		})
+	}) {
+		rankQueries.WithLabelValues(boardLabel(board), "rejected").Inc()
+		rpcEv.Reply(&pb.RankListAck{Code: 1, Reason: "rank busy"})
 	}
-	rpcEv.Reply(&pb.RankListAck{
-		Code:      0,
-		Board:     req.Board,
-		Entries:   entries,
-		SelfRank:  res.SelfRank,
-		SelfScore: res.SelfScore,
-		Total:     res.Total,
-	})
 }
